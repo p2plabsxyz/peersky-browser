@@ -1649,6 +1649,8 @@ html[data-theme="light"] .archive-hash {
   margin-top: 4px;
 }
 
+/* Create a mesh and Join a mesh, below the note on how to start. */
+#ai-mesh-none > .aim-inline,
 .aim-join {
   margin-top: 12px;
 }

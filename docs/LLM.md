@@ -101,12 +101,12 @@ downloads, as the name is typed. A repository opens to its quantizations,
 each with its size, how many parts it comes in, and how well it runs.
 
 How well a model runs is a colored label, against the memory this computer
-can give a model when it is not busy (on a Mac, the GPU's share of memory,
-less the margin): Runs well here (green, up to 65% of it), Runs here
-(yellow, up to 90%), Tight fit here (orange, all of it), Needs your mesh
-(orange: only this computer and the memory the person's other devices lend
-for split models together hold it) or Too big (red). A model from a search
-needs about 15% more memory than its files, plus 512 MB; a recommended one
+can give a model (on a Mac, the GPU's share of memory, less the margin):
+Runs well here (green, up to 65% of it), Runs here (yellow, up to 90%),
+Tight fit here (orange, all of it), Needs your mesh (orange: only this
+computer and the memory the person's other devices lend for split models
+together hold it) or Too big (red). A model from a search needs about 15%
+more memory than its files, plus 512 MB; a recommended one
 has its cache worked out from its header. Downloading one that needs the
 mesh, or is too big, asks first. Download moves the page up to its progress
 bar. A gated

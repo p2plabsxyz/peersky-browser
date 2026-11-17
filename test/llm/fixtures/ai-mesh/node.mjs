@@ -59,8 +59,7 @@ function stopped (signal) {
 
 class FakeEngine extends EventEmitter {
   async capabilities () {
-    // 12 GiB free to load into now, 14 GiB when nothing else runs.
-    return { platform: 'test', memory: { total: 16 * GiB, usable: 12 * GiB, rest: 14 * GiB } }
+    return { platform: 'test', memory: { total: 16 * GiB, usable: 12 * GiB } }
   }
 }
 

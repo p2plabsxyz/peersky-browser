@@ -170,20 +170,25 @@ These show while the mesh is on.
 - Lend this computer, on by default, lets the person's other devices run
   requests here and use this computer's memory for split models. Off, this
   computer still uses the mesh but runs nothing for the others.
-- Memory to lend caps what it lends: Auto, or 4 to 128 GB. Auto lends what
-  llama.cpp could use now: a graphics card's free memory; on a Mac with Apple
-  silicon, the share of memory macOS lets the GPU use, but never more than
-  the memory free now; on a computer without a graphics card, the free
-  memory. Both less 15% (at least 1 GB, at most 2 GB) for the computer's own
-  apps. So it lends less while other apps, or a model it runs, use memory.
-  On a Mac, the free memory past the GPU's share holds part of a mixture of
+- Memory to lend caps what it lends: Auto, or 4 to 128 GB. A model can use
+  a graphics card's free memory; on a Mac with Apple silicon, the share of
+  memory macOS lets the GPU use; on a computer without a graphics card, the
+  free memory. On a Mac and without a graphics card, less 15% (at least
+  1 GB, at most 2 GB) for the computer's own apps. Auto lends all of that,
+  but where models share the memory with the computer's apps (a Mac, a
+  graphics chip built into the processor, no graphics card), it keeps at
+  least 6 GB of the memory for them: a 32 GB Mac lends about 23 GB, an 8 GB
+  Mac 2 GB. A size picked here is lent as picked, up to what a model can
+  use. Under Lend this computer, the page says how much it lends. This
+  computer's own requests can always use all a model can use, whatever it
+  lends.
+- On a Mac, the free memory past the GPU's share holds part of a mixture of
   experts too, so a model a little larger than that share runs here whole.
-  Under Lend this computer, the page says how much it lends. This computer's
-  own requests can always use all of it.
 - A model this computer runs now gets the other devices' requests for it,
   whatever memory it has left, so no device loads a second copy. And this
-  computer takes a part of a split model only when it has the memory for it
-  at the moment it is asked, not just when it last told the others.
+  computer takes a part of a split model only while it lends that much and
+  macOS does not say memory is short (memory pressure in Activity Monitor
+  yellow or red), checked at the moment it is asked.
 - Only when plugged in, off by default, stops lending while a laptop runs on
   battery, and starts again when it is plugged in. Using the mesh goes on,
   and the page says when it is on battery. Off, its hint warns that lending

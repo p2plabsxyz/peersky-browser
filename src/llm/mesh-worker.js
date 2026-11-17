@@ -166,9 +166,7 @@ async function call (method, args = []) {
       // What this computer can run for itself: budget() is what it lends,
       // which Memory to lend can cap.
       const caps = await node.engine.capabilities().catch(() => null)
-      // What this computer holds when it is not busy: a model is downloaded
-      // for later, when other apps may have let go of their memory.
-      const local = caps?.memory?.rest ?? caps?.memory?.usable ?? mesh.budget()
+      const local = caps?.memory?.usable ?? mesh.budget()
       let pooled = local
       for (const peer of mesh.peers()) if (peer.scope === 'private' && peer.roles?.stage) pooled += peer.memory?.budget || 0
       return {
@@ -178,7 +176,7 @@ async function call (method, args = []) {
     }
     case 'recommended': {
       const caps = await node.engine.capabilities().catch(() => null)
-      const memory = caps?.memory?.rest ?? caps?.memory?.usable ?? mesh.budget()
+      const memory = caps?.memory?.usable ?? mesh.budget()
       // Each one fits this computer; how well is its color in Settings.
       return store.recommended({ memory }).map((r) => ({ ...r, fit: fitOf(r.need, memory, 0) }))
     }
