@@ -767,8 +767,15 @@ describe('the AI mesh in the main process', function () {
       expect(m.mesh.workerConfig().lanPort).to.equal(29801)
     })
 
-    it('stop lending while on battery when asked to, and lend again on power', async function () {
+    it('keep lending on battery by default', async function () {
       const m = await loadMesh({ battery: true, settings: { aiMesh: { ...AI_MESH_DEFAULTS, enabled: true } } })
+      m.mesh.setupAiMeshIpc()
+      expect(await m.handle('ai-mesh-status')).to.include({ running: true, onBattery: true })
+      expect(m.child().sent[0].config.share.enabled).to.equal(true)
+    })
+
+    it('stop lending while on battery when asked to, and lend again on power', async function () {
+      const m = await loadMesh({ battery: true, settings: { aiMesh: { ...AI_MESH_DEFAULTS, enabled: true, pluggedInOnly: true } } })
       m.mesh.setupAiMeshIpc()
       // The status that starts the worker already knows the power state.
       expect(await m.handle('ai-mesh-status')).to.include({ running: true, onBattery: true })

@@ -920,6 +920,8 @@ function populateFormFields (settings) {
       if (llmConfig) {
         llmConfig.style.display = settings.llm.enabled ? 'block' : 'none'
       }
+      const memoryRow = document.getElementById('llm-memory-row')
+      if (memoryRow) memoryRow.hidden = !settings.llm.enabled
     }
 
     if (ollamaUrl && settings.llm.baseURL) {
@@ -1582,6 +1584,8 @@ function initializeLLMSettings () {
   llmEnabled?.addEventListener('change', async (e) => {
     const enabled = e.target.checked
     llmConfig.style.display = enabled ? 'block' : 'none'
+    const memoryRow = document.getElementById('llm-memory-row')
+    if (memoryRow) memoryRow.hidden = !enabled
 
     // Clean up progress container when LLM is disabled
     if (!enabled) {

@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import esmock from 'esmock'
-import { AI_MESH_DEFAULTS, isUntouchedOldLLM, mergeAiMesh, validateAiMesh } from '../../src/llm/mesh-settings.js'
+import { AI_MESH_DEFAULTS, mergeAiMesh, validateAiMesh } from '../../src/llm/mesh-settings.js'
 
 // The aiMesh settings come from the Settings page on every change and from
 // settings.json on every start. Both go through these checks, so a bad value
@@ -9,14 +9,14 @@ import { AI_MESH_DEFAULTS, isUntouchedOldLLM, mergeAiMesh, validateAiMesh } from
 const OLD_LLM = { enabled: false, baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: false }
 
 describe('the aiMesh settings', function () {
-  it('start with the mesh off, lending on when it is on, and the local API on', function () {
+  it('start with the mesh off, lending on when it is on, on battery too, and the local API on', function () {
     expect(AI_MESH_DEFAULTS).to.deep.equal({
       enabled: false,
       name: '',
       share: true,
       shareStage: true,
       memoryLimitGB: 0,
-      pluggedInOnly: true,
+      pluggedInOnly: false,
       publicUse: false,
       publicServe: false,
       publicTopic: '',
@@ -119,28 +119,6 @@ describe('the aiMesh settings', function () {
       expect(Object.keys(merged).sort()).to.deep.equal(Object.keys(AI_MESH_DEFAULTS).sort())
     })
   })
-
-  describe('isUntouchedOldLLM', function () {
-    it('is true only for the exact llm settings PeerSky shipped before the built-in engine', function () {
-      expect(isUntouchedOldLLM({ ...OLD_LLM })).to.equal(true)
-      for (const [key, value] of [
-        ['enabled', true],
-        ['baseURL', 'http://localhost:11434/'],
-        ['apiKey', 'sk-or-v1-abc'],
-        ['model', 'llama3.2:3b'],
-        ['memoryEnabled', true],
-        ['memoryEnabled', undefined]
-      ]) {
-        expect(isUntouchedOldLLM({ ...OLD_LLM, [key]: value }), `${key} = ${value}`).to.equal(false)
-      }
-    })
-
-    it('is false for anything that is not an llm object', function () {
-      for (const value of [null, undefined, 'ollama', 0, []]) {
-        expect(isUntouchedOldLLM(value), String(value)).to.equal(false)
-      }
-    })
-  })
 })
 
 // settings-manager.js with settings.json in memory. A pre-v1 profile has its
@@ -194,9 +172,9 @@ describe('loading settings with the built-in engine', function () {
     const { manager, written } = await loadManager(undefined)
     const settings = await manager.loadSettings()
     expect(settings.llm).to.include({ enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true })
-    expect(settings.llmBuiltinV1).to.equal(true)
+    expect(settings.llmBuiltinV2).to.equal(true)
     expect(settings.aiMesh).to.deep.equal(AI_MESH_DEFAULTS)
-    expect(written.at(-1)).to.include({ llmBuiltinV1: true })
+    expect(written.at(-1)).to.include({ llmBuiltinV2: true })
     expect(written.at(-1).llm).to.include({ provider: 'builtin', enabled: true })
   })
 
@@ -206,7 +184,7 @@ describe('loading settings with the built-in engine', function () {
     expect(settings.llm).to.deep.equal({ ...OLD_LLM, enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true })
     expect(settings.theme).to.equal('dark')
     expect(written).to.have.length(1)
-    expect(written[0]).to.include({ llmBuiltinV1: true, theme: 'dark' })
+    expect(written[0]).to.include({ llmBuiltinV2: true, theme: 'dark' })
     expect(written[0].llm).to.include({ enabled: true, provider: 'builtin', memoryEnabled: true })
   })
 
@@ -221,20 +199,32 @@ describe('loading settings with the built-in engine', function () {
     const { manager, written } = await loadManager(v1({ llm: chosen }))
     const settings = await manager.loadSettings()
     expect(settings.llm).to.deep.equal({ ...chosen, provider: 'custom', builtinModel: '' })
-    expect(written.at(-1)).to.include({ llmBuiltinV1: true })
+    expect(written.at(-1)).to.include({ llmBuiltinV2: true })
     expect(written.at(-1).llm).to.include({ provider: 'custom', model: 'llama3.2:3b' })
   })
 
-  it('someone who set up a server and turned AI off keeps it off', async function () {
-    const chosen = { enabled: false, baseURL: 'https://openrouter.ai/api/v1', apiKey: 'sk-or-v1-abc', model: 'openai/gpt-oss-20b', memoryEnabled: true }
-    const { manager } = await loadManager(v1({ llm: chosen }))
+  it('a profile with AI off moves to the built-in engine with AI on, its server kept for Another server', async function () {
+    const chosen = { enabled: false, baseURL: 'https://openrouter.ai/api/v1', apiKey: 'sk-or-v1-abc', model: 'openai/gpt-oss-20b', memoryEnabled: false }
+    const { manager, written } = await loadManager(v1({ llm: chosen }))
     const settings = await manager.loadSettings()
-    expect(settings.llm).to.deep.equal({ ...chosen, provider: 'custom', builtinModel: '' })
+    expect(settings.llm).to.deep.equal({ ...chosen, enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true })
+    expect(written).to.have.length(1)
+  })
+
+  it('a profile from the first built-in move, with AI off, moves once more and drops the old mark', async function () {
+    const saved = { ...OLD_LLM, model: 'medgemma:4b', provider: 'custom', builtinModel: '' }
+    const { manager, written } = await loadManager(v1({ llmBuiltinV1: true, llm: saved }))
+    const settings = await manager.loadSettings()
+    expect(settings.llm).to.include({ enabled: true, provider: 'builtin', model: 'medgemma:4b', memoryEnabled: true })
+    expect(settings).to.not.have.property('llmBuiltinV1')
+    expect(written).to.have.length(1)
+    expect(written[0]).to.include({ llmBuiltinV2: true })
+    expect(written[0]).to.not.have.property('llmBuiltinV1')
   })
 
   it('after the move, AI turned off on the built-in engine stays off and nothing is rewritten', async function () {
     const saved = { ...OLD_LLM, provider: 'builtin', builtinModel: 'qwen3.5-0.8b' }
-    const { manager, written } = await loadManager(v1({ llmBuiltinV1: true, llm: saved }))
+    const { manager, written } = await loadManager(v1({ llmBuiltinV2: true, llm: saved }))
     const settings = await manager.loadSettings()
     expect(settings.llm).to.deep.equal(saved)
     expect(written).to.deep.equal([])
@@ -242,7 +232,7 @@ describe('loading settings with the built-in engine', function () {
 
   it('keeps the saved aiMesh values that pass and the defaults for the rest', async function () {
     const { manager, written } = await loadManager(v1({
-      llmBuiltinV1: true,
+      llmBuiltinV2: true,
       aiMesh: { enabled: true, mode: 'pipeline', apiPort: 12000, memoryLimitGB: -3, routeChat: true }
     }))
     const settings = await manager.loadSettings()
@@ -251,12 +241,12 @@ describe('loading settings with the built-in engine', function () {
   })
 
   it('gives a profile saved before the AI mesh the default aiMesh settings', async function () {
-    const { manager } = await loadManager(v1({ llmBuiltinV1: true, llm: { ...OLD_LLM, provider: 'custom' } }))
+    const { manager } = await loadManager(v1({ llmBuiltinV2: true, llm: { ...OLD_LLM, provider: 'custom' } }))
     const settings = await manager.loadSettings()
     expect(settings.aiMesh).to.deep.equal(AI_MESH_DEFAULTS)
   })
 
-  it('checks what the Settings page sends for llm, llmBuiltinV1 and aiMesh', async function () {
+  it('checks what the Settings page sends for llm, llmBuiltinV2 and aiMesh', async function () {
     const { manager } = await loadManager(undefined)
     const llm = { enabled: true, baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: true }
     // An older Settings page sends the five fields it knows.
@@ -266,8 +256,8 @@ describe('loading settings with the built-in engine', function () {
     expect(manager.validateSetting('llm', { ...llm, provider: 'cloud' })).to.equal(false)
     expect(manager.validateSetting('llm', { ...llm, builtinModel: 'x'.repeat(201) })).to.equal(false)
     expect(manager.validateSetting('llm', { ...llm, builtinModel: 7 })).to.equal(false)
-    expect(manager.validateSetting('llmBuiltinV1', true)).to.equal(true)
-    expect(manager.validateSetting('llmBuiltinV1', 'yes')).to.equal(false)
+    expect(manager.validateSetting('llmBuiltinV2', true)).to.equal(true)
+    expect(manager.validateSetting('llmBuiltinV2', 'yes')).to.equal(false)
     expect(manager.validateSetting('aiMesh', { ...AI_MESH_DEFAULTS, enabled: true })).to.equal(true)
     expect(manager.validateSetting('aiMesh', { ...AI_MESH_DEFAULTS, enabled: 'yes' })).to.equal(false)
     expect(manager.validateSetting('aiMesh', { ...AI_MESH_DEFAULTS, routeChat: true })).to.equal(false)

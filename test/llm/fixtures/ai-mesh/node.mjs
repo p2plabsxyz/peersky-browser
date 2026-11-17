@@ -199,7 +199,11 @@ class FakeStore extends EventEmitter {
 
   recommended (opts) {
     this.note('recommended', opts)
-    return [{ repo: 'unsloth/Qwen3.5-0.8B-GGUF', quant: 'Q4_0', bytes: 563036064 }]
+    return [
+      { repo: 'unsloth/Qwen3-14B-GGUF', quant: 'Q4_K_M', bytes: 9 * GiB, need: 11.5 * GiB },
+      { repo: 'unsloth/Qwen3-8B-GGUF', quant: 'Q4_K_M', bytes: 5 * GiB, need: 10 * GiB },
+      { repo: 'unsloth/Qwen3.5-0.8B-GGUF', quant: 'Q4_0', bytes: 563036064, need: 2 * GiB }
+    ]
   }
 
   async add (spec) {

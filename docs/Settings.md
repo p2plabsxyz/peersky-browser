@@ -153,13 +153,13 @@ memory on. The API key is saved encrypted with safe storage, except
 `ollama`. On load only these fields are kept, and an `llm` saved with no
 `provider` is from before the built-in engine, so it reads as `custom`.
 
-`llmBuiltinV1` is set once a profile has been through the move to the
-built-in engine, whatever came of it, and new profiles start with it. The
-whole settings object is saved on any change, so a profile whose `llm` is
-still exactly the old default (AI off, Ollama with `qwen2.5-coder:3b`,
-memory off), or that has none, never chose anything: it moves to AI on,
-built in, memory on. Any other keeps its values, on `custom`. The move is
-saved in the same write as the tab layout's.
+`llmBuiltinV2` is set once a profile has been through the move to the
+built-in engine, whatever came of it, and new profiles start with it. A
+profile with AI off, or with no `llm`, moves to AI on, built in, memory on,
+and keeps the server it set up for Another server. A profile with AI on
+keeps its values, on `custom` when it has no provider. The move drops the
+`llmBuiltinV1` mark of the first move, so a profile that went through that
+one moves again once. It is saved in the same write as the tab layout's.
 
 `aiMesh` is flat, and every field is checked on its own (`validateAiMesh` in
 `src/llm/mesh-settings.js`). Settings sends the whole object, and one with an
@@ -170,7 +170,7 @@ defaults:
 ```js
 {
   enabled: false, name: '', share: true, shareStage: true, memoryLimitGB: 0,
-  pluggedInOnly: true, publicUse: false, publicServe: false, publicTopic: '',
+  pluggedInOnly: false, publicUse: false, publicServe: false, publicTopic: '',
   mode: 'auto', contextLength: 8192, lambda: 1, alpha: 0.5, beta: 0.5,
   maxLatencyMs: 250, maxStageLatencyMs: 25, minTrust: 0,
   api: true, apiPort: 11435

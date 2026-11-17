@@ -14,7 +14,7 @@ export const AI_MESH_DEFAULTS = Object.freeze({
   // Most memory to lend, in GB. 0 lets PeerSky decide.
   memoryLimitGB: 0,
   // Stop lending while a laptop runs on battery.
-  pluggedInOnly: true,
+  pluggedInOnly: false,
   // Send requests to strangers' devices when this mesh cannot run them.
   publicUse: false,
   // Run requests from strangers' devices.
@@ -80,14 +80,4 @@ export function mergeAiMesh (saved) {
     }
   }
   return out
-}
-
-// The llm settings PeerSky shipped before the built-in engine. A profile that
-// still has exactly these never chose anything, because the whole settings
-// object is saved on any change.
-const OLD_LLM_DEFAULTS = { enabled: false, baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: false }
-
-export function isUntouchedOldLLM (llm) {
-  if (!llm || typeof llm !== 'object') return false
-  return Object.entries(OLD_LLM_DEFAULTS).every(([k, v]) => llm[k] === v)
 }

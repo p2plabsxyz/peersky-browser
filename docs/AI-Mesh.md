@@ -14,7 +14,7 @@ the person's other devices.
 
 ## Setting it up
 
-On one computer, turn on Pool this computer with your other devices and
+On one computer, turn on Connect this computer with your other devices and
 choose Create a mesh. Add a device opens with the mesh's code, as a QR code
 and as text with Copy code. On each other device, turn the same switch on,
 choose Join a mesh and paste the code, by hand or with Paste. PeerSky Mobile
@@ -46,9 +46,11 @@ page so the mesh can be turned off there.
 ## Devices
 
 In a mesh, the section counts this computer and the devices connected to
-it, with how much memory they have together, such as "3 devices, 96 GB
-together". Then comes each device, this computer first: its name, its
-memory, what it lends (Lends 16 GB, or Not lending), its models, Online on
+it, with how much memory they lend together, such as "3 devices, 96 GB
+together": what this computer has for models and what the others lend, as
+`ai-mesh serve` counts it. Then comes each device, this computer first: its
+name, its memory, what it lends (Lends 16 GB in green, or Not lending in
+red), its models, Online on
 Wi-Fi when it is reached over the local network or else Online, and the
 round trip to it in milliseconds. A device that is not connected now is
 not listed. The list refreshes every 5 seconds while the section shows,
@@ -173,9 +175,10 @@ These show while the mesh is on.
   Apple silicon or a computer without a graphics card, the free memory less
   15% (at most 2 GB). Under Lend this computer, the page says how much that
   is. This computer's own requests can always use all of it.
-- Only when plugged in, on by default, stops lending while a laptop runs on
+- Only when plugged in, off by default, stops lending while a laptop runs on
   battery, and starts again when it is plugged in. Using the mesh goes on,
-  and the page says when it is on battery.
+  and the page says when it is on battery. Off, its hint warns that lending
+  on battery may drain the battery. A profile that saved it on keeps it on.
 - Device name is how this computer shows on the others. Left empty, it is
   the computer's own name, without an ending such as `.local`, and with
   dashes and underscores as spaces.

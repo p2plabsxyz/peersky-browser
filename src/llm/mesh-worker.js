@@ -122,13 +122,22 @@ async function status () {
   }
 }
 
-// What one quantization of a Hugging Face model needs, against what this
-// device and the mesh can hold.
-function fitOf (bytes, local, mesh) {
-  const need = bytes * 1.15 + 512 * 1024 * 1024
-  if (need <= (local || 0)) return 'local'
+// How a model that needs `need` bytes runs, against what this device and
+// the mesh can hold: good with room to spare, ok, tight (it fits, with
+// little left for other apps), mesh (only split across devices) or too-big.
+function fitOf (need, local, mesh) {
+  const here = local || 0
+  if (need <= here * 0.65) return 'good'
+  if (need <= here * 0.9) return 'ok'
+  if (need <= here) return 'tight'
   if (need <= (mesh || 0)) return 'mesh'
   return 'too-big'
+}
+
+// What one quantization of a Hugging Face model needs, before its header is
+// read: the weights, a margin for the cache, and room to start.
+function fileNeed (bytes) {
+  return bytes * 1.15 + 512 * 1024 * 1024
 }
 
 async function call (method, args = []) {
@@ -162,12 +171,14 @@ async function call (method, args = []) {
       for (const peer of mesh.peers()) if (peer.scope === 'private' && peer.roles?.stage) pooled += peer.memory?.budget || 0
       return {
         ...files,
-        quants: files.quants.map((q) => ({ ...q, fit: fitOf(q.bytes, local, pooled) }))
+        quants: files.quants.map((q) => ({ ...q, fit: fitOf(fileNeed(q.bytes), local, pooled) }))
       }
     }
     case 'recommended': {
       const caps = await node.engine.capabilities().catch(() => null)
-      return store.recommended({ memory: caps?.memory?.usable ?? mesh.budget() })
+      const memory = caps?.memory?.usable ?? mesh.budget()
+      // Each one fits this computer; how well is its color in Settings.
+      return store.recommended({ memory }).map((r) => ({ ...r, fit: fitOf(r.need, memory, 0) }))
     }
     case 'download': {
       const { repo, quant } = args[0] || {}

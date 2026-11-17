@@ -311,10 +311,17 @@ describe('Settings, AI: words and numbers', function () {
     expect(formatLatency(48.6)).to.equal('49 ms')
   })
 
-  it('labels where a model fits', function () {
+  it('labels how well a model runs here, green to red', function () {
+    expect(fitLabel('good')).to.equal('Runs well here')
+    expect(fitLabel('ok')).to.equal('Runs here')
+    expect(fitLabel('tight')).to.equal('Tight fit here')
     expect(fitLabel('local')).to.equal('Fits this computer')
-    expect(fitLabel('mesh')).to.equal('Fits with your mesh')
+    expect(fitLabel('mesh')).to.equal('Needs your mesh')
     expect(fitLabel('too-big')).to.equal('Too big')
+    const css = read('theme/settings.css')
+    for (const [fit, color] of [['good', '#22c55e'], ['ok', '#eab308'], ['tight', '#f97316'], ['mesh', '#f97316'], ['too-big', '#ef4444']]) {
+      expect(css, fit).to.match(new RegExp(`\\.aim-fit-${fit}[^{]*\\{\\s*--fit: ${color};`))
+    }
     expect(fitLabel(undefined)).to.equal('')
     expect(fitLabel('constructor')).to.equal('')
     expect(fitLabel('__proto__')).to.equal('')
@@ -461,12 +468,17 @@ describe('Settings, AI: the mesh\'s devices', function () {
     expect(describeDevice(studio)).to.deep.equal({
       name: 'Studio',
       details: '64 GB · Lends 48 GB · gemma-4-E4B-it-Q4_0',
+      parts: [{ text: '64 GB' }, { text: 'Lends 48 GB', lends: true }, { text: 'gemma-4-E4B-it-Q4_0' }],
+      lends: true,
       status: 'Online on Wi-Fi',
       latency: '3 ms',
       memory: 64 * GiB,
+      shared: 48 * GiB,
       pooled: true
     })
-    expect(describeDevice(phone)).to.include({ name: 'Pixel 9', details: '12 GB · Not lending · No models', status: 'Online', latency: '49 ms' })
+    expect(describeDevice(phone)).to.include({ name: 'Pixel 9', details: '12 GB · Not lending · No models', lends: false, status: 'Online', latency: '49 ms' })
+    // The lending part is marked, so the list colors it: green or red.
+    expect(describeDevice(phone).parts[1]).to.deep.equal({ text: 'Not lending', lends: false })
     const many = describeDevice({ ...studio, models: ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name })) })
     expect(many.details).to.equal('64 GB · Lends 48 GB · a, b, c and 2 more')
     // Whatever another device calls itself stays one line of text.
@@ -490,10 +502,11 @@ describe('Settings, AI: the mesh\'s devices', function () {
     expect(meshDevices(status, { name: 'Studio Mac' })[0].name).to.equal('Studio Mac')
     expect(meshDevices({ ...status, name: '' })[0].name).to.equal('Akhileshs MacBook Pro')
     expect(meshDevices({})[0].name).to.equal('This computer')
-    // The phone lends nothing, so its memory is not counted.
-    expect(meshSummary(devices)).to.equal('3 devices, 112 GB together')
-    expect(meshSummary(devices.slice(0, 1))).to.equal('Only this computer so far. Add a device to pool them.')
-    expect(meshSummary([])).to.equal('Only this computer so far. Add a device to pool them.')
+    // What the devices lend is counted, not all their memory: 36 GB here and
+    // 48 GB from the Studio. The phone lends nothing.
+    expect(meshSummary(devices)).to.equal('3 devices, 84 GB together')
+    expect(meshSummary(devices.slice(0, 1))).to.equal('Only this computer so far. Add a device to connect them.')
+    expect(meshSummary([])).to.equal('Only this computer so far. Add a device to connect them.')
   })
 
   it('names a mesh that has no name', function () {
@@ -619,7 +632,7 @@ describe('Settings, AI: downloads', function () {
       ['Qwen3-1.7B-custom', 'unavailable']
     ])
     expect(rows[0]).to.include({ quant: 'Q4_0', size: '1006 MB', fit: 'local', fitText: 'Fits this computer', parts: 1 })
-    expect(rows[2]).to.include({ fitText: 'Fits with your mesh' })
+    expect(rows[2]).to.include({ fitText: 'Needs your mesh' })
     expect(rows[3]).to.include({ fit: 'too-big', fitText: 'Too big', parts: 4 })
     // A repo's only model needs no quantization name.
     expect(quantRows(repo, { quants: [files.quants[5]] })[0].action).to.equal('download')
@@ -692,8 +705,8 @@ describe('Settings, AI: the page', function () {
     const words = llmSection.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
     for (const text of [
       'Enable AI', 'Built in', 'Another server', 'Get models', 'Use a .gguf file',
-      'Use it in VS Code, Continue, Open WebUI or any app that works with Ollama or OpenAI.',
-      'Pool this computer with your other devices', 'Create a mesh', 'Join a mesh',
+      'Enable LLM Memory', 'Lets other apps on this computer use your models.',
+      'Connect this computer with your other devices', 'Create a mesh', 'Join a mesh',
       'Lend this computer', 'Memory to lend', 'Only when plugged in', 'Device name',
       "Requests you send to the public mesh are read by strangers' computers.",
       "Use public devices when mine can't", 'Run requests for others',

@@ -17,7 +17,7 @@ export const AI_MESH_DEFAULTS = Object.freeze({
   share: true,
   shareStage: true,
   memoryLimitGB: 0,
-  pluggedInOnly: true,
+  pluggedInOnly: false,
   publicUse: false,
   publicServe: false,
   publicTopic: '',
@@ -32,6 +32,9 @@ export const AI_MESH_DEFAULTS = Object.freeze({
   api: true,
   apiPort: 11435
 })
+
+// How long typing in the Hugging Face search pauses before it searches.
+const SEARCH_PAUSE_MS = 300
 
 // Memory to lend, in GB. 0 lets PeerSky decide.
 export const MEMORY_LIMITS = Object.freeze([0, 4, 8, 16, 32, 64, 128])
@@ -142,7 +145,19 @@ export function formatLatency (ms) {
   return ms < 1 ? 'Under 1 ms' : `${Math.round(ms)} ms`
 }
 
-const FITS = { local: 'Fits this computer', mesh: 'Fits with your mesh', 'too-big': 'Too big' }
+// How well a model runs here (src/llm/mesh-worker.js fitOf), green to red.
+// local is what an older worker said for any that fit.
+const FITS = {
+  good: 'Runs well here',
+  ok: 'Runs here',
+  tight: 'Tight fit here',
+  local: 'Fits this computer',
+  mesh: 'Needs your mesh',
+  'too-big': 'Too big'
+}
+
+// Recommended models shown at once: the largest that fit, down to small ones.
+const RECOMMENDED_SHOWN = 6
 
 export function fitLabel (fit) {
   return Object.hasOwn(FITS, fit) ? FITS[fit] : ''
@@ -277,17 +292,24 @@ export function describeDevice (peer, { self = false } = {}) {
   const total = Number.isFinite(memory.total) ? memory.total : 0
   const budget = Number.isFinite(memory.budget) ? memory.budget : 0
   const lends = self ? !!peer?.lends : !!(peer?.roles?.delegate || peer?.roles?.stage)
-  const details = [
-    total > 0 ? formatBytes(total) : '',
-    lends ? (budget > 0 ? `Lends ${formatBytes(budget)}` : 'Lends memory') : 'Not lending',
-    modelsText(peer?.models)
+  const lending = lends ? (budget > 0 ? `Lends ${formatBytes(budget)}` : 'Lends memory') : 'Not lending'
+  const parts = [
+    total > 0 ? { text: formatBytes(total) } : null,
+    { text: lending, lends },
+    { text: modelsText(peer?.models) }
   ].filter(Boolean)
   return {
     name: plainName(peer?.name) || (self ? 'This computer' : 'Unnamed device'),
-    details: details.join(' · '),
+    details: parts.map((part) => part.text).join(' · '),
+    parts,
+    lends,
     status: self ? 'This computer' : deviceStatus(peer),
     latency: self ? '' : formatLatency(peer?.rtt),
     memory: total,
+    // What it brings to the mesh's models: what it lends, and for this
+    // computer what it has for models. A device that lends nothing brings
+    // nothing, whatever memory it has.
+    shared: self || lends ? budget : 0,
     // Counts toward what the mesh holds together: this computer, which runs
     // its own requests, and devices that run requests or lend memory.
     pooled: self || lends
@@ -314,8 +336,9 @@ export function meshDevices (status, { name = '' } = {}) {
 
 export function meshSummary (devices) {
   const list = Array.isArray(devices) ? devices : []
-  if (list.length <= 1) return 'Only this computer so far. Add a device to pool them.'
-  const total = list.reduce((sum, d) => sum + (d.pooled !== false && Number.isFinite(d.memory) ? d.memory : 0), 0)
+  if (list.length <= 1) return 'Only this computer so far. Add a device to connect them.'
+  // What the devices lend, as ai-mesh serve counts it, not all their memory.
+  const total = list.reduce((sum, d) => sum + (d.pooled !== false && Number.isFinite(d.shared) ? d.shared : 0), 0)
   return total > 0 ? `${list.length} devices, ${formatBytes(total)} together` : `${list.length} devices`
 }
 
@@ -620,6 +643,17 @@ function start () {
   function setText (id, text) {
     const node = $(id)
     if (node && node.textContent !== text) node.textContent = text
+  }
+
+  // A device's details, joined by dots, its lending in green or red.
+  function detailNodes (parts) {
+    const nodes = []
+    for (const part of Array.isArray(parts) ? parts : []) {
+      if (nodes.length) nodes.push(' \u00b7 ')
+      if (typeof part?.lends === 'boolean') nodes.push(el('span', { class: part.lends ? 'aim-lend-on' : 'aim-lend-off', text: part.text }))
+      else nodes.push(String(part?.text ?? ''))
+    }
+    return nodes
   }
 
   function toast (message, type = 'success') {
@@ -1014,14 +1048,17 @@ function start () {
     } else if (!rec.list.length) {
       cards.replaceChildren(el('div', { class: 'aim-empty', text: 'None of the starter models fits this computer. Search for a smaller one.' }))
     } else {
-      cards.replaceChildren(...rec.list.filter(Boolean).map((m) => {
+      cards.replaceChildren(...rec.list.filter(Boolean).slice(0, RECOMMENDED_SHOWN).map((m) => {
         const file = typeof m.file === 'string' ? m.file.replace(/\.gguf$/i, '') : ''
-        const [row] = quantRows(m.repo, { quants: [{ quant: m.quant, name: file, sha256: m.sha256, bytes: m.bytes, complete: true }] }, here)
+        const [row] = quantRows(m.repo, { quants: [{ quant: m.quant, name: file, sha256: m.sha256, bytes: m.bytes, complete: true, fit: m.fit }] }, here)
         const why = plainName(m.why, 200)
         return el('div', { class: 'aim-card' },
-          el('div', { class: 'aim-item-title', text: modelLabel(m) }),
+          el('div', { class: 'aim-card-head' },
+            el('div', { class: 'aim-item-title', text: modelLabel(m) }),
+            row.fitText ? el('span', { class: `aim-fit aim-fit-${row.fit}`, text: row.fitText }) : null
+          ),
           el('div', { class: 'aim-item-desc', text: why ? `${formatBytes(m.bytes)} · ${why}` : formatBytes(m.bytes) }),
-          el('div', { class: 'aim-card-action' }, actionCell(row, () => startDownload(m.repo, m.quant)))
+          el('div', { class: 'aim-card-action' }, actionCell(row, () => startDownload(m.repo, m.quant, row.fit)))
         )
       }))
     }
@@ -1071,7 +1108,8 @@ function start () {
         result.dataset.repo = r.repo
         return result
       }))
-      if (focused) [...results.children].find((node) => node.dataset.repo === focused)?.querySelector('.aim-result-head')?.focus()
+      // Without moving the page: a download's progress redraws this list.
+      if (focused) [...results.children].find((node) => node.dataset.repo === focused)?.querySelector('.aim-result-head')?.focus({ preventScroll: true })
     }
   }
 
@@ -1140,7 +1178,7 @@ function start () {
           el('span', { class: index === 0 ? 'aim-dot self' : 'aim-dot', 'aria-hidden': 'true' }),
           el('div', { class: 'aim-item-text' },
             el('div', { class: 'aim-item-title', text: d.name }),
-            el('div', { class: 'aim-item-desc', text: d.details })
+            el('div', { class: 'aim-item-desc' }, ...detailNodes(d.parts))
           ),
           el('div', { class: 'aim-device-state' },
             el('div', { text: d.status }),
@@ -1171,14 +1209,26 @@ function start () {
       if (limit.value !== value) limit.value = value
     }
     setChecked('ai-plugged-in', m.pluggedInOnly)
+    setText('ai-plugged-in-hint', m.pluggedInOnly
+      ? 'Stops lending while this computer is on battery.'
+      : '\u26A0\uFE0F Lends on battery too, which may drain your battery.')
     setField('ai-device-name', m.name)
     const nameInput = $('ai-device-name')
     const placeholder = plainName(status?.device) || 'This computer'
     if (nameInput.placeholder !== placeholder) nameInput.placeholder = placeholder
     let shareNote = ''
-    if (m.share && m.pluggedInOnly && status?.onBattery) shareNote = 'On battery now, so not lending until it is plugged in.'
-    else if (m.share && status?.share?.enabled && status.share.budget > 0) shareNote = `Lending up to ${formatBytes(status.share.budget)}.`
+    let shareState = ''
+    if (m.share && m.pluggedInOnly && status?.onBattery) {
+      shareNote = 'On battery now, so not lending until it is plugged in.'
+      shareState = 'off'
+    } else if (m.share && status?.share?.enabled && status.share.budget > 0) {
+      shareNote = `Lending up to ${formatBytes(status.share.budget)}.`
+      shareState = 'on'
+    }
     setText('ai-share-note', shareNote)
+    const shareNoteEl = $('ai-share-note')
+    shareNoteEl.classList.toggle('aim-lend-on', shareState === 'on')
+    shareNoteEl.classList.toggle('aim-lend-off', shareState === 'off')
 
     // Public mesh
     setChecked('ai-public-use', m.publicUse)
@@ -1298,10 +1348,12 @@ function start () {
   async function startDownload (repo, quant, fit = null) {
     if (!api?.download) return
     if (fit === 'too-big' && !window.confirm('This model is too big for this computer and your mesh, so it may not run. Download it anyway?')) return
+    if (fit === 'mesh' && !window.confirm('This model is too big for this computer alone. It runs split across your devices, which is slower, and each device needs enough free memory for its part. Download it anyway?')) return
     setText('ai-panel-error', '')
     state.downloads = applyDownload(state.downloads, { repo, quant, received: 0, total: 0 })
     renderDownloads()
     renderPanel()
+    showDownload()
     try {
       await api.download({ repo, quant: quant || '' })
     } catch (err) {
@@ -1309,6 +1361,16 @@ function start () {
       renderDownloads()
       renderPanel()
     }
+  }
+
+  // The new download's row, up in Downloading, comes into view.
+  function showDownload () {
+    const row = $('ai-downloads-row')
+    if (row.hidden) return
+    const box = row.getBoundingClientRect()
+    if (box.top >= 0 && box.bottom <= window.innerHeight) return
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    row.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' })
   }
 
   async function cancelDownload (key) {
@@ -1440,7 +1502,7 @@ function start () {
   }
 
   async function leave (id, button) {
-    if (!window.confirm('Leave this mesh? This computer stops pooling with its devices. To join again, you need the code from one of them.')) return
+    if (!window.confirm('Leave this mesh? This computer disconnects from its devices. To join again, you need the code from one of them.')) return
     setText('ai-mesh-error', '')
     if (button) button.disabled = true
     try {
@@ -1547,9 +1609,18 @@ function start () {
 
   $('ai-model-select').addEventListener('change', (event) => chooseModel(event.target.value))
   $('ai-get-models').addEventListener('click', () => openPanel(!state.panelOpen))
+  let searchTimer = null
   $('ai-search-form').addEventListener('submit', (event) => {
     event.preventDefault()
+    clearTimeout(searchTimer)
     runSearch($('ai-search').value)
+  })
+  $('ai-search').addEventListener('input', (event) => {
+    clearTimeout(searchTimer)
+    const query = event.target.value.trim()
+    // Cleared, or one letter that finds too much to show: no results.
+    if (query.length < 2) return runSearch('')
+    searchTimer = setTimeout(() => runSearch(query), SEARCH_PAUSE_MS)
   })
   $('ai-import').addEventListener('click', importModel)
 
@@ -1614,6 +1685,7 @@ function start () {
       try { if (typeof off === 'function') off() } catch (_) {}
     }
     clearInterval(timer)
+    clearTimeout(searchTimer)
   })
 
   render()

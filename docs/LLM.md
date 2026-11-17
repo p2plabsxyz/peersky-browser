@@ -15,12 +15,14 @@ has its own page: [AI-Mesh.md](AI-Mesh.md).
 ## Settings
 
 Enable AI turns AI on or off: `window.llm`, PeerSky's AI apps and the local
-API. The AI mesh has a switch of its own, and stays on with AI off. New
-profiles have AI on, with the built-in engine and LLM Memory on. A profile
-from before the built-in engine whose AI settings are still the old defaults
-(AI off, Ollama with `qwen2.5-coder:3b`, memory off) moves to the same once,
-at its first start with it (`llmBuiltinV1`). Any other profile keeps its AI
-settings, with its server under Another server.
+API. Enable LLM Memory sits under it while AI is on (see LLM Memory API).
+The AI mesh has a switch of its own, and stays on with AI off. New profiles
+have AI on, with the built-in engine and LLM Memory on. A profile that has
+AI off moves to the same once, at its first start with it (`llmBuiltinV2`),
+with the server it set up kept under Another server. A profile using
+another server with AI on keeps it. AI on with no model downloads or runs
+nothing: the apps say there is no model yet, with a link to these
+settings.
 
 Engine is Built in or Another server.
 
@@ -44,7 +46,7 @@ Built in has:
 - Local API (see The local API).
 
 Another server has Server URL, API Key and Model Name, and how to set up
-Ollama. LLM Memory and the AI mesh come after both.
+Ollama. The AI mesh comes after both.
 
 ## The built-in engine
 
@@ -89,16 +91,24 @@ checked against its SHA-256.
 
 Models are GGUF files from Hugging Face. Get models offers two ways in.
 
-Recommended for this computer lists a few starter models converted by
-ggml-org that fit in what this computer can use, each with its size and
-what it is good at.
+Recommended for this computer lists starter models converted by ggml-org
+that fit in what this computer can use, the six largest, from gpt-oss 120B
+for 96 GB machines down to Qwen3.5 0.8B, each with its size, what it is good
+at, and how well it runs here.
 
 Search Hugging Face finds up to 20 repositories with GGUF files, with their
-downloads. A repository opens to its quantizations, each with its size, how
-many parts it comes in, and whether it fits: Fits this computer, Fits with
-your mesh (this computer and the memory the person's other devices lend for
-split models), or Too big. A model needs about 15% more memory than its
-files, plus 512 MB. Downloading one that is too big asks first. A gated
+downloads, as the name is typed. A repository opens to its quantizations,
+each with its size, how many parts it comes in, and how well it runs.
+
+How well a model runs is a colored label, against the memory this computer
+can give a model now: Runs well here (green, up to 65% of it), Runs here
+(yellow, up to 90%), Tight fit here (orange, all of it), Needs your mesh
+(orange: only this computer and the memory the person's other devices lend
+for split models together hold it) or Too big (red). A model from a search
+needs about 15% more memory than its files, plus 512 MB; a recommended one
+has its cache worked out from its header. Downloading one that needs the
+mesh, or is too big, asks first. Download moves the page up to its progress
+bar. A gated
 model, marked Needs a Hugging Face login, cannot be downloaded from PeerSky;
 a copy downloaded another way can be added with Use a .gguf file.
 
@@ -346,7 +356,7 @@ the person's other devices.
 
 PeerSky keeps a memory of prompts and responses on this computer, in
 `<userData>/llm.json`, so apps can pick a conversation up again. It is on
-for new profiles, and LLM Memory in Settings > AI / LLMs turns it off: then
+for new profiles, and Enable LLM Memory in Settings > AI / LLMs turns it off: then
 nothing is saved and nothing is listed, and `clear` still works. The file
 stays on this computer, though a conversation an app picks up again goes
 with its next prompt, wherever that runs (see Where prompts go). An
@@ -472,7 +482,9 @@ PeerSky's log never holds prompts or replies.
 - The check runs in the main process (`src/llm/access.js`) against the frame
   that made the call, so a page cannot get around it from its own scripts.
 - A stream belongs to the page that opened it: only that page can read or
-  stop it.
+  stop it. Stopping it, or leaving it before the end, ends the request at
+  once, on the built-in engine and on another server alike, so the model
+  stops writing the answer too.
 
 ## Implementation
 

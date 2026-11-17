@@ -58,8 +58,8 @@ describe('the v1 tab layout', function () {
   })
 
   it('after the move, horizontal tabs picked again are kept', async function () {
-    // llmBuiltinV1 too, or the built-in engine's one-time move writes.
-    const { manager, written } = await loadManager({ verticalTabs: false, keepTabsExpanded: false, tabLayoutV1: true, llmBuiltinV1: true, onboardingCompleted: true })
+    // llmBuiltinV2 too, or the built-in engine's one-time move writes.
+    const { manager, written } = await loadManager({ verticalTabs: false, keepTabsExpanded: false, tabLayoutV1: true, llmBuiltinV2: true, onboardingCompleted: true })
     const settings = await manager.loadSettings()
     expect(settings.verticalTabs).to.equal(false)
     expect(settings.keepTabsExpanded).to.equal(false)

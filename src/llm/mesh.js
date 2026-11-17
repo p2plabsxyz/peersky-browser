@@ -76,7 +76,7 @@ function settings () {
 
 export function workerConfig (all = settings()) {
   const m = all.aiMesh || {}
-  const lending = m.share !== false && !(m.pluggedInOnly !== false && onBattery)
+  const lending = m.share !== false && !(m.pluggedInOnly === true && onBattery)
   return {
     dir: dataDir(),
     llamaDir: llamaDir(),

@@ -16,7 +16,7 @@ import { bumpCacheEpoch } from './protocols/hyperdrive-views.js'
 import { getPagesPath } from './protocols/pages-path.js'
 import { getBrowserSession } from './session.js'
 import { isSearchTemplate } from './utils.js'
-import { AI_MESH_DEFAULTS, mergeAiMesh, validateAiMesh, isUntouchedOldLLM } from './llm/mesh-settings.js'
+import { AI_MESH_DEFAULTS, mergeAiMesh, validateAiMesh } from './llm/mesh-settings.js'
 
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json')
 const DEBUG_LOG = path.join(os.homedir(), '.peersky', 'debug.log')
@@ -92,7 +92,7 @@ const DEFAULT_SETTINGS = {
     memoryEnabled: true
   },
   // Set once a profile has been moved to the built-in engine (loadSettings).
-  llmBuiltinV1: true,
+  llmBuiltinV2: true,
   aiMesh: { ...AI_MESH_DEFAULTS }
 }
 
@@ -704,14 +704,16 @@ class SettingsManager {
         migrated = true
       }
 
-      // AI comes on with the built-in engine, memory on, for profiles that
-      // never set it up: their llm is still exactly the old default. Anyone
-      // who chose a server or turned AI on or off keeps that, on 'custom'.
-      if (loaded && loaded.llmBuiltinV1 !== true) {
-        if (!loaded.llm || isUntouchedOldLLM(loaded.llm)) {
+      // AI comes on with the built-in engine and memory on, once, for every
+      // profile that has AI off: AI was off by default before. A server it
+      // set up stays under Another server. A profile using a server now, AI
+      // on, keeps it.
+      if (loaded && loaded.llmBuiltinV2 !== true) {
+        if (!loaded.llm || this.settings.llm.enabled !== true) {
           this.settings.llm = { ...this.settings.llm, enabled: true, provider: 'builtin', memoryEnabled: true }
         }
-        this.settings.llmBuiltinV1 = true
+        delete this.settings.llmBuiltinV1
+        this.settings.llmBuiltinV2 = true
         migrated = true
       }
       // One write for every move above: a dropped concurrent save (isSaving)
@@ -808,7 +810,7 @@ class SettingsManager {
 
         return true
       },
-      llmBuiltinV1: (v) => typeof v === 'boolean',
+      llmBuiltinV2: (v) => typeof v === 'boolean',
       aiMesh: (v) => validateAiMesh(v)
     }
 

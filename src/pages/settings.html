@@ -270,7 +270,19 @@
             <div class="setting-label">Enable AI</div>
             <div class="setting-control">
               <label class="toggle-label">
-                <input type="checkbox" id="llm-enabled" class="toggle-input">
+                <input type="checkbox" id="llm-enabled" class="toggle-input" aria-label="Enable AI">
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+          </div>
+          <div class="setting-row aim-toggle-row" id="llm-memory-row" hidden>
+            <div class="setting-label">
+              <div>Enable LLM Memory</div>
+              <div class="setting-hint">Store prompts &amp; responses locally in llm.json. Memory is private and never shared unless you publish it. Cleared when you reset P2P data.</div>
+            </div>
+            <div class="setting-control">
+              <label class="toggle-label">
+                <input type="checkbox" id="llm-memory-enabled" class="toggle-input" aria-label="Enable LLM Memory">
                 <span class="toggle-slider"></span>
               </label>
             </div>
@@ -324,11 +336,10 @@
                 <div id="ai-recommended" class="aim-cards"></div>
                 <div class="aim-subhead">Search Hugging Face</div>
                 <form id="ai-search-form" class="aim-inline" role="search">
-                  <input type="search" id="ai-search" class="aim-input" placeholder="Model name, such as qwen or gemma" aria-label="Search Hugging Face" maxlength="100" autocomplete="off" spellcheck="false">
-                  <button type="submit" class="btn btn-secondary">Search</button>
+                  <input type="search" id="ai-search" class="aim-input" placeholder="Model name, such as qwen or gemma" aria-label="Search Hugging Face" aria-controls="ai-search-results" maxlength="100" autocomplete="off" spellcheck="false">
                 </form>
                 <p class="aim-note">Searches and downloads go to Hugging Face.</p>
-                <div id="ai-search-results" class="aim-list"></div>
+                <div id="ai-search-results" class="aim-list" aria-live="polite"></div>
                 <p id="ai-panel-error" class="aim-error" role="alert"></p>
               </div>
 
@@ -347,7 +358,7 @@
               <div class="setting-row aim-toggle-row">
                 <div class="setting-label">
                   <div>Local API</div>
-                  <div class="setting-hint">Use it in VS Code, Continue, Open WebUI or any app that works with Ollama or OpenAI.</div>
+                  <div class="setting-hint">Lets other apps on this computer use your models.</div>
                 </div>
                 <div class="setting-control">
                   <label class="toggle-label">
@@ -406,22 +417,6 @@
           </section>
           </div>
 
-          <h1 class="section-title">LLM Memory</h1>
-          <section class="settings-section">
-            <div class="setting-row" style="align-items:center">
-              <div style="flex:1;min-width:0">
-                <div class="setting-label">Enable LLM Memory</div>
-                <div class="setting-hint" style="margin-top:3px">Store prompts &amp; responses locally in llm.json. Memory is private and never shared unless you publish it. Cleared when you reset P2P data.</div>
-              </div>
-              <div class="setting-control" style="flex:none">
-                <label class="toggle-label">
-                  <input type="checkbox" id="llm-memory-enabled" class="toggle-input">
-                  <span class="toggle-slider"></span>
-                </label>
-              </div>
-            </div>
-          </section>
-
           <div id="llm-custom-setup" hidden>
           <h1 class="section-title" id="llm-setup-title">Setup</h1>
           <section class="settings-section" id="llm-setup-section">
@@ -442,12 +437,12 @@
           <section class="settings-section">
             <div class="setting-row aim-toggle-row">
               <div class="setting-label">
-                <div>Pool this computer with your other devices</div>
+                <div>Connect this computer with your other devices</div>
                 <div class="aim-hint" id="ai-mesh-hint">Your devices run models for each other, connected directly. Prompts go only to the devices in your mesh.</div>
               </div>
               <div class="setting-control">
                 <label class="toggle-label">
-                  <input type="checkbox" id="ai-mesh-enabled" class="toggle-input" aria-label="Pool this computer with your other devices">
+                  <input type="checkbox" id="ai-mesh-enabled" class="toggle-input" aria-label="Connect this computer with your other devices">
                   <span class="toggle-slider"></span>
                 </label>
               </div>
@@ -514,7 +509,7 @@
             <div class="setting-row aim-toggle-row">
               <div class="setting-label">
                 <div>Only when plugged in</div>
-                <div class="aim-hint">Laptops stop lending while on battery.</div>
+                <div class="aim-hint" id="ai-plugged-in-hint"></div>
               </div>
               <div class="setting-control">
                 <label class="toggle-label">

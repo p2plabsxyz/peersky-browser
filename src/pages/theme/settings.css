@@ -791,7 +791,7 @@ body {
   opacity: 0.6;
 }
 
-#llm-config .setting-hint {
+#llm-section .setting-hint {
   font-size: 11px;
   line-height: 1.45;
   opacity: 0.75;
@@ -800,7 +800,12 @@ body {
   white-space: normal;
 }
 
-#llm-config .setting-hint code {
+/* A hint under a row's name keeps a little space from it. */
+#llm-section .setting-label > .setting-hint {
+  margin-top: 4px;
+}
+
+#llm-section .setting-hint code {
   background: rgba(0, 0, 0, 0.1);
   padding: 2px 6px;
   border-radius: 3px;
@@ -1250,10 +1255,26 @@ html[data-theme="light"] .archive-hash {
   font-size: 0.85rem;
 }
 
+/* The arrow is drawn here, as the page's other selects draw theirs (a small
+   triangle in the secondary text color), with room on its right. */
 .aim-select {
   min-width: 160px;
-  padding: 0 8px;
+  padding: 0 34px 0 10px;
   cursor: pointer;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--settings-text-secondary) 50%),
+    linear-gradient(135deg, var(--settings-text-secondary) 50%, transparent 50%);
+  background-position:
+    calc(100% - 19px) calc(50% + 1px),
+    calc(100% - 14px) calc(50% + 1px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.aim-select:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .aim-input {
@@ -1309,9 +1330,9 @@ html[data-theme="light"] .archive-hash {
   color: var(--settings-text-secondary);
 }
 
-/* As the hints of the rows above (#llm-config .setting-hint). */
+/* As the hints of the rows above (#llm-section .setting-hint). */
 .aim-hint {
-  margin-top: 3px;
+  margin-top: 4px;
   font-size: 11px;
   line-height: 1.45;
   opacity: 0.75;
@@ -1510,20 +1531,60 @@ html[data-theme="light"] .archive-hash {
   overflow-wrap: anywhere;
 }
 
+/* How well a model runs here: a pill from green to red, its color mixed
+   toward the text color so it reads on light and dark themes. */
 .aim-fit {
-  font-size: 0.78rem;
+  --fit: #22c55e;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--fit) 70%, var(--settings-text-primary));
+  background: color-mix(in srgb, var(--fit) 15%, transparent);
 }
 
+.aim-fit::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fit);
+}
+
+.aim-fit-good,
 .aim-fit-local {
-  color: color-mix(in srgb, #22a55b 75%, var(--settings-text-primary));
+  --fit: #22c55e;
 }
 
+.aim-fit-ok {
+  --fit: #eab308;
+}
+
+.aim-fit-tight,
 .aim-fit-mesh {
-  color: color-mix(in srgb, var(--browser-theme-primary-highlight, #3b82f6) 80%, var(--settings-text-primary));
+  --fit: #f97316;
 }
 
 .aim-fit-too-big {
-  color: var(--settings-danger-color);
+  --fit: #ef4444;
+}
+
+/* The label goes under a name that needs the whole line. */
+.aim-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.aim-card-head > .aim-item-title {
+  white-space: nowrap;
 }
 
 .aim-address {
@@ -1561,6 +1622,27 @@ html[data-theme="light"] .archive-hash {
   font-size: 0.8rem;
   text-align: right;
   color: var(--settings-text-secondary);
+}
+
+/* Lending in green, not lending in red, mixed toward the text color so each
+   reads on a light or a dark theme. */
+.aim-lend-on,
+.aim-lend-off {
+  font-weight: 600;
+}
+
+.aim-lend-on {
+  color: color-mix(in srgb, #22c55e 62%, var(--settings-text-primary));
+}
+
+.aim-lend-off {
+  color: color-mix(in srgb, #ef4444 72%, var(--settings-text-primary));
+}
+
+.aim-hint.aim-lend-on,
+.aim-hint.aim-lend-off {
+  opacity: 1;
+  font-weight: 500;
 }
 
 .aim-mesh-list {

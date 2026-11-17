@@ -253,7 +253,12 @@ describe('the AI mesh worker', function () {
     })
 
     expect(await w.call('searchModels', 'qwen')).to.deep.equal({ value: [{ repo: 'qwen/model-GGUF', downloads: 10 }] })
-    expect(await w.call('recommended')).to.deep.equal({ value: [{ repo: 'unsloth/Qwen3.5-0.8B-GGUF', quant: 'Q4_0', bytes: 563036064 }] })
+    // How well each runs here, with 12 GB to give a model: tight, ok, good.
+    expect((await w.call('recommended')).value.map((r) => [r.repo, r.fit])).to.deep.equal([
+      ['unsloth/Qwen3-14B-GGUF', 'tight'],
+      ['unsloth/Qwen3-8B-GGUF', 'ok'],
+      ['unsloth/Qwen3.5-0.8B-GGUF', 'good']
+    ])
     expect(await w.call('cancelDownload', { repo: 'unsloth/Qwen3-8B-GGUF', quant: 'Q4_K_M' })).to.deep.equal({ value: true })
     expect(await w.call('removeModel', 'model-1')).to.deep.equal({ value: true })
     expect(await w.call('importModel', '/models/mine.gguf')).to.deep.equal({ value: { id: 'model-2', file: '/models/mine.gguf' } })
@@ -302,14 +307,14 @@ describe('the AI mesh worker', function () {
     expect((await alone.call('plan', { model: 'auto' })).value.elsewhere).to.equal(false)
   })
 
-  it('says which quantizations fit this computer, the mesh, or neither', async function () {
+  it('says how well each quantization runs here, or that it needs the mesh, or neither', async function () {
     const w = await startWorker()
     await w.start(config(w.dir))
     const { value } = await w.call('modelFiles', 'unsloth/Qwen3-30B-GGUF')
     // 8 GB here and 16 GB lent by the one other device that runs splits; the
     // device that does not, and the public one, do not count.
     expect(value.quants.map((q) => [q.quant, q.fit])).to.deep.equal([
-      ['Q4_K_M', 'local'],
+      ['Q4_K_M', 'good'],
       ['Q8_0', 'mesh'],
       ['F16', 'too-big']
     ])
