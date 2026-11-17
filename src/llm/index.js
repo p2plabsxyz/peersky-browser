@@ -441,7 +441,7 @@ ipcMain.handle('llm-chat-stream', async (event, args) => {
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
   const controller = new AbortController()
-  const iterator = isBuiltin(settings) ? builtinChatStream(args, controller.signal, isOwnPage(event)) : chatStream(args)
+  const iterator = isBuiltin(settings) ? builtinChatStream(args, controller.signal, isOwnPage(event)) : chatStream(args, controller.signal)
   return track(event, iterator, controller)
 })
 
@@ -456,7 +456,7 @@ ipcMain.handle('llm-complete-stream', async (event, args) => {
           if (delta.content) yield delta.content
         }
       })()
-    : completeStream(args)
+    : completeStream(args, controller.signal)
   return track(event, iterator, controller)
 })
 
@@ -739,12 +739,14 @@ export async function complete ({
   })
 }
 
+// signal: Stop. It ends the request to the server at once, so the server
+// stops writing the answer too.
 export async function * chatStream ({
   messages = [],
   temperature,
   maxTokens,
   stop
-} = {}) {
+} = {}, signal = null) {
   await init()
   const settings = settingsManager.settings || {}
 
@@ -770,7 +772,7 @@ export async function * chatStream ({
       temperature: temperature ?? DEFAULT_TEMPERATURE,
       max_tokens: maxTokens ?? DEFAULT_MAX_TOKENS,
       stop
-    }, 'Unable to generate chat stream', apiKey)) {
+    }, 'Unable to generate chat stream', apiKey, signal)) {
       if (choices && choices[0]?.delta) {
         yield choices[0].delta
       }
@@ -784,7 +786,7 @@ export async function * chatStream ({
         'or free up RAM/VRAM and retry. You can also try a smaller model in Settings > AI / LLMs.'
       )
     }
-    await maybeShowOllamaNotInstalledDialog(error)
+    if (!signal?.aborted) await maybeShowOllamaNotInstalledDialog(error)
     throw error
   }
 }
@@ -794,20 +796,20 @@ export async function * completeStream ({
   temperature,
   maxTokens,
   stop
-}) {
+}, signal = null) {
   // Convert to chat stream
   const messages = [{ role: 'user', content: prompt }]
   try {
-    for await (const delta of chatStream({ messages, temperature, maxTokens, stop })) {
+    for await (const delta of chatStream({ messages, temperature, maxTokens, stop }, signal)) {
       yield delta.content || ''
     }
   } catch (error) {
-    await maybeShowOllamaNotInstalledDialog(error)
+    if (!signal?.aborted) await maybeShowOllamaNotInstalledDialog(error)
     throw error
   }
 }
 
-async function * stream (url, data = {}, errorMessage = 'Request failed', apiKey = 'ollama') {
+async function * stream (url, data = {}, errorMessage = 'Request failed', apiKey = 'ollama', signal = null) {
   // Don't add trailing slash - URL should already be complete
   if (!data.stream) data.stream = true
 
@@ -825,7 +827,8 @@ async function * stream (url, data = {}, errorMessage = 'Request failed', apiKey
       method: 'POST',
       headers,
       body: JSON.stringify(data),
-      dispatcher: llmAgent // Use custom agent with no timeouts
+      dispatcher: llmAgent, // Use custom agent with no timeouts
+      signal: signal || undefined
     })
 
     if (!response.ok) {
@@ -844,28 +847,33 @@ async function * stream (url, data = {}, errorMessage = 'Request failed', apiKey
     let remaining = ''
 
     const reader = response.body.getReader()
+    // Read to the end or not: an answer left early (Stop, or a reader that
+    // breaks off) lets go of the connection, and the server stops writing.
+    try {
+      for await (const chunk of iterate(reader)) {
+        remaining += decoder.decode(chunk, { stream: true })
+        const lines = remaining.split('\n')
+        remaining = lines.pop() || ''
 
-    for await (const chunk of iterate(reader)) {
-      remaining += decoder.decode(chunk, { stream: true })
-      const lines = remaining.split('\n')
-      remaining = lines.pop() || ''
-
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const data = line.slice(6)
-          if (data === '[DONE]') return
-          if (data) {
-            try {
-              yield JSON.parse(data)
-            } catch (e) {
-              console.error('Failed to parse streaming data:', e, data)
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            const data = line.slice(6)
+            if (data === '[DONE]') return
+            if (data) {
+              try {
+                yield JSON.parse(data)
+              } catch (e) {
+                console.error('Failed to parse streaming data:', e, data)
+              }
             }
           }
         }
       }
+    } finally {
+      reader.cancel().catch(() => {})
     }
   } catch (error) {
-    await maybeShowOllamaNotInstalledDialog(error)
+    if (!signal?.aborted) await maybeShowOllamaNotInstalledDialog(error)
     throw error
   }
 }

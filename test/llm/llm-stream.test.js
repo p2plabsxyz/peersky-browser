@@ -76,6 +76,49 @@ describe('LLM streaming over the undici agent', function () {
     ctx = null
   })
 
+  // A server that writes one word, then holds the answer open, and says
+  // when the connection to it closes.
+  function holdingServer () {
+    let closed
+    const gone = new Promise((resolve) => { closed = resolve })
+    const handler = ollamaStub(async (body, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write(delta('first'))
+      res.on('close', closed)
+    })
+    return { handler, gone }
+  }
+
+  const within = (promise, ms) => Promise.race([
+    promise.then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), ms))
+  ])
+
+  it('lets go of the server when the reader stops early, so the server stops writing', async function () {
+    const { handler, gone } = holdingServer()
+    ctx = await startServer(handler)
+    const llm = await loadLLM(ctx.origin)
+    const iterator = llm.chatStream({ messages })
+    expect((await iterator.next()).value.content).to.equal('first')
+    // What a for await loop does when it breaks off.
+    await iterator.return()
+    expect(await within(gone, 2000)).to.equal(true)
+  })
+
+  it('ends the request at once on Stop, while it waits for the next word', async function () {
+    const { handler, gone } = holdingServer()
+    ctx = await startServer(handler)
+    const llm = await loadLLM(ctx.origin)
+    const controller = new AbortController()
+    const iterator = llm.chatStream({ messages }, controller.signal)
+    expect((await iterator.next()).value.content).to.equal('first')
+    const waiting = iterator.next()
+    controller.abort()
+    const outcome = await waiting.then(() => 'done', (err) => err.name)
+    expect(outcome).to.equal('AbortError')
+    expect(await within(gone, 2000)).to.equal(true)
+  })
+
   it('yields deltas from a server-sent event stream', async function () {
     ctx = await startServer(ollamaStub(async (body, res) => {
       expect(body.stream).to.equal(true)
