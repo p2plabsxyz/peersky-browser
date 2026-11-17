@@ -253,9 +253,10 @@ describe('the AI mesh worker', function () {
     })
 
     expect(await w.call('searchModels', 'qwen')).to.deep.equal({ value: [{ repo: 'qwen/model-GGUF', downloads: 10 }] })
-    // How well each runs here, with 12 GB to give a model: tight, ok, good.
+    // How well each runs here, with 14 GB to give a model when nothing else
+    // runs: ok, ok, good.
     expect((await w.call('recommended')).value.map((r) => [r.repo, r.fit])).to.deep.equal([
-      ['unsloth/Qwen3-14B-GGUF', 'tight'],
+      ['unsloth/Qwen3-14B-GGUF', 'ok'],
       ['unsloth/Qwen3-8B-GGUF', 'ok'],
       ['unsloth/Qwen3.5-0.8B-GGUF', 'good']
     ])
@@ -265,8 +266,9 @@ describe('the AI mesh worker', function () {
 
     const calls = await w.sdk()
     expect(calls).to.deep.include({ call: 'search', args: ['qwen', { limit: 20 }] })
-    // Recommended for the memory llama.cpp can use here.
-    expect(calls).to.deep.include({ call: 'recommended', args: [{ memory: 12 * GiB }] })
+    // Recommended for the memory llama.cpp can use here when nothing else
+    // runs, not the 12 GB free at this moment.
+    expect(calls).to.deep.include({ call: 'recommended', args: [{ memory: 14 * GiB }] })
     expect(calls).to.deep.include({ call: 'cancel', args: ['unsloth/Qwen3-8B-GGUF', 'Q4_K_M'] })
     expect(calls).to.deep.include({ call: 'leave', args: ['mesh-1'] })
     expect(calls).to.deep.include({ call: 'setNetwork', args: [true] })
