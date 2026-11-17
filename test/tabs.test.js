@@ -281,6 +281,12 @@ describe('media autoplay', function () {
     expect(prefs, 'the webview sets its web preferences').to.not.equal(null)
     expect(prefs[1].split(',')).to.include('autoplayPolicy=document-user-activation-required')
   })
+
+  it('needs it in an extension\'s side panel too', function () {
+    const prefs = renderer.match(/sidePanelWebview\.setAttribute\('webpreferences', '([^']+)'\)/)
+    expect(prefs, 'the side panel sets its web preferences').to.not.equal(null)
+    expect(prefs[1].split(',')).to.include('autoplayPolicy=document-user-activation-required')
+  })
 })
 
 // The restore handler was a stub, so a restored or moved tab had no history.

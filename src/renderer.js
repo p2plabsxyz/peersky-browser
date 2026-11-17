@@ -61,7 +61,8 @@ function openExtensionSidePanel ({ url, title, width }) {
   if (!sidePanelWebview) {
     sidePanelWebview = document.createElement('webview')
     sidePanelWebview.className = 'extension-side-panel-webview'
-    sidePanelWebview.setAttribute('webpreferences', 'contextIsolation=yes,nativeWindowOpen=yes,sandbox=yes')
+    // Media waits for a click here too, as in tabs.
+    sidePanelWebview.setAttribute('webpreferences', 'contextIsolation=yes,nativeWindowOpen=yes,sandbox=yes,autoplayPolicy=document-user-activation-required')
     sidePanelWebview.setAttribute('allowpopups', '')
     sidePanelWebview.addEventListener('did-attach', reportSidePanelGuest)
     sidePanelWebview.addEventListener('dom-ready', reportSidePanelGuest)
