@@ -633,7 +633,13 @@ describe('Settings, AI: downloads', function () {
     ])
     expect(rows[0]).to.include({ quant: 'Q4_0', size: '1006 MB', fit: 'local', fitText: 'Fits this computer', parts: 1 })
     expect(rows[2]).to.include({ fitText: 'Needs your mesh' })
-    expect(rows[3]).to.include({ fit: 'too-big', fitText: 'Too big', parts: 4 })
+    expect(rows[3]).to.include({ fit: 'too-big', fitText: 'Too big', parts: 4, sizeText: '180 GB in 4 parts' })
+    expect(rows[0]).to.include({ projector: 0, sizeText: '1006 MB' })
+    // A repo with a file that reads pictures: it comes along, so it shows.
+    const seeing = quantRows(repo, { ...files, projector: { bytes: 900 * 1024 * 1024 } })
+    expect(seeing[0]).to.include({ projector: 900 * 1024 * 1024, sizeText: '1006 MB + 900 MB to read pictures' })
+    expect(seeing[3].sizeText).to.equal('180 GB in 4 parts + 900 MB to read pictures')
+    for (const bytes of [-1, 'x', 1.5, null]) expect(quantRows(repo, { ...files, projector: { bytes } })[0].projector).to.equal(0)
     // A repo's only model needs no quantization name.
     expect(quantRows(repo, { quants: [files.quants[5]] })[0].action).to.equal('download')
     // A failed download can be tried again.

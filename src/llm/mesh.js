@@ -433,6 +433,8 @@ export function setupAiMeshIpc () {
   handle('ai-mesh-models-download', (spec) => call('download', { repo: String(spec?.repo || ''), quant: String(spec?.quant || '') }))
   handle('ai-mesh-models-cancel', (spec) => call('cancelDownload', { repo: String(spec?.repo || ''), quant: String(spec?.quant || '') }))
   handle('ai-mesh-models-remove', (id) => call('removeModel', String(id || '')))
+  handle('ai-mesh-models-projector', (id) => call('projector', String(id || '').slice(0, 200)))
+  handle('ai-mesh-models-add-projector', (id) => call('addProjector', String(id || '').slice(0, 200)))
   handle('ai-mesh-models-import', async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({
       title: 'Use a GGUF model file',

@@ -1,0 +1,359 @@
+// AI Chat answers questions about PeerSky from PeerSky's own docs
+// (src/llm/help.js): the sections that match a question go to the model with
+// it, for AI Chat only, and only for a question about PeerSky.
+
+import { expect } from 'chai'
+import { EventEmitter } from 'events'
+import http from 'http'
+import os from 'os'
+import path from 'path'
+import { promises as fs, readFileSync, existsSync } from 'fs'
+import { fileURLToPath } from 'url'
+import esmock from 'esmock'
+import { minimatch } from 'minimatch'
+import {
+  DOCS_INTRO,
+  HELP_SOURCES,
+  MAX_DOCS_BYTES,
+  MAX_FILE_BYTES,
+  SHORT_ANSWERS,
+  estimateTokens,
+  loadHelpIndex,
+  searchHelp,
+  splitSections,
+  withPeerskyHelp
+} from '../../src/llm/help.js'
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url))
+const SLIDES = 'how does P2PMD work, tell me the steps to create slides'
+const SYSTEM = 'You are PeerSky, the built-in assistant of the PeerSky Browser.'
+const AI_CHAT = 'peersky://p2p/ai-chat/'
+
+function chat (question, before = []) {
+  return [{ role: 'system', content: SYSTEM }, ...before, { role: 'user', content: question }]
+}
+
+// What withPeerskyHelp added after the page's own system message.
+function added (messages) {
+  const content = messages[0].content
+  expect(content.startsWith(SYSTEM + '\n\n')).to.equal(true)
+  return content.slice(SYSTEM.length + 2)
+}
+
+async function tempRoot (files) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'peersky-help-'))
+  for (const [file, text] of Object.entries(files)) {
+    await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true })
+    await fs.writeFile(path.join(root, file), text)
+  }
+  return root
+}
+
+describe('PeerSky help in AI Chat: the docs', function () {
+  it('reads only docs that ship with the app, and none written for working on PeerSky', function () {
+    const { build } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+    for (const { file } of HELP_SOURCES) {
+      expect(existsSync(path.join(ROOT, file)), file).to.equal(true)
+      expect(build.files.some((pattern) => minimatch(file, pattern, { dot: true })), `${file} in build.files`).to.equal(true)
+    }
+    const files = HELP_SOURCES.map((s) => s.file)
+    for (const developerOnly of ['docs/Testing.md', 'docs/Logging.md']) expect(files).to.not.include(developerOnly)
+  })
+
+  it('picks the slides section of P2PMD\'s README for a question about slides', async function () {
+    const picks = searchHelp(await loadHelpIndex(ROOT), SLIDES)
+    expect(picks[0].file).to.equal('src/pages/p2p/p2pmd/README.md')
+    expect(picks[0].label).to.equal('P2PMD > Features > Slides Mode')
+    expect(picks[0].text).to.include('`---` to separate slides')
+    // The rest are about P2PMD too.
+    expect(picks.every((p) => p.file === 'src/pages/p2p/p2pmd/README.md')).to.equal(true)
+
+    const text = added(await withPeerskyHelp(chat(SLIDES), { root: ROOT }))
+    expect(text.startsWith(SHORT_ANSWERS + '\n\n' + DOCS_INTRO)).to.equal(true)
+    expect(text).to.include('P2PMD docs, part "Slides Mode":')
+    expect(text).to.include('<!-- Speaker notes: Introduce yourself and topic -->')
+  })
+
+  it('finds the docs for what people ask about PeerSky', async function () {
+    const index = await loadHelpIndex(ROOT)
+    const cases = [
+      ['what is the AI mesh', 'docs/AI-Mesh.md'],
+      ['how do I link my phone', 'docs/Backup.md'],
+      ['how do I add music to PeerTunes', 'src/pages/p2p/peertunes/README.md'],
+      ['how do I group tabs', 'docs/Tabs.md'],
+      ['how do I download a torrent', 'docs/BitTorrent.md'],
+      ['does peersky collect my data?', 'PRIVACY.md']
+    ]
+    for (const [question, file] of cases) {
+      expect(searchHelp(index, question)[0]?.file, question).to.equal(file)
+    }
+    const site = searchHelp(index, "what's PeerSky's GitHub / website").map((p) => p.text).join('\n')
+    expect(site).to.include('https://peersky.p2plabs.xyz/')
+    expect(site).to.include('https://github.com/p2plabsxyz/peersky-browser')
+  })
+
+  it('adds no docs to a question that is not about PeerSky, only the ask for short answers', async function () {
+    for (const question of [
+      'what is the capital of France?',
+      'write a poem about the sea',
+      'explain quantum computing',
+      'Write a Python function to reverse a list',
+      'how do I create a presentation in PowerPoint',
+      'recommend a good book about history',
+      'thanks!'
+    ]) {
+      expect(added(await withPeerskyHelp(chat(question), { root: ROOT })), question).to.equal(SHORT_ANSWERS)
+    }
+  })
+
+  it('reads a follow-up with the app the question before it named, but only on its own words', async function () {
+    const before = [{ role: 'user', content: 'how does PeerChat work?' }, { role: 'assistant', content: 'It is a chat.' }]
+    const leave = added(await withPeerskyHelp(chat('how do I leave a room?', before), { root: ROOT }))
+    expect(leave).to.include('PeerChat docs')
+    const poem = added(await withPeerskyHelp(chat('write a poem about the sea', before), { root: ROOT }))
+    expect(poem).to.equal(SHORT_ANSWERS)
+  })
+
+  it('leaves out what only a developer needs', async function () {
+    const { sections } = await loadHelpIndex(ROOT)
+    const labels = sections.map((s) => s.label)
+    for (const heading of ['Implementation', 'Developer API', 'LLM Memory API', 'Moderation details', 'Build a similar P2P realtime app', 'Git Submodules']) {
+      expect(labels.filter((l) => l.includes(heading)), heading).to.deep.equal([])
+    }
+    // A section under a skipped one goes too; one kept under a dropped
+    // heading's own text stays.
+    expect(labels.some((l) => l.includes('Detect support'))).to.equal(false)
+    expect(labels.some((l) => l.endsWith('Managing apps at peersky://p2p/'))).to.equal(true)
+  })
+
+  it('splits on headings, never on a # inside a code block', function () {
+    const markdown = [
+      '# App', 'What it is.',
+      '## Features', '### Slides Mode', 'Use this:', '```markdown', '# Title Slide', '---', '# Key Points', '```',
+      '## Implementation', 'Files.', '### Internals', 'More files.',
+      '## Notes', '![a picture](x.png) See [the docs](https://example.com/docs) and [this](Other.md).'
+    ].join('\n')
+    const sections = splitSections(markdown, { title: 'App', skip: ['Implementation'], skipOwn: ['Features'] })
+    expect(sections.map((s) => s.path.join(' > '))).to.deep.equal(['App', 'App > Features > Slides Mode', 'App > Notes'])
+    expect(sections[1].text).to.include('# Title Slide')
+    expect(sections[2].text).to.equal('See the docs (https://example.com/docs) and this.')
+  })
+})
+
+describe('PeerSky help in AI Chat: sizes', function () {
+  it('reads at most MAX_FILE_BYTES of a doc and sends at most MAX_DOCS_BYTES of docs', async function () {
+    // The docs as they are, with a P2PMD README far too big.
+    const files = {}
+    for (const { file } of HELP_SOURCES) files[file] = readFileSync(path.join(ROOT, file), 'utf8')
+    const p2pmd = 'src/pages/p2p/p2pmd/README.md'
+    let lines = '\n## Changes\n'
+    for (let i = 0; lines.length < 2 * MAX_FILE_BYTES; i++) lines += `- Version ${i}: small fixes.\n`
+    files[p2pmd] += lines
+    const root = await tempRoot(files)
+
+    const { sections } = await loadHelpIndex(root)
+    const read = sections.filter((s) => s.file === p2pmd).reduce((sum, s) => sum + s.text.length, 0)
+    expect(read).to.be.above(MAX_FILE_BYTES / 2)
+    expect(read).to.be.at.most(MAX_FILE_BYTES)
+
+    const text = added(await withPeerskyHelp(chat(SLIDES), { root }))
+    expect(text).to.include('P2PMD docs, part "Slides Mode":')
+    expect(Buffer.byteLength(text)).to.be.at.most(Buffer.byteLength(SHORT_ANSWERS + DOCS_INTRO) + 4 + MAX_DOCS_BYTES)
+
+    // Less room: what fits, the best section first and cut at a line's end
+    // when it is too big alone. Too little room gets nothing.
+    const index = await loadHelpIndex(ROOT)
+    const incognito = 'what is incognito mode in peersky'
+    const whole = searchHelp(index, incognito)[0]
+    expect(Buffer.byteLength(whole.text)).to.be.above(1000)
+    const [cut, ...others] = searchHelp(index, incognito, { maxBytes: 1000 })
+    expect(cut.label).to.equal(whole.label)
+    expect(Buffer.byteLength(cut.text)).to.be.at.most(1000)
+    expect(whole.text.startsWith(cut.text + '\n')).to.equal(true)
+    expect(others).to.deep.equal([])
+    const slides = searchHelp(index, SLIDES, { maxBytes: 1000 })
+    expect(slides[0].label).to.equal('P2PMD > Features > Slides Mode')
+    expect(slides.reduce((sum, p) => sum + Buffer.byteLength(p.text) + 2, -2)).to.be.at.most(1000)
+    expect(searchHelp(index, SLIDES, { maxBytes: 999 })).to.deep.equal([])
+  })
+
+  it('fits the docs in what the conversation leaves, and never changes the conversation', async function () {
+    const talk = []
+    for (let i = 0; i < 14; i++) talk.push({ role: 'user', content: 'Earlier question. '.repeat(40) }, { role: 'assistant', content: 'Earlier answer. '.repeat(40) })
+    const messages = chat(SLIDES, talk)
+    const copy = JSON.parse(JSON.stringify(messages))
+    const out = await withPeerskyHelp(messages, { root: ROOT, contextTokens: 8192, answerTokens: 2048 })
+    expect(messages).to.deep.equal(copy)
+    expect(out.slice(1)).to.deep.equal(messages.slice(1))
+    const text = added(out)
+    expect(text).to.include(DOCS_INTRO)
+    expect(Buffer.byteLength(text)).to.be.below(MAX_DOCS_BYTES)
+    expect(estimateTokens(out)).to.be.at.most(8192 - 2048)
+
+    // A conversation that already fills the context gets no docs at all.
+    const long = chat(SLIDES, [{ role: 'user', content: 'x'.repeat(4 * 6000) }])
+    expect(added(await withPeerskyHelp(long, { root: ROOT }))).to.equal(SHORT_ANSWERS)
+  })
+
+  it('works as before when the docs are missing', async function () {
+    const root = path.join(os.tmpdir(), 'peersky-help-missing', String(Date.now()))
+    const out = await withPeerskyHelp(chat(SLIDES), { root })
+    expect(out).to.have.length(2)
+    expect(added(out)).to.equal(SHORT_ANSWERS)
+    expect(out[1]).to.deep.equal({ role: 'user', content: SLIDES })
+  })
+
+  it('reads the docs once', async function () {
+    expect(loadHelpIndex(ROOT)).to.equal(loadHelpIndex(ROOT))
+  })
+
+  it('puts a system message first when the page sent none', async function () {
+    const out = await withPeerskyHelp([{ role: 'user', content: SLIDES }], { root: ROOT })
+    expect(out).to.have.length(2)
+    expect(out[0].role).to.equal('system')
+    expect(out[0].content.startsWith(SHORT_ANSWERS + '\n\n' + DOCS_INTRO)).to.equal(true)
+  })
+})
+
+// window.llm through src/llm/index.js, on the built-in engine and on another
+// server.
+
+class Page extends EventEmitter {}
+
+function pageEvent (url) {
+  return { senderFrame: { url }, sender: new Page() }
+}
+
+const loaded = []
+
+async function loadLLM ({ llm, aiMesh = {}, help } = {}) {
+  const handlers = {}
+  const chats = []
+  const mocks = {
+    electron: {
+      ipcMain: { handle (name, fn) { handlers[name] = fn } },
+      dialog: { showMessageBox: async () => ({ response: 1 }) },
+      shell: { openExternal: async () => {} }
+    },
+    '../../src/settings-manager.js': { default: { settings: { llm: { enabled: true, ...llm }, aiMesh } } },
+    '../../src/llm/access.js': { mayUseLLM: async () => true },
+    '../../src/llm/mesh.js': {
+      async * aiMeshChat (request) {
+        chats.push(request.body.messages)
+        yield { delta: { content: 'Use three dashes.' } }
+      },
+      async aiMeshPlan () { return null },
+      async applyAiMeshSettings () {}
+    }
+  }
+  if (help) mocks['../../src/llm/help.js'] = help
+  const module = await esmock.strict.p('../../src/llm/index.js', mocks)
+  loaded.push(module)
+  return { handlers, chats }
+}
+
+async function readAll (handlers, event, id) {
+  const values = []
+  for (;;) {
+    const { done, value } = await handlers['llm-iterate-next'](event, { id })
+    if (done) return values
+    values.push(value)
+  }
+}
+
+async function streamFrom (handlers, url, messages) {
+  const event = pageEvent(url)
+  const { id } = await handlers['llm-chat-stream'](event, { messages })
+  return readAll(handlers, event, id)
+}
+
+// Another server that works with OpenAI: it keeps every request body.
+function openAIStub () {
+  const bodies = []
+  const server = http.createServer(async (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/tags') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ models: [{ name: 'test-model' }] }))
+      return
+    }
+    if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      const body = JSON.parse(raw)
+      bodies.push(body)
+      if (body.stream) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+        res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Use three dashes.' } }] })}\n\ndata: [DONE]\n\n`)
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Use three dashes.' } }] }))
+      }
+      return
+    }
+    res.writeHead(404).end()
+  })
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({
+    origin: `http://127.0.0.1:${server.address().port}`,
+    bodies,
+    close: () => new Promise((resolve) => server.close(resolve))
+  })))
+}
+
+describe('PeerSky help in AI Chat: who gets it', function () {
+  afterEach(function () {
+    for (const module of loaded.splice(0)) esmock.purge(module)
+  })
+
+  const OTHERS = ['hyper://somebody/app/', 'https://agregore.mauve.moe/', 'peersky://p2p/p2pmd/', 'peersky://myapps/ai-chat/', 'peersky://p2p/ai-chatter/']
+
+  it('sends the docs with AI Chat\'s question on the built-in engine, and to no other page', async function () {
+    const { handlers, chats } = await loadLLM({ llm: { provider: 'builtin', builtinModel: '' } })
+    const values = await streamFrom(handlers, AI_CHAT, chat(SLIDES))
+    expect(values).to.deep.equal([{ content: 'Use three dashes.' }])
+    expect(chats[0][0].content).to.include(DOCS_INTRO)
+    expect(chats[0][0].content).to.include('P2PMD docs, part "Slides Mode":')
+    expect(chats[0].slice(1)).to.deep.equal(chat(SLIDES).slice(1))
+
+    for (const url of OTHERS) {
+      await streamFrom(handlers, url, chat(SLIDES))
+      expect(chats[chats.length - 1], url).to.deep.equal(chat(SLIDES))
+    }
+
+    // window.llm.chat, the call that waits for the whole answer, the same.
+    await handlers['llm-chat'](pageEvent(AI_CHAT), { messages: chat(SLIDES) })
+    expect(chats[chats.length - 1][0].content).to.include('P2PMD docs, part "Slides Mode":')
+    await handlers['llm-chat'](pageEvent(OTHERS[0]), { messages: chat(SLIDES) })
+    expect(chats[chats.length - 1]).to.deep.equal(chat(SLIDES))
+  })
+
+  it('fits the docs in the context the built-in engine has in Settings', async function () {
+    const { handlers, chats } = await loadLLM({ llm: { provider: 'builtin', builtinModel: '' }, aiMesh: { contextLength: 2048 } })
+    await streamFrom(handlers, AI_CHAT, chat(SLIDES))
+    expect(chats[0][0].content).to.include(DOCS_INTRO)
+    expect(estimateTokens(chats[0])).to.be.at.most(2048 - 1024)
+  })
+
+  it('sends the docs to another server too, for AI Chat only', async function () {
+    const stub = await openAIStub()
+    try {
+      const { handlers } = await loadLLM({ llm: { provider: 'custom', baseURL: stub.origin, apiKey: 'sk-test', model: 'test-model' } })
+      await streamFrom(handlers, AI_CHAT, chat(SLIDES))
+      await streamFrom(handlers, OTHERS[0], chat(SLIDES))
+      await streamFrom(handlers, AI_CHAT, chat('what is the capital of France?'))
+      expect(stub.bodies).to.have.length(3)
+      expect(stub.bodies[0].messages[0].content).to.include('P2PMD docs, part "Slides Mode":')
+      expect(stub.bodies[1].messages).to.deep.equal(chat(SLIDES))
+      expect(stub.bodies[2].messages[0].content).to.equal(SYSTEM + '\n\n' + SHORT_ANSWERS)
+    } finally {
+      await stub.close()
+    }
+  })
+
+  it('leaves the chat as the page sent it when the docs cannot be used', async function () {
+    const help = { withPeerskyHelp: async () => { throw new Error('No docs') } }
+    const { handlers, chats } = await loadLLM({ llm: { provider: 'builtin', builtinModel: '' }, help })
+    const values = await streamFrom(handlers, AI_CHAT, chat(SLIDES))
+    expect(values).to.deep.equal([{ content: 'Use three dashes.' }])
+    expect(chats[0]).to.deep.equal(chat(SLIDES))
+  })
+})

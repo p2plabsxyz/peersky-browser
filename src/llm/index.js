@@ -3,6 +3,8 @@ import settingsManager from '../settings-manager.js'
 import { ipcMain, dialog, shell } from 'electron'
 import { Agent, fetch as undiciFetch } from 'undici'
 import { mayUseLLM } from './access.js'
+import { withPeerskyHelp } from './help.js'
+import { isPeerskyAppPage } from '../backup/ipc-caller.js'
 
 let isInitialized = false
 let initializedModel = null // Track which model we initialized with
@@ -27,6 +29,7 @@ const DEFAULT_MAX_TOKENS = 2048
 export const NOT_ALLOWED = 'AI is blocked on this page. Allow it in the site panel by the address bar.'
 export const NO_MODEL = 'No model yet. Choose one in Settings > AI / LLMs.'
 export const NO_VISION = 'None of your models can read pictures. Send the question without the picture.'
+export const NO_VISION_MODEL = 'This model cannot read pictures. Choose one that can in Settings, or send the question without the picture.'
 
 // The built-in engine's model when Settings has Automatic: the mesh picks
 // one for each question, the smallest that is up to it.
@@ -50,9 +53,32 @@ function isOwnPage (event) {
   return url.startsWith('peersky://') && !url.startsWith('peersky://myapps')
 }
 
+// AI Chat, PeerSky's own chat app. Its questions about PeerSky are answered
+// from PeerSky's docs (src/llm/help.js). No other page gets them.
+function isAiChat (event) {
+  return isPeerskyAppPage(event?.senderFrame?.url, 'p2p', 'ai-chat')
+}
+
+// A chat as AI Chat sends it, with what PeerSky adds for it: the ask for
+// short answers, and the docs that match a question about PeerSky. The docs
+// fit in what the model's context leaves after the conversation. Other pages,
+// and anything that goes wrong here, get the chat as the page sent it.
+async function withHelpFor (event, args, settings) {
+  if (!isAiChat(event) || !Array.isArray(args?.messages)) return args
+  try {
+    const contextTokens = isBuiltin(settings) ? (settings.aiMesh?.contextLength || 8192) : 8192
+    const messages = await withPeerskyHelp(args.messages, { contextTokens, answerTokens: args.maxTokens ?? DEFAULT_MAX_TOKENS })
+    return { ...args, messages }
+  } catch {
+    return args
+  }
+}
+
 function friendlyMeshError (error) {
   // Automatic found no model that reads pictures, so none was picked.
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'vision') return new Error(NO_VISION)
+  // The model chosen in Settings does not read pictures.
+  if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'no-vision') return new Error(NO_VISION_MODEL)
   if (error?.code === 'ERR_NO_ROUTE' && /No model to run/.test(error.message || '')) return new Error(NO_MODEL)
   return error
 }
@@ -189,7 +215,9 @@ ipcMain.handle('llm-model-info', async (event) => {
       // carries `choice`, and `elsewhere` says whether other questions may
       // go to the person's other devices.
       const plan = await aiMeshPlan(settings.llm.builtinModel || AUTO_MODEL)
-      const info = { model: plan?.model?.name || '', vision: false }
+      // Whether a chat may carry images: the chosen model reads them, or
+      // with Automatic, one of the person's models does.
+      const info = { model: plan?.model?.name || '', vision: plan?.vision === true }
       if (isOwnPage(event) && plan?.route) {
         info.route = plan.route
         if (plan.elsewhere === true) info.elsewhere = true
@@ -220,6 +248,7 @@ ipcMain.handle('llm-chat', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
+  args = await withHelpFor(event, args, settings)
   if (isBuiltin(settings)) return builtinChat(args)
   return chat(args)
 })
@@ -440,6 +469,7 @@ ipcMain.handle('llm-chat-stream', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
+  args = await withHelpFor(event, args, settings)
   const controller = new AbortController()
   const iterator = isBuiltin(settings) ? builtinChatStream(args, controller.signal, isOwnPage(event)) : chatStream(args, controller.signal)
   return track(event, iterator, controller)

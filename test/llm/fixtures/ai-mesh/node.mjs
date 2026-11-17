@@ -121,8 +121,8 @@ class FakeMesh extends EventEmitter {
   models () {
     const models = [
       { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B', local: true, peers: [] },
-      { id: 'e'.repeat(64), name: 'Qwen3 8B', local: false, peers: [{ id: 'b'.repeat(64), name: 'Studio', scope: 'private' }] },
-      { id: 'f'.repeat(64), name: 'Qwen3 32B', local: false, peers: [{ id: '9'.repeat(64), name: '', scope: 'public' }] }
+      { id: 'e'.repeat(64), name: 'Qwen3 8B', local: false, vision: true, peers: [{ id: 'b'.repeat(64), name: 'Studio', scope: 'private' }] },
+      { id: 'f'.repeat(64), name: 'Qwen3 32B', local: false, vision: true, peers: [{ id: '9'.repeat(64), name: '', scope: 'public' }] }
     ]
     return this.options.name === 'alone' ? [models[0], models[2]] : models
   }
@@ -230,6 +230,39 @@ class FakeStore extends EventEmitter {
     this.note('importFile', file)
     return { id: 'model-2', file }
   }
+
+  // model-1 came from a repo with a vision projector; model-3 from one
+  // without; model-2 was a file the person added.
+  get (id) {
+    if (id === 'model-1') return { id, repo: 'unsloth/Qwen3-VL-8B-GGUF', quant: 'Q4_K_M' }
+    if (id === 'model-3') return { id, repo: 'unsloth/Qwen3-8B-GGUF', quant: 'Q4_K_M' }
+    if (id === 'model-2') return { id, repo: null, quant: null }
+    return null
+  }
+
+  async projector (id) {
+    this.note('projector', id)
+    return id === 'model-1' ? { path: 'mmproj-F16.gguf', bytes: 900 * 1024 * 1024 } : null
+  }
+
+  async addProjector (id) {
+    this.note('addProjector', id)
+    const { repo, quant } = this.get(id)
+    this.emit('progress', { repo, quant, received: 450, total: 900 })
+    await new Promise((resolve) => setImmediate(resolve))
+    this.emit('added', { id })
+    return { id }
+  }
+}
+
+// As the SDK picks a vision projector, and counts its memory.
+export function pickProjector (list) {
+  const f = Array.isArray(list) ? list.find((x) => x && x.bytes > 0) : null
+  return f ? { path: f.path, bytes: f.bytes } : null
+}
+
+export function projectorNeed (bytes) {
+  return bytes > 0 ? bytes + Math.max(256 * 1024 * 1024, bytes / 2) : 0
 }
 
 export async function createNodeMesh ({ dir, storage, log, ...options }) {
@@ -252,7 +285,9 @@ export async function createNodeMesh ({ dir, storage, log, ...options }) {
       return [{ repo: `${query}/model-GGUF`, downloads: 10 }]
     },
     async files (repo) {
-      return { repo, quants: [{ quant: 'Q4_K_M', bytes: 4 * GiB }, { quant: 'Q8_0', bytes: 14 * GiB }, { quant: 'F16', bytes: 60 * GiB }] }
+      // A repo named for its vision projector has one.
+      const extras = { mmproj: repo.includes('-VL-') ? [{ path: 'mmproj-F16.gguf', bytes: 2 * GiB }] : [], mtp: [] }
+      return { repo, quants: [{ quant: 'Q4_K_M', bytes: 4 * GiB }, { quant: 'Q8_0', bytes: 14 * GiB }, { quant: 'F16', bytes: 60 * GiB }], extras }
     }
   }
   return {

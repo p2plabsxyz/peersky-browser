@@ -8,12 +8,12 @@
 // channel. Keys and mesh secrets are kept by the main process, sealed with
 // the system's safe storage; this process asks for them by name.
 
-import { createNodeMesh, createHttpServer } from '@p2plabs/ai-mesh/node'
+import { createNodeMesh, createHttpServer, pickProjector, projectorNeed } from '@p2plabs/ai-mesh/node'
 
 const CALLS = new Set([
   'status', 'create', 'join', 'invite', 'leave', 'setPublic', 'configure', 'setNetwork',
   'searchModels', 'modelFiles', 'recommended', 'download', 'cancelDownload', 'removeModel',
-  'importModel', 'plan'
+  'importModel', 'plan', 'projector', 'addProjector'
 ])
 
 let node = null
@@ -169,9 +169,14 @@ async function call (method, args = []) {
       const local = caps?.memory?.usable ?? mesh.budget()
       let pooled = local
       for (const peer of mesh.peers()) if (peer.scope === 'private' && peer.roles?.stage) pooled += peer.memory?.budget || 0
+      // The vision projector a download brings along: the model reads
+      // images, and the projector's memory counts too.
+      const projector = pickProjector(files.extras?.mmproj)
+      const extra = projectorNeed(projector?.bytes)
       return {
         ...files,
-        quants: files.quants.map((q) => ({ ...q, fit: fitOf(fileNeed(q.bytes), local, pooled) }))
+        projector: projector ? { bytes: projector.bytes } : null,
+        quants: files.quants.map((q) => ({ ...q, fit: fitOf(fileNeed(q.bytes) + extra, local, pooled) }))
       }
     }
     case 'recommended': {
@@ -193,6 +198,27 @@ async function call (method, args = []) {
       const { repo, quant } = args[0] || {}
       return store.cancel(repo, quant)
     }
+    // The vision projector a model here could add: { bytes, repo, quant },
+    // or null. Hugging Face is asked once per model.
+    case 'projector': {
+      const id = String(args[0] || '')
+      const entry = store.get(id)
+      const found = entry ? await store.projector(id) : null
+      return found ? { bytes: found.bytes, repo: entry.repo, quant: entry.quant } : null
+    }
+    // Download it, as a download of that model: progress and the result
+    // come as its events.
+    case 'addProjector': {
+      const id = String(args[0] || '')
+      const entry = store.get(id)
+      if (!entry?.repo) throw new Error('This model has no vision projector to add')
+      const { repo, quant } = entry
+      store.addProjector(id).then(
+        () => send({ type: 'event', name: 'download', data: { repo, quant, done: true, id } }),
+        (err) => send({ type: 'event', name: 'download', data: { repo, quant, error: errorOf(err) } })
+      )
+      return { started: true, repo, quant }
+    }
     case 'removeModel': return store.remove(args[0])
     case 'importModel': return store.importFile(args[0])
     case 'plan': {
@@ -204,6 +230,9 @@ async function call (method, args = []) {
         cause: typeof plan.cause === 'string' ? plan.cause : null,
         bound: Number.isFinite(plan.bound) ? plan.bound : null,
         model: plan.model || null,
+        // Whether a request may carry images: the model reads them, or with
+        // model 'auto', one of the person's models does.
+        vision: plan.choice ? readsImages(mesh) : plan.model?.vision === true,
         mode: plan.mode || null,
         // With model 'auto', route.choice says which model and why.
         route: routeOf(plan),
@@ -215,6 +244,12 @@ async function call (method, args = []) {
     }
   }
   throw new Error(`Unknown call ${method}`)
+}
+
+// Whether one of the models on this device or the person's other devices
+// reads images, for model 'auto'. A stranger's does not count.
+function readsImages (mesh) {
+  return mesh.models().some((m) => m.vision === true && (m.local || m.peers?.some((p) => p.scope === 'private')))
 }
 
 async function chat (id, request) {

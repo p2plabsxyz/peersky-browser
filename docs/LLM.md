@@ -107,7 +107,10 @@ Tight fit here (orange, all of it), Needs your mesh (orange: only this
 computer and the memory the person's other devices lend for split models
 together hold it) or Too big (red). A model from a search needs about 15%
 more memory than its files, plus 512 MB; a recommended one
-has its cache worked out from its header. Downloading one that needs the
+has its cache worked out from its header. A model that reads pictures
+comes with its picture file (its vision projector: F16 when the repository
+has one, else Q8_0), shown beside its size, and the label counts that file
+and the buffers it uses, half its size again and at least 256 MB. Downloading one that needs the
 mesh, or is too big, asks first. Download moves the page up to its progress
 bar. A gated
 model, marked Needs a Hugging Face login, cannot be downloaded from PeerSky;
@@ -116,7 +119,11 @@ a copy downloaded another way can be added with Use a .gguf file.
 A download shows its progress, with Cancel, which deletes what came. It
 needs its size plus 1 GB free on the disk, picks up where it stopped when
 the connection drops, and is checked against the SHA-256 Hugging Face lists
-for each file: a file that does not match is deleted. A download cut off by
+for each file: a file that does not match is deleted. A model on this
+computer whose repository has a picture file it lacks, such as one
+downloaded before PeerSky fetched them, shows Read pictures with that
+file's size; it downloads only that file. Hugging Face is asked about each
+model once. Models that read pictures say Reads pictures. A download cut off by
 quitting PeerSky picks up where it was when it is chosen again, and parts of
 one nobody comes back to are deleted after a week.
 
@@ -238,6 +245,27 @@ OpenRouter key, the settings look like this:
 A hosted model needs no download, and the rest of the API is the same. The
 API key is stored encrypted with the system's safe storage when it has one.
 
+## AI Chat
+
+AI Chat (`peersky://p2p/ai-chat/`) answers questions about PeerSky from
+PeerSky's own docs, so its answers follow the code. The app ships the docs
+it reads: README.md, PRIVACY.md, the files in `docs/` (all but Theme.md,
+Logging.md and Testing.md) and the READMEs of P2PMD, PeerChat, PeerTunes and
+Wiki, without the sections only a developer needs. They are split by
+heading. For a question about PeerSky, such as "how do I make slides in
+P2PMD?", the main process adds the few sections that match it best to the
+system message: about 2,000 tokens at most, and only what the model's
+context leaves after the conversation. A question about anything else gets
+none. Every AI Chat answer is asked to be short, a few sentences or a short
+list of steps, and to say so when the docs do not cover the question. Other
+pages that use `window.llm` get neither (`src/llm/help.js`).
+
+AI Chat offers to attach a picture when the model reads pictures. It sends
+PNG and JPEG pictures up to 2 MB as they are, and draws any other picture,
+such as a WebP, which llama.cpp cannot read, or a larger one, again as a
+JPEG at most 1,568 pixels on its longer side, so it also fits a request to
+another device.
+
 ## Examples of LLM usage in P2P apps
 
 ![AI Editor](./images/peersky-llm-editor.png)
@@ -340,6 +368,9 @@ A call rejects with a message a page can show:
   engine and no model on this computer or in the mesh.
 - `None of your models can read pictures. Send the question without the
   picture.` when Automatic finds no model for a question with a picture.
+- `This model cannot read pictures. Choose one that can in Settings, or send
+  the question without the picture.` when the model chosen in Settings
+  cannot.
 - `AI stopped. It starts again on the next request.` when the AI mesh worker
   stopped in the middle of a request, and `AI stopped after failing several
   times. Restart PeerSky to try again.` when it keeps stopping.
@@ -347,8 +378,10 @@ A call rejects with a message a page can show:
   no device can run the model now.
 
 PeerSky's AI apps also read `window._llmBridge.modelInfo()`: which model
-answers (`model`), whether it takes pictures (`vision`, always false on the
-built-in engine), and on PeerSky's own pages where it runs (`route`). With
+answers (`model`), whether it takes pictures (`vision`: on the built-in
+engine, the chosen model reads them, or with Automatic one of the models on
+this computer or the person's other devices does), and on PeerSky's own
+pages where it runs (`route`). With
 Automatic, `model` is the one a short question gets, and PeerSky's own
 pages also get `elsewhere: true` when other questions may go to models on
 the person's other devices.
@@ -459,7 +492,8 @@ document.querySelector('llm-history').addEventListener('select-session', (e) => 
   under their own policies.
 
 Requests to the local API go the same way. Hugging Face sees the searches
-and downloads made in Get models, and the IP address they come from.
+and downloads made in Get models, the one question per model downloaded
+from it about a picture file, and the IP address they come from.
 PeerSky's log never holds prompts or replies.
 
 ## Security and permission
@@ -496,6 +530,8 @@ PeerSky's log never holds prompts or replies.
   models, the local API and the AI mesh ([AI-Mesh.md](AI-Mesh.md)).
 - `src/llm/access.js`: decides which pages may use `window.llm`, asking once
   per site.
+- `src/llm/help.js`: AI Chat's answers about PeerSky, from the docs that ship
+  with the app.
 - `src/llm/memory.js`: the `llm.json` reads, writes and pruning.
 - `src/settings-manager.js`: the `llm` settings, and the move to the
   built-in engine.

@@ -187,8 +187,13 @@ These show while the mesh is on.
 - A model this computer runs now gets the other devices' requests for it,
   whatever memory it has left, so no device loads a second copy. And this
   computer takes a part of a split model only while it lends that much and
-  macOS does not say memory is short (memory pressure in Activity Monitor
-  yellow or red), checked at the moment it is asked.
+  the system does not say memory is short, checked at the moment it is
+  asked: on a Mac, memory pressure in Activity Monitor yellow or red; on
+  Linux, programs waiting for memory, or little free; on Windows, little
+  free. A graphics card's free memory is measured again then, in case a
+  game or another program took it.
+- A model that reads pictures says so to the other devices, and a question
+  with a picture goes to one of them, counting its picture file's memory.
 - Only when plugged in, off by default, stops lending while a laptop runs on
   battery, and starts again when it is plugged in. Using the mesh goes on,
   and the page says when it is on battery. Off, its hint warns that lending

@@ -142,7 +142,8 @@ AI is on from the start. PeerSky's built-in engine runs the model on your
 computer, and while the AI mesh is off, what you ask and what it answers stay
 on your computer. Finding and downloading a model in Settings, AI / LLMs goes
 to Hugging Face, which sees what you search for, look at and download, and
-your IP address.
+your IP address. Settings also asks Hugging Face once, for each model you
+downloaded from it, whether that model has a file to read pictures.
 
 The AI mesh is off until you turn it on. With it on, your prompts can run on
 your other devices in the mesh instead of this computer, and their prompts can

@@ -700,6 +700,8 @@ try {
         download: (spec) => ipcRenderer.invoke('ai-mesh-models-download', spec),
         cancel: (spec) => ipcRenderer.invoke('ai-mesh-models-cancel', spec),
         remove: (id) => ipcRenderer.invoke('ai-mesh-models-remove', id),
+        projector: (id) => ipcRenderer.invoke('ai-mesh-models-projector', id),
+        addProjector: (id) => ipcRenderer.invoke('ai-mesh-models-add-projector', id),
         importModel: () => ipcRenderer.invoke('ai-mesh-models-import'),
         plan: (spec) => ipcRenderer.invoke('ai-mesh-plan', spec),
         onUpdate: (callback) => createEventListener('ai-mesh-update', callback),

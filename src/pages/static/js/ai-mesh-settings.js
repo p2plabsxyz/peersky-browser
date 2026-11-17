@@ -455,10 +455,24 @@ export function isDownloaded (q, { localIds = new Set(), localNames = new Set() 
   return typeof q?.name === 'string' && !!q.name && localNames.has(q.name)
 }
 
+// A download's size: its parts, and the file that reads pictures, which
+// comes along with a model that has one.
+export function sizeText (bytes, { parts = 1, projector = 0 } = {}) {
+  let text = formatBytes(bytes)
+  if (parts > 1) text += ` in ${parts} parts`
+  if (projector > 0) text += ` + ${formatBytes(projector)} to read pictures`
+  return text
+}
+
+function projectorBytes (value) {
+  return Number.isSafeInteger(value) && value > 0 ? value : 0
+}
+
 // What each quantization of a Hugging Face model offers: download it, or why
 // not.
 export function quantRows (repo, files, { localIds = new Set(), localNames = new Set(), downloads = new Map() } = {}) {
   const quants = Array.isArray(files?.quants) ? files.quants.filter(Boolean) : []
+  const projector = projectorBytes(files?.projector?.bytes)
   return quants.map((q) => {
     const quant = typeof q.quant === 'string' ? q.quant : ''
     const name = typeof q.name === 'string' ? q.name : ''
@@ -476,6 +490,8 @@ export function quantRows (repo, files, { localIds = new Set(), localNames = new
       fit: Object.hasOwn(FITS, q.fit) ? q.fit : null,
       fitText: fitLabel(q.fit),
       parts: Number.isInteger(q.shards) && q.shards > 1 ? q.shards : 1,
+      projector,
+      sizeText: sizeText(q.bytes, { parts: Number.isInteger(q.shards) ? q.shards : 1, projector }),
       action
     }
   })
@@ -602,6 +618,9 @@ function start () {
     recommended: null,
     search: null,
     files: new Map(),
+    // Per model here without one: the file that would let it read
+    // pictures, as { bytes, repo, quant }, { none: true } or { loading: true }.
+    projectors: new Map(),
     panelOpen: false,
     importing: false,
     inviteCode: ''
@@ -853,6 +872,7 @@ function start () {
     }
     renderDownloads()
     renderPanel()
+    renderModels()
   }
 
   // Live while the section shows: events, and a fresh status every 5 s.
@@ -942,7 +962,13 @@ function start () {
     const list = $('ai-model-list')
     const models = localModels()
     const failed = !!status?.error && models.length === 0
-    const listSignature = JSON.stringify([!!status, unknown, failed, models.map((m) => [m.id, m.name, m.bytes])])
+    for (const m of models) if (!m.vision && !state.projectors.has(m.id)) checkProjector(m.id)
+    const adding = (m) => {
+      const p = state.projectors.get(m.id)
+      const d = p?.repo ? state.downloads.get(downloadKey(p.repo, p.quant)) : null
+      return !!d && d.state !== 'failed'
+    }
+    const listSignature = JSON.stringify([!!status, unknown, failed, models.map((m) => [m.id, m.name, m.bytes, !!m.vision, state.projectors.get(m.id) || null, adding(m)])])
     if (list.dataset.signature !== listSignature) {
       list.dataset.signature = listSignature
       if (unknown) {
@@ -956,13 +982,28 @@ function start () {
       } else if (models.length === 0) {
         list.replaceChildren(el('div', { class: 'aim-empty', text: status ? 'No models on this computer yet.' : '' }))
       } else {
-        list.replaceChildren(...models.map((m) => el('div', { class: 'aim-item' },
-          el('div', { class: 'aim-item-text' },
-            el('div', { class: 'aim-item-title', text: modelLabel(m) }),
-            el('div', { class: 'aim-item-desc', text: formatBytes(m.bytes) })
-          ),
-          el('button', { type: 'button', class: 'btn btn-secondary aim-btn-danger', text: 'Delete', onclick: () => deleteModel(m) })
-        )))
+        list.replaceChildren(...models.map((m) => {
+          // A model that can read pictures once its picture file is here.
+          const p = state.projectors.get(m.id)
+          const more = !m.vision && p?.bytes > 0
+          return el('div', { class: 'aim-item' },
+            el('div', { class: 'aim-item-text' },
+              el('div', { class: 'aim-item-title', text: modelLabel(m) }),
+              el('div', { class: 'aim-item-desc', text: m.vision ? `${formatBytes(m.bytes)} · Reads pictures` : formatBytes(m.bytes) })
+            ),
+            more
+              ? el('button', {
+                type: 'button',
+                class: 'btn btn-secondary',
+                text: adding(m) ? 'Adding...' : `Read pictures (+${formatBytes(p.bytes)})`,
+                title: 'Download the file this model needs to read pictures',
+                disabled: adding(m),
+                onclick: () => addProjector(m)
+              })
+              : null,
+            el('button', { type: 'button', class: 'btn btn-secondary aim-btn-danger', text: 'Delete', onclick: () => deleteModel(m) })
+          )
+        }))
       }
     }
     const importButton = $('ai-import')
@@ -1050,14 +1091,15 @@ function start () {
     } else {
       cards.replaceChildren(...rec.list.filter(Boolean).slice(0, RECOMMENDED_SHOWN).map((m) => {
         const file = typeof m.file === 'string' ? m.file.replace(/\.gguf$/i, '') : ''
-        const [row] = quantRows(m.repo, { quants: [{ quant: m.quant, name: file, sha256: m.sha256, bytes: m.bytes, complete: true, fit: m.fit }] }, here)
+        const [row] = quantRows(m.repo, { quants: [{ quant: m.quant, name: file, sha256: m.sha256, bytes: m.bytes, complete: true, fit: m.fit }], projector: { bytes: m.projector } }, here)
         const why = plainName(m.why, 200)
+        const size = row.sizeText
         return el('div', { class: 'aim-card' },
           el('div', { class: 'aim-card-head' },
             el('div', { class: 'aim-item-title', text: modelLabel(m) }),
             row.fitText ? el('span', { class: `aim-fit aim-fit-${row.fit}`, text: row.fitText }) : null
           ),
-          el('div', { class: 'aim-item-desc', text: why ? `${formatBytes(m.bytes)} · ${why}` : formatBytes(m.bytes) }),
+          el('div', { class: 'aim-item-desc', text: why ? `${size} · ${why}` : size }),
           el('div', { class: 'aim-card-action' }, actionCell(row, () => startDownload(m.repo, m.quant, row.fit)))
         )
       }))
@@ -1097,7 +1139,7 @@ function start () {
             for (const row of rows) {
               body.append(el('div', { class: 'aim-quant' },
                 el('span', { class: 'aim-quant-name', text: row.label }),
-                el('span', { class: 'aim-item-desc', text: row.parts > 1 ? `${row.size} in ${row.parts} parts` : row.size }),
+                el('span', { class: 'aim-item-desc', text: row.sizeText }),
                 row.fitText ? el('span', { class: `aim-fit aim-fit-${row.fit}`, text: row.fitText }) : el('span'),
                 actionCell(row, () => startDownload(r.repo, row.quant, row.fit))
               ))
@@ -1387,6 +1429,34 @@ function start () {
       await api.cancel({ repo: entry.repo, quant: entry.quant || '' })
     } catch (err) {
       setText('ai-models-error', cleanError(err))
+    }
+  }
+
+  // Whether a model here can get a file to read pictures: asked once per
+  // model while the page is open, and Hugging Face once per model ever.
+  function checkProjector (id) {
+    if (!api?.projector || state.projectors.has(id)) return
+    state.projectors.set(id, { loading: true })
+    api.projector(id).then(
+      (p) => state.projectors.set(id, p && p.bytes > 0 ? { bytes: p.bytes, repo: p.repo, quant: p.quant } : { none: true }),
+      () => state.projectors.set(id, { none: true })
+    ).finally(() => renderModels())
+  }
+
+  async function addProjector (model) {
+    const p = state.projectors.get(model.id)
+    if (!api?.addProjector || !(p?.bytes > 0)) return
+    setText('ai-models-error', '')
+    state.downloads = applyDownload(state.downloads, { repo: p.repo, quant: p.quant, received: 0, total: 0 })
+    renderDownloads()
+    renderModels()
+    showDownload()
+    try {
+      await api.addProjector(model.id)
+    } catch (err) {
+      state.downloads = applyDownload(state.downloads, { repo: p.repo, quant: p.quant, error: { message: cleanError(err) } })
+      renderDownloads()
+      renderModels()
     }
   }
 

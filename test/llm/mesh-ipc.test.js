@@ -20,7 +20,8 @@ const STOPPED = 'AI stopped. It starts again on the next request.'
 const CHANNELS = [
   'ai-mesh-status', 'ai-mesh-create', 'ai-mesh-join', 'ai-mesh-invite', 'ai-mesh-leave', 'ai-mesh-read-code',
   'ai-mesh-models-search', 'ai-mesh-models-files', 'ai-mesh-models-recommended', 'ai-mesh-models-download',
-  'ai-mesh-models-cancel', 'ai-mesh-models-remove', 'ai-mesh-models-import', 'ai-mesh-plan'
+  'ai-mesh-models-cancel', 'ai-mesh-models-remove', 'ai-mesh-models-import', 'ai-mesh-plan',
+  'ai-mesh-models-projector', 'ai-mesh-models-add-projector'
 ]
 
 const from = (url) => ({ senderFrame: url === null ? null : { url }, sender: {} })

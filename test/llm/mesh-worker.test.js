@@ -241,6 +241,7 @@ describe('the AI mesh worker', function () {
         cause: null,
         bound: null,
         model: { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B' },
+        vision: false,
         mode: 'delegate',
         route: { mode: 'delegate', executorName: 'Studio', stages: [] },
         estimate: { tokensPerSecond: 40 },
@@ -249,7 +250,7 @@ describe('the AI mesh worker', function () {
     })
     // A refusal says why, without the devices' keys.
     expect(await w.call('plan', { model: 'too-far' })).to.deep.equal({
-      value: { ok: false, reason: 'not-enough-memory', cause: 'stage-latency', bound: 25, model: null, mode: null, route: null, estimate: null, need: { total: 40 * GiB } }
+      value: { ok: false, reason: 'not-enough-memory', cause: 'stage-latency', bound: 25, model: null, vision: false, mode: null, route: null, estimate: null, need: { total: 40 * GiB } }
     })
 
     expect(await w.call('searchModels', 'qwen')).to.deep.equal({ value: [{ repo: 'qwen/model-GGUF', downloads: 10 }] })
@@ -288,7 +289,9 @@ describe('the AI mesh worker', function () {
         route: { mode: 'delegate', executorName: 'Studio', stages: [], choice },
         estimate: { tokensPerSecond: 40 },
         need: { total: 2 * GiB },
-        // Qwen3 8B is on Studio: a harder question may go there.
+        // Qwen3 8B is on Studio: a harder question may go there, and a
+        // picture too, since it reads them.
+        vision: true,
         elsewhere: true
       }
     })
@@ -305,6 +308,10 @@ describe('the AI mesh worker', function () {
     const alone = await startWorker()
     await alone.start(config(alone.dir, { name: 'alone' }))
     expect((await alone.call('plan', { model: 'auto' })).value.elsewhere).to.equal(false)
+    // A stranger's model that reads pictures does not count.
+    expect((await alone.call('plan', { model: 'auto' })).value.vision).to.equal(false)
+    // One model: whether it reads them.
+    expect((await w.call('plan', { model: 'qwen3.5-0.8b' })).value.vision).to.equal(false)
   })
 
   it('says how well each quantization runs here, or that it needs the mesh, or neither', async function () {
@@ -318,6 +325,36 @@ describe('the AI mesh worker', function () {
       ['Q8_0', 'mesh'],
       ['F16', 'too-big']
     ])
+    expect(value.projector).to.equal(null)
+    // A model that reads pictures brings its 2 GB projector along, and the
+    // memory it needs counts: the 4 GB one is no longer an easy fit.
+    const seeing = (await w.call('modelFiles', 'unsloth/Qwen3-VL-30B-GGUF')).value
+    expect(seeing.projector).to.deep.equal({ bytes: 2 * GiB })
+    expect(seeing.quants.map((q) => [q.quant, q.fit])).to.deep.equal([
+      ['Q4_K_M', 'ok'],
+      ['Q8_0', 'mesh'],
+      ['F16', 'too-big']
+    ])
+  })
+
+  it('offers a model here the file that lets it read pictures, once, and downloads only that', async function () {
+    const w = await startWorker()
+    await w.start(config(w.dir))
+    expect(await w.call('projector', 'model-1')).to.deep.equal({ value: { bytes: 900 * 1024 * 1024, repo: 'unsloth/Qwen3-VL-8B-GGUF', quant: 'Q4_K_M' } })
+    expect(await w.call('projector', 'model-3')).to.deep.equal({ value: null })
+    expect(await w.call('projector', 'model-2')).to.deep.equal({ value: null })
+    expect(await w.call('projector', 'nothing')).to.deep.equal({ value: null })
+    // Its download is the model's, by repo and quantization, as Settings
+    // lists downloads.
+    const spec = { repo: 'unsloth/Qwen3-VL-8B-GGUF', quant: 'Q4_K_M' }
+    expect(await w.call('addProjector', 'model-1')).to.deep.equal({ value: { started: true, ...spec } })
+    const download = (m) => m.type === 'event' && m.name === 'download'
+    expect(await w.take(download)).to.deep.equal({ type: 'event', name: 'download', data: { ...spec, received: 450, total: 900 } })
+    expect(await w.take(download)).to.deep.equal({ type: 'event', name: 'download', data: { ...spec, done: true, id: 'model-1' } })
+    const failed = await w.call('addProjector', 'model-2')
+    expect(failed.error.message).to.equal('This model has no vision projector to add')
+    const calls = await w.sdk()
+    expect(calls.filter((c) => c.call === 'addProjector')).to.deep.equal([{ call: 'addProjector', args: ['model-1'] }])
   })
 
   it('downloads in the background and reports progress, the end and failures as events', async function () {

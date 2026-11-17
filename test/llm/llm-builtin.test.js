@@ -269,6 +269,16 @@ describe('window.llm on the built-in engine', function () {
     expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route })
   })
 
+  it('tells AI Chat a picture may go along only when the model reads pictures', async function () {
+    const { handlers, mesh } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
+    expect((await handlers['llm-model-info'](pageEvent(OWN))).vision).to.equal(false)
+    mesh.plan = { ...mesh.plan, vision: true }
+    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: true, route: ROUTE })
+    // Only true counts.
+    mesh.plan = { ...mesh.plan, vision: 'yes' }
+    expect((await handlers['llm-model-info'](pageEvent(OWN))).vision).to.equal(false)
+  })
+
   it('says no model reads pictures when Automatic finds none for a question with one', async function () {
     const mesh = fakeMesh()
     mesh.chunks = []
@@ -277,6 +287,15 @@ describe('window.llm on the built-in engine', function () {
     const { handlers, module } = await loadLLM({ mesh })
     expect((await rejection(handlers['llm-chat'](pageEvent(OWN), { messages }))).message).to.equal(module.NO_VISION)
     expect(module.NO_VISION).to.equal('None of your models can read pictures. Send the question without the picture.')
+  })
+
+  it('says the chosen model cannot read pictures when the one in Settings cannot', async function () {
+    const mesh = fakeMesh()
+    mesh.chunks = []
+    mesh.error = Object.assign(new Error('This model does not read images'), { code: 'ERR_NO_ROUTE', plan: { cause: 'no-vision' } })
+    const { handlers, module } = await loadLLM({ mesh, llm: { builtinModel: 'qwen3.5-0.8b' } })
+    expect((await rejection(handlers['llm-chat'](pageEvent(OWN), { messages }))).message).to.equal(module.NO_VISION_MODEL)
+    expect(module.NO_VISION_MODEL).to.match(/^This model cannot read pictures\./)
   })
 
   it('stops a stream at once when the page stops it, even while it waits for the next words', async function () {
