@@ -27,6 +27,26 @@ body::before {
   z-index: 0;
 }
 
+/* home.js draws the wallpaper and the shading above into this canvas, in one
+   piece. Until it has, or without a canvas, the CSS above shows them. */
+.home-wallpaper {
+  display: none;
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  pointer-events: none;
+}
+
+body.wallpaper-drawn .home-wallpaper {
+  display: block;
+}
+
+body.wallpaper-drawn::before {
+  display: none;
+}
+
 .home-background {
   position: relative;
   height: 100vh;
