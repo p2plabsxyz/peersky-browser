@@ -1,6 +1,6 @@
 # PeerSky Privacy Policy
 
-Last updated: October 13, 2026
+Last updated: November 3, 2026
 
 PeerSky is a web and peer-to-peer browser for macOS, Windows and Linux. There
 are no accounts, no analytics and no servers of ours, so there is nowhere for us
@@ -18,19 +18,23 @@ It does not tell us who downloaded it.
 ## Data Stored on Your Computer
 
 PeerSky stores settings, open tabs, history, bookmarks, extension data, PeerChat
-chats and keys, and peer-to-peer data on your computer. None of it is sent to us.
+chats and keys, the AI models you download, your chats with AI (AI memory), the
+AI mesh's keys and the meshes you are in, and peer-to-peer data on your
+computer. None of it is sent to us.
 
 PeerSky also keeps a log file on your computer to help find problems. It can
-include addresses you opened over IPFS, Hyper, ENS and BitTorrent. It stays on
-your computer unless you send it to someone yourself.
+include addresses you opened over IPFS, Hyper, ENS and BitTorrent, and the AI
+models PeerSky ran, but not what you asked them or what they answered. It stays
+on your computer unless you send it to someone yourself.
 
 Settings has two buttons for clearing data. Clear Cache, under Search, removes
 the browser cache, cookies and site storage. Reset P2P Data, under P2P data,
 removes PeerChat rooms, P2P app data, the ENS cache, torrent state, AI memory,
-and the IPFS and public Hyper data on your computer, and with them the key
-PeerChat and Hyper use on the network, so other people see a new device. It can
-also reset your IPFS peer identity. It keeps your private drives, and the files
-torrents saved in your Downloads folder.
+the AI mesh's keys and the meshes your computer is in, and the IPFS and public
+Hyper data on your computer, and with them the key PeerChat and Hyper use on
+the network, so other people see a new device. It can also reset your IPFS peer
+identity. It keeps your private drives, the AI models you downloaded, and the
+files torrents saved in your Downloads folder.
 History is kept by the PeerSky History extension, and Delete All on its page
 removes it.
 
@@ -134,15 +138,56 @@ stay encrypted, and nobody else can open them.
 
 ## AI
 
-AI is off until you turn it on in Settings. With a model on your computer, such
-as Ollama, prompts and replies stay on your computer. If you point PeerSky at a
-cloud service such as OpenRouter, they go to that service under its own policy.
+AI is on from the start. PeerSky's built-in engine runs the model on your
+computer, and while the AI mesh is off, what you ask and what it answers stay
+on your computer. Finding and downloading a model in Settings, AI / LLMs goes
+to Hugging Face, which sees what you search for, look at and download, and
+your IP address.
+
+The AI mesh is off until you turn it on. With it on, your prompts can run on
+your other devices in the mesh instead of this computer, and their prompts can
+run on yours: the device that runs a prompt reads it. If that device stops
+partway through an answer, the prompt and the answer so far go to another
+device with the same model, which finishes it. When a model is split across
+your devices, each of them also sees what the model makes of your prompt along
+the way. The devices in a mesh see each other's names, memory and graphics,
+free disk space and how fast the disk reads, AI models and IP addresses. Anyone who has your mesh's code
+can join it, and then their device can be given your prompts too, so share the
+code only with your own devices. Your devices find each other over the Hyper
+network and your local network, as described under Peer-to-Peer Networks. The
+nodes that help them meet see your IP address and a hashed topic, never the
+code.
+
+The public mesh is off too. With Use public devices when mine can't on, your
+prompts can run on strangers' computers, which read them, and nothing proves
+their answers are honest. A stranger's computer is used only when none of your
+own devices can run the prompt. With Run requests for others on, strangers'
+prompts run on your computer. On the public mesh, strangers see your IP
+address, the kind of computer you have, its memory and graphics, the AI models
+on it and your version of PeerSky, but not its name or anything about its
+disk. A stranger's prompt never makes your computer read a model from its
+disk.
+
+The local API lets other programs on your computer, such as a code editor, use
+PeerSky's AI, and what they ask goes where your prompts go. It answers only
+programs on your computer, and websites cannot use it. It asks for no key, so
+any program on your computer can use it, other accounts on a shared computer
+included. You can turn it off in Settings, AI / LLMs.
+
+If you choose Another server, what you ask goes to that server: to Ollama on
+your computer, or to a cloud service such as OpenRouter under its own policy.
 An API key you enter is stored on your computer, encrypted with your system's
-keychain when one is available. Once AI is on, PeerSky's own apps can use it.
-Pages on `hyper://`, `ipfs://` and `ipns://`, local files, apps you added, and
-pages on localhost and agregore.mauve.moe have to ask you first, and you can
-change your answer in the site panel by the address bar. AI memory is off
-unless you turn it on, and stays on your computer.
+keychain when one is available.
+
+Once AI is on, PeerSky's own apps can use it. Pages on `hyper://`, `ipfs://`,
+`ipns://` and `hs://`, local files, apps you added, and pages on localhost and
+agregore.mauve.moe have to ask you first, and you can change your answer in the
+site panel by the address bar.
+
+AI memory is on from the start: PeerSky's AI apps keep your chats with AI on
+your computer, so you can come back to them. Turned off in Settings, AI /
+LLMs, it keeps no more, and Reset P2P Data deletes what it kept. Incognito
+windows keep none.
 
 ## Preinstalled Extensions
 

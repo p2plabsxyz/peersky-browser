@@ -95,7 +95,7 @@ npm run test:p2p:e2e      # End-to-end sync tests (2-3 min)
 npm run test:backup       # Backup, restore, and identity transfer
 npm run test:extensions   # Extension lifecycle tests
 npm run test:security     # Security and isolation tests
-npm run test:llm          # LLM streaming and dispatcher contract
+npm run test:llm          # window.llm, the built-in engine and the AI mesh
 npm run test:updater      # Auto-updater tests
 npm run test:perf         # Performance regression tests
 npm run test:integration  # Real app restart tests (5+ min)

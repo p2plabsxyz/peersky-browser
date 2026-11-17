@@ -271,7 +271,7 @@ describe('Reset P2P data, and the space read after it', function () {
       '../../src/ens-utils.js': { normalizeEnsHash: (value) => value },
       '../../src/permissions.js': { clearPersistedPermissions () {} },
       '../../src/p2p-app-registry.js': { default: { reset: async () => rmSync(path.join(profile, 'myapps'), { recursive: true, force: true }) } },
-      '../../src/llm-memory.js': { resetCache () {} }
+      '../../src/llm/memory.js': { resetCache () {} }
     }, { electron, os: { default: { homedir: home }, homedir: home } })
   })
 

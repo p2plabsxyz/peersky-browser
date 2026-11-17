@@ -26,7 +26,7 @@ async function loadAccess (answers = []) {
       return { response: answers.length ? answers.shift() : 1 }
     }
   }
-  const mod = await esmock('../../src/llm-access.js', {
+  const mod = await esmock('../../src/llm/access.js', {
     '../../src/session.js': { getIncognitoSession: () => INCOGNITO }
   }, {
     electron: {
@@ -142,7 +142,7 @@ function startModel () {
 async function loadHandlers ({ allowed, enabled = true, origin }) {
   const handlers = {}
   const checks = []
-  const llm = await esmock.strict('../../src/llm.js', {
+  const llm = await esmock.strict('../../src/llm/index.js', {
     electron: {
       ipcMain: { handle (name, fn) { handlers[name] = fn } },
       dialog: { showMessageBox: async () => ({ response: 1 }) },
@@ -151,7 +151,7 @@ async function loadHandlers ({ allowed, enabled = true, origin }) {
     '../../src/settings-manager.js': {
       default: { settings: { llm: { enabled, apiKey: 'ollama', baseURL: origin, model: 'test-model' } } }
     },
-    '../../src/llm-access.js': {
+    '../../src/llm/access.js': {
       mayUseLLM: async (_event, opts) => { checks.push(opts || {}); return allowed }
     }
   })

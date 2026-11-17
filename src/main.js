@@ -28,8 +28,8 @@ import p2pAppRegistry from './p2p-app-registry.js'
 import { setWindowManager } from './context-menu.js'
 import { registerNavigationRestore } from './navigation-restore.js'
 import { isBuiltInSearchEngine } from './search-engine.js'
-import './llm.js'
-import './llm-memory.js'
+import './llm/index.js'
+import './llm/memory.js'
 import { setupAutoUpdater, checkForUpdatesNow } from './auto-updater.js'
 import { urlFromArgv, queueLaunchUrl, startDeliveringLaunchUrls } from './launch-url.js'
 import { OPEN_IN_P2PMD_FLAG, filesFromArgv, readFileForNote, keepOpenedFile, p2pmdPageForOpenedFile } from './open-in-p2pmd.js'
@@ -42,6 +42,7 @@ import { getBrowserSession, getIncognitoSession, INCOGNITO_PARTITION, usePersist
 import { setupIncognitoPermissionHandler, setupPermissionHandler, requestSitePermission, permissionOriginFromUrl } from './permissions.js'
 import { setupSiteInfoIpc } from './site-info-ipc.js'
 import { startPeerChatPresence } from './peerchat-presence.js'
+import { setupAiMeshIpc, warmupAiMesh, shutdownAiMesh } from './llm/mesh.js'
 import { setupDevToolsDock } from './devtools-dock.js'
 import { setupP2pmdPdfExportIpc } from './pages/p2p/p2pmd/pdf-export-ipc.js'
 import { setupBackupIpc } from './backup/ipc.js'
@@ -442,6 +443,7 @@ app.whenReady().then(async () => {
   setupDevToolsDock()
   // People in a PeerChat room see a yellow dot while you are away.
   startPeerChatPresence()
+  setupAiMeshIpc()
 
   userSession.on('will-download', handleDownload({ incognito: false }))
   incognitoReady = setupIncognitoSession().catch((error) => log.error('[startup] incognito session failed:', error?.stack || error))
@@ -770,6 +772,14 @@ app.on('before-quit', async (event) => {
     log.error('Error shutting down BitTorrent:', error)
   }
 
+  // The AI mesh worker stops its llama.cpp processes on the way out. It also
+  // stops by itself if this process dies first, when the IPC channel closes.
+  try {
+    await withTimeout(shutdownAiMesh(), budgeted(SHUTDOWN_TIMEOUT_MS, 2500), 'AI mesh shutdown')
+  } catch (error) {
+    log.error('Error shutting down the AI mesh:', error)
+  }
+
   // Shutdown extension system
   try {
     await withTimeout(extensionManager.shutdown(), budgeted(SHUTDOWN_TIMEOUT_MS, 1000), 'Extension shutdown')
@@ -896,7 +906,8 @@ function warmP2PBackends () {
   for (const [label, warm] of [
     ['IPFS', warmupIPFS],
     ['Hyper', warmupHyper],
-    ['BitTorrent', warmupBittorrent]
+    ['BitTorrent', warmupBittorrent],
+    ['AI mesh', warmupAiMesh]
   ]) {
     Promise.resolve()
       .then(warm)

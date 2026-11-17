@@ -1124,3 +1124,556 @@ html[data-theme="light"] .archive-hash {
 .archive-note-link:hover {
   text-decoration: underline;
 }
+
+/* AI / LLMs: the built-in engine's models and local API, and the AI mesh
+   (static/js/ai-mesh-settings.js). The segments and the dialog look as they
+   do on Link Device (backup.html). */
+#llm-section [hidden] {
+  display: none !important;
+}
+
+/* A row with only hidden rows after it is the last one shown. */
+#llm-section .setting-row:not(:has(~ :not([hidden]))) {
+  border-bottom: none;
+  margin-bottom: -1rem;
+}
+
+#llm-config .setting-control.aim-fixed,
+#llm-config .aim-toggle-row .setting-control {
+  flex: none;
+}
+
+#llm-config .setting-row.aim-toggle-row {
+  align-items: center;
+}
+
+/* A model's name is the long part of its row. */
+#llm-config .aim-model-row > .setting-label {
+  flex: 0 1 220px;
+}
+
+/* The select and Get models span the row, as the other server's fields do:
+   the theme centres what a control holds. */
+#llm-config .aim-model-row > .setting-control {
+  align-items: stretch;
+}
+
+.setting-row.aim-block {
+  display: block;
+}
+
+.setting-row.aim-block > * + * {
+  margin-top: 10px;
+}
+
+.setting-row.aim-wrap-row {
+  flex-wrap: wrap;
+}
+
+.setting-row.aim-wrap-row > .aim-error {
+  flex-basis: 100%;
+  margin-top: 6px;
+}
+
+.aim-segmented {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--settings-text-primary) 8%, var(--settings-card-bg));
+}
+
+.aim-segmented button {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--settings-text-secondary);
+  font: inherit;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.aim-segmented button[aria-checked="true"] {
+  background: var(--settings-bg-secondary);
+  color: var(--settings-text-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+/* Room for each label in bold, so choosing one does not move the control. */
+.aim-segmented button::after {
+  content: attr(data-label);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+}
+
+.aim-segmented button:focus:not(:focus-visible),
+.aim-result-head:focus:not(:focus-visible),
+.aim-link-btn:focus:not(:focus-visible),
+.aim-details > summary:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.aim-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aim-inline.aim-center {
+  justify-content: center;
+}
+
+.aim-inline > .btn {
+  height: 32px;
+}
+
+.aim-select,
+.aim-input {
+  height: 32px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--settings-border);
+  border-radius: 4px;
+  background: var(--settings-bg-secondary);
+  color: var(--settings-text-primary);
+  font-family: inherit;
+  font-size: 0.85rem;
+}
+
+.aim-select {
+  min-width: 160px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+
+.aim-input {
+  padding: 0 10px;
+}
+
+.aim-select:focus,
+.aim-input:focus {
+  outline: none;
+  border-color: var(--browser-theme-primary-highlight, #3b82f6);
+}
+
+.aim-input[aria-invalid="true"] {
+  border-color: var(--settings-danger-color);
+}
+
+.aim-number {
+  width: 120px;
+}
+
+#ai-model-select {
+  flex: 1;
+}
+
+#ai-search,
+.aim-code-input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.aim-code-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+#ai-device-name,
+#ai-public-topic {
+  width: 220px;
+}
+
+.aim-subhead {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--settings-text-secondary);
+}
+
+.aim-note,
+.aim-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--settings-text-secondary);
+}
+
+/* As the hints of the rows above (#llm-config .setting-hint). */
+.aim-hint {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.45;
+  opacity: 0.75;
+}
+
+.aim-error {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--settings-danger-color);
+  overflow-wrap: anywhere;
+}
+
+.aim-note:empty,
+.aim-hint:empty,
+.aim-error:empty {
+  display: none;
+}
+
+.aim-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--settings-text-primary);
+  background: rgba(231, 162, 59, 0.16);
+}
+
+.aim-summary {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--settings-text-primary);
+}
+
+.aim-empty {
+  font-size: 0.82rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.aim-list > * {
+  padding: 8px 0;
+}
+
+.aim-list > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--settings-border) 45%, transparent);
+}
+
+.aim-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.aim-item-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.aim-item-title {
+  font-size: 0.88rem;
+  color: var(--settings-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.aim-item-desc {
+  margin-top: 2px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--settings-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.aim-item-state {
+  font-size: 0.8rem;
+  color: var(--settings-text-secondary);
+  white-space: nowrap;
+}
+
+.aim-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.btn.aim-btn-danger {
+  color: var(--settings-danger-color);
+  border-color: color-mix(in srgb, var(--settings-danger-color) 60%, var(--settings-border));
+}
+
+.btn.aim-btn-danger:hover {
+  background: color-mix(in srgb, var(--settings-danger-color) 12%, var(--settings-bg-secondary));
+}
+
+.aim-progress {
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--settings-text-primary) 12%, transparent);
+}
+
+.aim-progress-fill {
+  width: 0;
+  height: 100%;
+  background: var(--browser-theme-primary-highlight, #3b82f6);
+  transition: width 0.3s ease;
+}
+
+.aim-download.failed .aim-item-desc {
+  color: var(--settings-danger-color);
+}
+
+.aim-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.aim-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--settings-border);
+  border-radius: 8px;
+  background: var(--settings-bg-secondary);
+}
+
+.aim-card-action {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.aim-result-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--settings-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.aim-result-head::before {
+  content: '\25B8';
+  font-size: 0.75rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-result-head[aria-expanded="true"]::before {
+  content: '\25BE';
+}
+
+.aim-result-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.aim-result-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0 2px 18px;
+}
+
+.aim-quant {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(90px, 1fr) minmax(130px, 1.5fr) 120px;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+/* Each row is a grid of its own: a set last column keeps them in line. */
+.aim-quant > :last-child {
+  justify-self: end;
+}
+
+.aim-quant-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.aim-fit {
+  font-size: 0.78rem;
+}
+
+.aim-fit-local {
+  color: color-mix(in srgb, #22a55b 75%, var(--settings-text-primary));
+}
+
+.aim-fit-mesh {
+  color: color-mix(in srgb, var(--browser-theme-primary-highlight, #3b82f6) 80%, var(--settings-text-primary));
+}
+
+.aim-fit-too-big {
+  color: var(--settings-danger-color);
+}
+
+.aim-address {
+  padding: 5px 10px;
+  border: 1px solid var(--settings-border);
+  border-radius: 6px;
+  background: var(--settings-bg-secondary);
+  color: var(--settings-text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.aim-inline-label {
+  margin-left: 8px;
+  font-size: 0.82rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-device .aim-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22a55b;
+}
+
+.aim-device .aim-dot.self {
+  background: var(--browser-theme-primary-highlight, #3b82f6);
+}
+
+.aim-device-state {
+  flex: none;
+  font-size: 0.8rem;
+  text-align: right;
+  color: var(--settings-text-secondary);
+}
+
+.aim-mesh-list {
+  margin-top: 4px;
+}
+
+.aim-join {
+  margin-top: 12px;
+}
+
+.aim-field-label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 0.82rem;
+  font-weight: 550;
+  color: var(--settings-text-primary);
+}
+
+.aim-details > summary {
+  width: fit-content;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--settings-text-primary);
+}
+
+.aim-details[open] > summary {
+  margin-bottom: 12px;
+}
+
+.aim-details > .aim-warning {
+  margin-bottom: 4px;
+}
+
+/* Add a device, as Link Device's dialogs. The theme makes every dialog 80%
+   of the window tall; fit-content, as Chromium's own. */
+.aim-dialog {
+  width: min(460px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  color: var(--settings-text-primary);
+  background: var(--settings-card-bg);
+  border: 1px solid var(--settings-border);
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+}
+
+.aim-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.aim-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px 6px;
+}
+
+.aim-dialog-title {
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.aim-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 20px 20px;
+  outline: none;
+}
+
+.aim-link-btn {
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--browser-theme-primary-highlight, #3b82f6);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.aim-link-btn:hover {
+  text-decoration: underline;
+}
+
+.aim-qr {
+  display: flex;
+  justify-content: center;
+}
+
+/* The elf turns a click on the QR into a visit to the code. */
+.aim-qr qr-code {
+  display: block;
+  width: 200px;
+  height: 200px;
+  padding: 10px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: #fff;
+  color: #333;
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+
+.aim-code {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--browser-theme-primary-highlight, #3b82f6) 14%, var(--settings-card-bg));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: center;
+  word-break: break-all;
+  user-select: all;
+}

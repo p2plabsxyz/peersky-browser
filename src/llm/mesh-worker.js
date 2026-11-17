@@ -1,0 +1,304 @@
+// The AI mesh runs here, in a process of its own: the mesh, the llama.cpp
+// engine and its child processes, and the local API. A crash in any of them
+// takes down this process, not the browser, and when the browser goes away
+// (quit, crash or a kill for an update) the IPC channel closes and this
+// process stops its children and exits.
+//
+// It talks to the main process (src/llm/mesh.js) over the fork IPC
+// channel. Keys and mesh secrets are kept by the main process, sealed with
+// the system's safe storage; this process asks for them by name.
+
+import { createNodeMesh, createHttpServer } from '@p2plabs/ai-mesh/node'
+
+const CALLS = new Set([
+  'status', 'create', 'join', 'invite', 'leave', 'setPublic', 'configure', 'setNetwork',
+  'searchModels', 'modelFiles', 'recommended', 'download', 'cancelDownload', 'removeModel',
+  'importModel', 'plan'
+])
+
+let node = null
+let server = null
+let apiError = null
+let config = null
+let stopping = false
+const chats = new Map()
+const waiting = new Map()
+let nextId = 1
+
+function send (message) {
+  if (process.connected) process.send(message)
+}
+
+function log (level, message) {
+  send({ type: 'log', level, message: String(message).slice(0, 2000) })
+}
+
+function ask (type, body) {
+  // With the browser gone nothing can answer. Waiting would hold up closing
+  // the mesh, which saves on the way out, until the 4 s deadline in stop().
+  if (!process.connected) return Promise.reject(new Error('PeerSky closed'))
+  const id = nextId++
+  return new Promise((resolve, reject) => {
+    waiting.set(id, { resolve, reject })
+    send({ type, id, ...body })
+  })
+}
+
+// Storage that lives in the main process, sealed there.
+const storage = {
+  get: (name) => ask('storage-get', { name }),
+  put: (name, value) => ask('storage-put', { name, value })
+}
+
+function errorOf (err) {
+  const out = { message: err?.message || String(err), code: err?.code || 'ERR_AI_MESH' }
+  // Why no device could run it, when the mesh says more than its message.
+  if (typeof err?.plan?.cause === 'string') out.cause = err.plan.cause
+  return out
+}
+
+// What Settings and PeerSky's pages read of a plan's route. A plan that
+// reads part of the model from disk says so: it runs, slowly.
+function routeOf (plan) {
+  if (!plan.route) return null
+  return plan.storage === true ? { ...plan.route, storage: true } : plan.route
+}
+
+// Model 'auto' picks by the question, so where one question runs says
+// little about the next: whether any model it may pick is on another of
+// the person's devices.
+function elsewhere (mesh) {
+  return mesh.models().some((m) => Array.isArray(m.peers) && m.peers.some((p) => p?.scope === 'private'))
+}
+
+async function startApi () {
+  await server?.close().catch(() => {})
+  server = null
+  apiError = null
+  if (!config.api) return
+  try {
+    server = await createHttpServer(node.mesh, { port: config.api.port, contextLength: config.contextLength })
+  } catch (err) {
+    apiError = err.code === 'EADDRINUSE' ? 'port-in-use' : (err.message || 'failed')
+    log('warn', `Local API not started: ${err.message}`)
+  }
+}
+
+async function start (cfg) {
+  config = cfg
+  node = await createNodeMesh({
+    dir: cfg.dir,
+    storage,
+    name: cfg.name,
+    app: cfg.app,
+    network: cfg.network,
+    lan: cfg.lanPort ? { port: cfg.lanPort } : false,
+    share: cfg.share,
+    public: cfg.public,
+    scheduler: cfg.scheduler,
+    llama: { binDir: cfg.llamaDir, contextLength: cfg.contextLength },
+    http: false,
+    // The SDK's engine and model store call log(line), with no level.
+    log: (level, message) => message === undefined ? log('info', level) : log(level, message)
+  })
+  node.mesh.on('update', () => send({ type: 'event', name: 'update' }))
+  node.mesh.on('warning', (err) => log('warn', err?.message || err))
+  node.store.on('progress', (data) => send({ type: 'event', name: 'download', data }))
+  node.store.on('added', () => send({ type: 'event', name: 'update' }))
+  node.store.on('removed', () => send({ type: 'event', name: 'update' }))
+  node.engine.on('instance', (data) => send({ type: 'event', name: 'engine', data: { model: data.model, state: data.state, error: data.error?.message || null } }))
+  await startApi()
+}
+
+async function status () {
+  const mesh = node.mesh.status()
+  let local = null
+  try { local = await node.engine.capabilities() } catch {}
+  return {
+    ...mesh,
+    local,
+    downloads: node.store.downloads?.() || [],
+    api: config.api ? { port: config.api.port, url: server ? `http://127.0.0.1:${server.port}` : null, error: apiError } : null
+  }
+}
+
+// What one quantization of a Hugging Face model needs, against what this
+// device and the mesh can hold.
+function fitOf (bytes, local, mesh) {
+  const need = bytes * 1.15 + 512 * 1024 * 1024
+  if (need <= (local || 0)) return 'local'
+  if (need <= (mesh || 0)) return 'mesh'
+  return 'too-big'
+}
+
+async function call (method, args = []) {
+  const { mesh, store, hf } = node
+  switch (method) {
+    case 'status': return status()
+    case 'create': return mesh.create(args[0] || '')
+    case 'join': return mesh.join(args[0], args[1] || '')
+    case 'invite': return { code: mesh.invite(args[0]) }
+    case 'leave': return mesh.leave(args[0])
+    case 'setPublic': return mesh.setPublic(args[0] || {})
+    case 'setNetwork': return mesh.setNetwork?.(!!args[0])
+    case 'configure': {
+      const next = args[0] || {}
+      if (next.name !== undefined || next.share || next.scheduler) await mesh.configure(next)
+      if (next.api !== undefined || next.contextLength !== undefined) {
+        const restartApi = JSON.stringify(next.api) !== JSON.stringify(config.api)
+        config = { ...config, ...next }
+        if (restartApi) await startApi()
+      }
+      return true
+    }
+    case 'searchModels': return hf.search(String(args[0] || ''), { limit: 20 })
+    case 'modelFiles': {
+      const files = await hf.files(String(args[0] || ''))
+      // What this computer can run for itself: budget() is what it lends,
+      // which Memory to lend can cap.
+      const caps = await node.engine.capabilities().catch(() => null)
+      const local = caps?.memory?.usable ?? mesh.budget()
+      let pooled = local
+      for (const peer of mesh.peers()) if (peer.scope === 'private' && peer.roles?.stage) pooled += peer.memory?.budget || 0
+      return {
+        ...files,
+        quants: files.quants.map((q) => ({ ...q, fit: fitOf(q.bytes, local, pooled) }))
+      }
+    }
+    case 'recommended': {
+      const caps = await node.engine.capabilities().catch(() => null)
+      return store.recommended({ memory: caps?.memory?.usable ?? mesh.budget() })
+    }
+    case 'download': {
+      const { repo, quant } = args[0] || {}
+      // Answer at once; progress and the result come as events.
+      store.add({ repo, quant }).then(
+        (entry) => send({ type: 'event', name: 'download', data: { repo, quant, done: true, id: entry.id } }),
+        (err) => send({ type: 'event', name: 'download', data: { repo, quant, error: errorOf(err) } })
+      )
+      return { started: true }
+    }
+    case 'cancelDownload': {
+      const { repo, quant } = args[0] || {}
+      return store.cancel(repo, quant)
+    }
+    case 'removeModel': return store.remove(args[0])
+    case 'importModel': return store.importFile(args[0])
+    case 'plan': {
+      const plan = mesh.plan(args[0] || {})
+      const out = {
+        ok: plan.ok,
+        reason: plan.reason || null,
+        // Why nothing can run it, and the round-trip limit in ms when that is why.
+        cause: typeof plan.cause === 'string' ? plan.cause : null,
+        bound: Number.isFinite(plan.bound) ? plan.bound : null,
+        model: plan.model || null,
+        mode: plan.mode || null,
+        // With model 'auto', route.choice says which model and why.
+        route: routeOf(plan),
+        estimate: plan.estimate || null,
+        need: plan.need ? { total: plan.need.total } : null
+      }
+      if (plan.choice) out.elsewhere = elsewhere(mesh)
+      return out
+    }
+  }
+  throw new Error(`Unknown call ${method}`)
+}
+
+async function chat (id, request) {
+  const controller = new AbortController()
+  chats.set(id, controller)
+  try {
+    const run = request.kind === 'completion'
+      ? node.mesh.complete(request, { signal: controller.signal })
+      : node.mesh.chat(request, { signal: controller.signal })
+    let final = null
+    for (;;) {
+      const { value, done } = await run.next()
+      if (done) { final = value; break }
+      const chunk = { type: 'chunk', id, delta: value.delta, route: value.route || null }
+      // The device running the answer stopped and another one carries it on:
+      // { from, fromName, to, toName, afterTokens, code }, with an empty delta.
+      if (value.recovered) chunk.recovered = value.recovered
+      send(chunk)
+    }
+    send({ type: 'end', id, final: final || null })
+  } catch (err) {
+    send({ type: 'fail', id, error: errorOf(err) })
+  } finally {
+    chats.delete(id)
+  }
+}
+
+async function stop (code = 0) {
+  if (stopping) return
+  stopping = true
+  for (const controller of chats.values()) controller.abort()
+  const timer = setTimeout(() => process.exit(code), 4000)
+  timer.unref()
+  try {
+    await server?.close()
+    await node?.close()
+  } catch {}
+  process.exit(code)
+}
+
+process.on('message', async (msg) => {
+  if (!msg || typeof msg !== 'object') return
+  switch (msg.type) {
+    case 'start':
+      try {
+        await start(msg.config)
+        send({ type: 'ready', status: await status() })
+      } catch (err) {
+        send({ type: 'start-failed', error: errorOf(err) })
+        await stop(1)
+      }
+      return
+    case 'call':
+      if (!CALLS.has(msg.method) || !node) {
+        send({ type: 'result', id: msg.id, error: { message: 'Not available', code: 'ERR_AI_MESH' } })
+        return
+      }
+      try {
+        send({ type: 'result', id: msg.id, value: await call(msg.method, msg.args) })
+      } catch (err) {
+        send({ type: 'result', id: msg.id, error: errorOf(err) })
+      }
+      return
+    case 'chat':
+      if (!node) return send({ type: 'fail', id: msg.id, error: { message: 'AI is starting', code: 'ERR_AI_MESH' } })
+      chat(msg.id, msg.request)
+      return
+    case 'cancel':
+      chats.get(msg.id)?.abort()
+      return
+    case 'storage-reply': {
+      const w = waiting.get(msg.id)
+      if (!w) return
+      waiting.delete(msg.id)
+      if (msg.error) w.reject(new Error(msg.error))
+      else w.resolve(msg.value ?? null)
+      return
+    }
+    case 'stop':
+      await stop(0)
+  }
+})
+
+// The browser is gone: stop the children and leave.
+process.on('disconnect', () => {
+  for (const w of waiting.values()) w.reject(new Error('PeerSky closed'))
+  waiting.clear()
+  stop(0)
+})
+// After an uncaught exception nothing here can be trusted: stop, and let the
+// main process start a fresh one on the next use.
+process.on('uncaughtException', (err) => {
+  log('error', err?.stack || err)
+  stop(1)
+})
+process.on('unhandledRejection', (err) => {
+  log('warn', err?.stack || err)
+})

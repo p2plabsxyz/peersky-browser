@@ -9,7 +9,9 @@
  * 2. Verify the result. Every packed node-datachannel copy must resolve a
  *    binary of the target architecture, scoped variants through the asar
  *    index. A miss is a guaranteed startup crash on the target machine, so
- *    fail the build instead of shipping it.
+ *    fail the build instead of shipping it. The same goes for llama.cpp in
+ *    Resources/llama: without it, or built for another arch, the built-in AI
+ *    cannot run, and the app cannot fetch it into its own Resources later.
  */
 import { execSync } from 'node:child_process'
 import path from 'node:path'
@@ -17,18 +19,30 @@ import fs from 'node:fs'
 import {
   ARCH_NAMES, scopedVariant, findDataChannelCopies, hasLocalBinary
 } from './beforePack.js'
+import { llamaPlatform, loadLlamaSdk } from './fetch-llama.js'
+
+// The first bytes of a file, enough for any of the headers below.
+function head (file, size = 64 * 1024) {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const b = Buffer.alloc(size)
+    return b.subarray(0, fs.readSync(fd, b, 0, size, 0))
+  } finally {
+    fs.closeSync(fd)
+  }
+}
 
 // Reads the executable header. Signing and prebuild-install exit codes can
 // both lie about what is actually in the file.
 export function binaryArch (file) {
-  const b = fs.readFileSync(file)
+  const b = head(file)
   if (b.length < 0x40) return null
   const cpu = (t) => ({ 7: 'x64', 12: 'arm64' })[t & 0xff] || null
   if (b.readUInt32LE(0) === 0xfeedfacf) return cpu(b.readUInt32LE(4))
   const beMagic = b.readUInt32BE(0)
   if (beMagic === 0xcafebabe || beMagic === 0xcafebabf) {
     const slices = []
-    for (let i = 0; i < b.readUInt32BE(4); i++) slices.push(cpu(b.readUInt32BE(8 + i * 20)))
+    for (let i = 0; i < b.readUInt32BE(4) && 12 + i * 20 <= b.length; i++) slices.push(cpu(b.readUInt32BE(8 + i * 20)))
     return slices
   }
   if (b.readUInt32BE(0) === 0x7f454c46) {
@@ -113,4 +127,62 @@ export default async function afterPack (context) {
       console.log(`[afterPack] ✓ ${rel} resolves @node-datachannel/${variant} through the asar index`)
     }
   }
+
+  await checkLlama(resources, platform, ARCH_NAMES[context.arch])
+}
+
+const LLAMA_PROGRAMS = ['llama-server', 'ggml-rpc-server']
+
+// Symlinks are left out: they point at files of the same folder.
+function filesIn (dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) filesIn(full, out)
+    else if (entry.isFile()) out.push(full)
+  }
+  return out
+}
+
+// llama.cpp for the built-in AI, from extraResources: its two programs there
+// once, where the app looks for them, and every program and library beside
+// them built for this arch. `sdk` stands in for @p2plabs/ai-mesh/node in tests.
+export async function checkLlama (resources, platform, arch, sdk = null) {
+  const system = llamaPlatform(platform)
+  // A universal Mac app is the x64 and arm64 apps merged: each of its
+  // programs must hold both.
+  const arches = arch ? [arch] : system === 'darwin' ? ['x64', 'arm64'] : []
+  const target = `${system}-${arch || 'universal'}`
+  const dir = path.join(resources, 'llama')
+  const { ASSETS, findLlama } = sdk || await loadLlamaSdk()
+  if (!fs.existsSync(dir)) {
+    if (!arches.length || !arches.every((a) => ASSETS[`${system}-${a}`])) {
+      console.log(`[afterPack] no llama.cpp for ${target}, the built-in AI will not run there`)
+      return
+    }
+    throw new Error(`[afterPack] llama.cpp is not in the packed app, the built-in AI would not run on ${target}. Check the vendor/llama extraResources entry for this platform in package.json, and that the beforePack hook is wired up.`)
+  }
+  const files = filesIn(dir)
+  const programs = LLAMA_PROGRAMS.map(name => platform === 'win32' ? `${name}.exe` : name)
+  for (const name of programs) {
+    const found = files.filter(f => path.basename(f) === name)
+    if (found.length !== 1) {
+      throw new Error(`[afterPack] Resources/llama holds ${found.length} copies of ${name} instead of one: ${found.join(', ') || dir}`)
+    }
+    if (platform !== 'win32' && process.platform !== 'win32' && !(fs.statSync(found[0]).mode & 0o111)) {
+      throw new Error(`[afterPack] ${found[0]} is not executable`)
+    }
+  }
+  // The same lookup the engine makes when the app runs (src/llm/mesh.js
+  // hands it Resources/llama): both programs in one folder, not too deep.
+  if (!(await findLlama(dir, { platform: system }))) {
+    throw new Error(`[afterPack] the app would not find llama-server and ggml-rpc-server side by side in ${dir}`)
+  }
+  let checked = 0
+  for (const file of files) {
+    // Licenses and Metal sources have no executable header.
+    if (!programs.includes(path.basename(file)) && binaryArch(file) === null) continue
+    for (const a of arches) assertArch(file, a, `llama.cpp ${path.basename(file)}`)
+    checked++
+  }
+  console.log(`[afterPack] ✓ Resources/llama carries llama.cpp for ${target} (${checked} programs and libraries)`)
 }

@@ -11,11 +11,17 @@
  * Installing the variants into the project tree here lets electron-builder
  * pack them like anything else. Extra variants are harmless, the loader picks
  * by process.arch.
+ *
+ * llama.cpp, which runs the built-in AI, is fetched here too: the target's
+ * build goes in vendor/llama/<platform>-<arch>, which extraResources copies
+ * into Resources/llama. A packaged app cannot download it later, its own
+ * Resources folder is read-only and signed.
  */
 import { execSync } from 'node:child_process'
 import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
+import { fetchLlama, llamaPlatform } from './fetch-llama.js'
 
 export const ARCH_NAMES = { 0: 'ia32', 1: 'x64', 2: 'armv7l', 3: 'arm64' }
 
@@ -87,5 +93,24 @@ export default async function beforePack (context) {
         throw new Error(`[beforePack] @node-datachannel/${variant} could not be installed, the ${arch} app would crash on startup: ${err.message}`)
       }
     }
+  }
+
+  await fetchLlamaFor(platform, ARCH_NAMES[context.arch], projectDir)
+}
+
+// Only the arch being packed: each arch has a folder of its own, and
+// extraResources picks the one named by the packed arch. A universal Mac
+// build has none: it packs x64 and arm64 first, each with its own beforePack.
+export async function fetchLlamaFor (platform, arch, projectDir, fetch = fetchLlama) {
+  if (!arch) return
+  const target = `${llamaPlatform(platform)}-${arch}`
+  try {
+    await fetch({ platform, arch, root: projectDir, log: (line) => console.log(`[beforePack] ${line}`) })
+  } catch (err) {
+    if (err.code === 'ERR_NO_LLAMA_BUILD') {
+      console.log(`[beforePack] llama.cpp has no build for ${target}, the built-in AI will not run there`)
+      return
+    }
+    throw new Error(`[beforePack] llama.cpp for ${target} could not be fetched, the built-in AI would not run: ${err.message}`)
   }
 }

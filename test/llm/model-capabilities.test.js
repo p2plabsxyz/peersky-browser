@@ -5,11 +5,11 @@ import { expect } from 'chai'
 import esmock from 'esmock'
 import { readFile } from 'fs/promises'
 
-const source = await readFile(new URL('../../src/llm.js', import.meta.url), 'utf8')
-const { detectVision } = await esmock.strict('../../src/llm.js', {
+const source = await readFile(new URL('../../src/llm/index.js', import.meta.url), 'utf8')
+const { detectVision } = await esmock.strict('../../src/llm/index.js', {
   electron: { ipcMain: { handle () {}, on () {} }, dialog: {}, shell: {} },
   '../../src/settings-manager.js': { default: { settings: {} } },
-  '../../src/llm-access.js': { mayUseLLM: async () => true }
+  '../../src/llm/access.js': { mayUseLLM: async () => true }
 })
 
 describe('spotting an Ollama model that takes images', function () {

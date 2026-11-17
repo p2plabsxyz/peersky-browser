@@ -12,7 +12,7 @@ npm run test:p2p:e2e        # E2E sync (~2-3 min)
 npm run test:backup         # Backup / restore / identity transfer (~2s)
 npm run test:extensions     # Extension lifecycle (~1s)
 npm run test:security       # Security policies (~1s)
-npm run test:llm            # LLM streaming + dispatcher contract (~1s)
+npm run test:llm            # window.llm, built-in engine, AI mesh and its settings, llama.cpp packaging (~1s)
 npm run test:updater        # Auto-updater (~1s)
 npm run test:perf           # Performance regressions (~5s)
 npm run test:integration    # App restart (~5+ min)
@@ -53,7 +53,7 @@ npx mocha test/p2p/ipfs-handler.test.js --grep "CID norm" --timeout 20000
 - `test/backup/` — Archive, encryption, restore, identity transfer
 - `test/extensions/` — Extension lifecycle, browser-action broadcast, CRX parsing
 - `test/security/` — Write policy & manifest validation
-- `test/llm/` — Streaming and dispatcher contract
+- `test/llm/`: `window.llm` on both engines, the AI mesh worker, its IPC and settings, llama.cpp packaging
 - `test/updater/` — Auto-updater states
 - `test/perf/` — Performance regressions (see `test/perf/README.md`)
 - `test/integration/` — Real Electron app restart
@@ -100,9 +100,18 @@ npx mocha test/p2p/ipfs-handler.test.js --grep "CID norm" --timeout 20000
 - Transactional restore: staging, swap, rollback on failure
 - Receiver-sealed identity transfer and verification-code derivation
 
-### LLM Tests — `test:llm` (11 tests)
+### LLM Tests: `test:llm` (225 tests)
+- Which pages may use `window.llm`, and the main process calls behind it
+- `window.llm` on the built-in engine (the AI mesh, thinking only when asked, the route for PeerSky's own pages, Stop) and on another server
+- Who may read and write the AI memory
 - Streaming response parsing, including malformed chunks
 - undici dispatcher contract: the Agent must not reach global fetch
+- Spotting an Ollama model that takes images
+- The AI mesh in the main process: the Settings page channels and their caller check, starting the worker, calls and chats, the sealed keys and meshes, settings, quitting and events
+- The AI mesh worker, forked as the main process forks it, on a fake SDK (`test/llm/fixtures/ai-mesh/`)
+- The `aiMesh` settings, their checks, and the move to the built-in engine
+- Settings > AI / LLMs: what the page saves and shows
+- llama.cpp in the packaged app: `npm run fetch:llama`, `beforePack`, `afterPack` and the build config
 
 ### Updater Tests — `test:updater` (52 tests)
 - Manual check, pending update, and already-latest states

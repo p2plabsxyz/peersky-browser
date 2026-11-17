@@ -945,6 +945,19 @@ function populateFormFields (settings) {
     if (llmMemoryEnabled) {
       llmMemoryEnabled.checked = settings.llm.memoryEnabled || false
     }
+
+    // Saved without a provider: from before the built-in engine, so the
+    // server above, as the main process reads it.
+    const provider = setLLMProvider(settings.llm.provider === 'builtin' ? 'builtin' : 'custom')
+    const builtinModel = document.getElementById('llm-builtin-model')
+    if (builtinModel) {
+      builtinModel.value = typeof settings.llm.builtinModel === 'string' ? settings.llm.builtinModel : ''
+    }
+
+    // ai-mesh-settings.js draws the built-in engine and the AI mesh from these.
+    document.dispatchEvent(new CustomEvent('llm-settings-loaded', {
+      detail: { enabled: !!settings.llm.enabled, provider, builtinModel: builtinModel?.value || '' }
+    }))
   }
 
   // Update custom dropdown displays after loading settings
@@ -1491,12 +1504,70 @@ function cleanup () {
   eventCleanupFunctions = []
 }
 
+const LLM_PROVIDER_HINTS = {
+  builtin: 'PeerSky runs the model itself, on this computer or across your devices.',
+  custom: 'Ollama, OpenRouter or another server that works with OpenAI.'
+}
+
+// Built in or Another server: which fields show. The caller saves.
+function setLLMProvider (provider) {
+  const value = provider === 'custom' ? 'custom' : 'builtin'
+  const input = document.getElementById('llm-provider')
+  if (input) input.value = value
+  for (const [id, own] of [['llm-provider-builtin', 'builtin'], ['llm-provider-custom', 'custom']]) {
+    const button = document.getElementById(id)
+    if (button) {
+      button.setAttribute('aria-checked', String(own === value))
+      button.tabIndex = own === value ? 0 : -1
+    }
+  }
+  const builtin = document.getElementById('llm-builtin')
+  if (builtin) builtin.hidden = value !== 'builtin'
+  for (const id of ['llm-custom', 'llm-custom-setup']) {
+    const block = document.getElementById(id)
+    if (block) block.hidden = value !== 'custom'
+  }
+  const hint = document.getElementById('llm-provider-hint')
+  if (hint) hint.textContent = LLM_PROVIDER_HINTS[value]
+  return value
+}
+
 // Initialize LLM settings handlers
 function initializeLLMSettings () {
   const llmEnabled = document.getElementById('llm-enabled')
   const llmConfig = document.getElementById('llm-config')
 
   if (!llmEnabled) return // LLM section not present
+
+  // Engine: Built in or Another server. Arrow keys move between the two, as
+  // in any radio group.
+  const providerInput = document.getElementById('llm-provider')
+  const providerButtons = ['llm-provider-builtin', 'llm-provider-custom'].map((id) => document.getElementById(id)).filter(Boolean)
+  const chooseProvider = (provider) => {
+    if (!providerInput || providerInput.value === provider) return
+    setLLMProvider(provider)
+    // settings.js saves it below; ai-mesh-settings.js redraws for it.
+    providerInput.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  for (const button of providerButtons) {
+    const provider = button.id === 'llm-provider-custom' ? 'custom' : 'builtin'
+    button.addEventListener('click', () => chooseProvider(provider))
+    button.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
+      e.preventDefault()
+      const other = provider === 'custom' ? 'builtin' : 'custom'
+      chooseProvider(other)
+      document.getElementById(`llm-provider-${other}`)?.focus()
+    })
+  }
+
+  // The engine and the built-in engine's model save as the fields below do.
+  // ai-mesh-settings.js sets the model when one is picked from its list.
+  providerInput?.addEventListener('change', () => saveLLMSettings())
+  document.getElementById('llm-builtin-model')?.addEventListener('change', () => saveLLMSettings())
+
+  // Settings loaded: the other server's model says what it takes as input.
+  document.addEventListener('llm-settings-loaded', () => updateModelCapability())
 
   // Clean up any leftover progress containers on page load
   const existingProgress = document.getElementById('llm-download-progress')
@@ -1633,7 +1704,8 @@ function initializeLLMSettings () {
     })
   }
 
-  // Helper function to save LLM settings (supports both Ollama and OpenRouter)
+  // Helper function to save LLM settings: the built-in engine, or another
+  // server such as Ollama or OpenRouter
   async function saveLLMSettings () {
     const llmEnabled = document.getElementById('llm-enabled')
     const ollamaModelInput = document.getElementById('ollama-model')
@@ -1645,17 +1717,36 @@ function initializeLLMSettings () {
     const apiKeyValue = apiKeyInput?.value?.trim() || 'ollama'
     const baseURLValue = baseURLInput?.value?.trim() || 'http://127.0.0.1:11434/'
 
-    // Basic validation - just check it's not empty
-    if (!ollamaModelValue) {
-      showSettingsSavedMessage('Please enter a model name', 'error')
-      return
+    let provider = document.getElementById('llm-provider')?.value
+    let builtinModel = document.getElementById('llm-builtin-model')?.value || ''
+    if (provider !== 'builtin' && provider !== 'custom') {
+      // Changed before the settings loaded: keep the saved engine and model,
+      // which the whole llm object saved below would otherwise drop.
+      const saved = await settingsAPI?.settings?.get?.('llm')?.catch?.(() => null)
+      if (!saved || typeof saved !== 'object') {
+        // Guessed, the engine could move to the other one.
+        showSettingsSavedMessage('Settings have not loaded yet. Try again.', 'error')
+        return
+      }
+      provider = saved.provider === 'builtin' ? 'builtin' : 'custom'
+      builtinModel = typeof saved.builtinModel === 'string' ? saved.builtinModel : ''
     }
 
-    // Check if using OpenRouter and validate API key
-    const isOpenRouter = baseURLValue.includes('openrouter.ai')
-    if (isOpenRouter && (!apiKeyValue || apiKeyValue === 'ollama')) {
-      showSettingsSavedMessage('Please enter your OpenRouter API key', 'error')
-      return
+    // The other server's fields are checked only while it is the engine; on
+    // the built-in engine they are kept as they are.
+    if (provider === 'custom') {
+      // Basic validation - just check it's not empty
+      if (!ollamaModelValue) {
+        showSettingsSavedMessage('Please enter a model name', 'error')
+        return
+      }
+
+      // Check if using OpenRouter and validate API key
+      const isOpenRouter = baseURLValue.includes('openrouter.ai')
+      if (isOpenRouter && (!apiKeyValue || apiKeyValue === 'ollama')) {
+        showSettingsSavedMessage('Please enter your OpenRouter API key', 'error')
+        return
+      }
     }
 
     const llmMemoryEnabledInput = document.getElementById('llm-memory-enabled')
@@ -1663,9 +1754,11 @@ function initializeLLMSettings () {
     // Simple settings structure config
     const settings = {
       enabled: llmEnabled?.checked || false,
+      provider,
       baseURL: baseURLValue,
       apiKey: apiKeyValue,
       model: ollamaModelValue,
+      builtinModel: builtinModel.slice(0, 200),
       memoryEnabled: llmMemoryEnabledInput?.checked || false
     }
 
@@ -1689,6 +1782,8 @@ function initializeLLMSettings () {
         // Fallback to regular save
         await saveSettingToBackend('llm', settings)
       }
+      // ai-mesh-settings.js asks the engine again, now that it has them.
+      document.dispatchEvent(new CustomEvent('llm-settings-saved', { detail: { enabled: settings.enabled, provider: settings.provider } }))
     } catch (error) {
       console.error('Failed to save LLM settings:', error)
 
@@ -1705,6 +1800,12 @@ function initializeLLMSettings () {
   async function updateModelCapability () {
     const capEl = document.getElementById('model-capability')
     if (!capEl) return
+    // Only for the other server's model field. On the built-in engine the
+    // question would start the engine, and its Model row says where it runs.
+    if (document.getElementById('llm-provider')?.value !== 'custom') {
+      capEl.textContent = ''
+      return
+    }
     try {
       const info = await window._llmBridge?.modelInfo()
       if (!info?.model) { capEl.textContent = ''; return }
@@ -1796,11 +1897,12 @@ function initializeLLMSettings () {
     }
   }
 
-  // Check for incomplete downloads from previous session
+  // Check for incomplete downloads from previous session. Ollama pulls are
+  // for the other server only.
   setTimeout(async () => {
     try {
       const settings = await settingsAPI?.settings?.getAll?.()
-      if (settings?.llm?.model) {
+      if (settings?.llm?.model && settings.llm.provider !== 'builtin') {
         checkForIncompleteDownloads(settings.llm.model)
       }
     } catch (err) {

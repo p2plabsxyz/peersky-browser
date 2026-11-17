@@ -145,3 +145,6 @@ src/extensions/preinstalled-extensions/*/
 .test-e2e-data/
 .test-e2e-data-debug*/
 
+# llama.cpp builds the app ships, from npm run fetch:llama and beforePack
+vendor/llama/
+

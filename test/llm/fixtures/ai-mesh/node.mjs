@@ -1,0 +1,274 @@
+// A stand-in for '@p2plabs/ai-mesh/node' with the parts src/llm/mesh-worker.js
+// uses, for test/llm/mesh-worker.test.js. It writes what it is asked to
+// <dir>/sdk.jsonl, where the test reads it, and answers by what it is sent: a
+// chat that says 'fail' fails, one that says 'wait' runs until it is stopped,
+// one that says 'recover' moves to another device halfway, one that says
+// 'picture' finds no model for it, and an invite to 'crash' throws where no
+// call can catch it. A plan for model 'auto' picks a model as the SDK does,
+// and one for 'from-disk' reads part of it from disk.
+//
+// It also has the llama.cpp parts scripts/fetch-llama.js uses, for running
+// `npm run fetch:llama` in test/llm/llama-packaging.test.js: a download that
+// writes two empty programs instead of fetching a build.
+import { EventEmitter } from 'node:events'
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+
+export const LLAMA_BUILD = 12063
+export const ASSETS = Object.freeze(Object.fromEntries(
+  ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'win32-x64', 'win32-arm64'].map((target) => [target, {}])
+))
+
+const exe = (name, platform) => platform === 'win32' ? `${name}.exe` : name
+
+export async function findLlama (dir, { platform = process.platform } = {}) {
+  for (const folder of [dir, path.join(dir, `b${LLAMA_BUILD}`)]) {
+    const server = path.join(folder, exe('llama-server', platform))
+    const rpc = path.join(folder, exe('ggml-rpc-server', platform))
+    if (existsSync(server) && existsSync(rpc)) return { dir: folder, server, rpc }
+  }
+  return null
+}
+
+export async function ensureLlama ({ dir, platform = process.platform, onprogress }) {
+  onprogress?.({ received: 1024 * 1024, total: 1024 * 1024 })
+  const build = path.join(dir, `b${LLAMA_BUILD}`)
+  mkdirSync(build, { recursive: true })
+  for (const name of ['llama-server', 'ggml-rpc-server']) writeFileSync(path.join(build, exe(name, platform)), '', { mode: 0o755 })
+  return findLlama(dir, { platform })
+}
+
+const GiB = 1024 ** 3
+const CODE = 'aimesh1' + 'ybndrfg8ejkmcpqxot1uwisza345h769'.repeat(2).slice(0, 58)
+
+class MeshError extends Error {
+  constructor (message, code, extra = {}) {
+    super(message)
+    this.code = code
+    Object.assign(this, extra)
+  }
+}
+
+function stopped (signal) {
+  return new Promise((resolve, reject) => {
+    const fail = () => reject(new MeshError('Stopped', 'ERR_ABORTED'))
+    if (signal.aborted) fail()
+    else signal.addEventListener('abort', fail, { once: true })
+  })
+}
+
+class FakeEngine extends EventEmitter {
+  async capabilities () {
+    return { platform: 'test', memory: { total: 16 * GiB, usable: 12 * GiB } }
+  }
+}
+
+class FakeMesh extends EventEmitter {
+  constructor (options, engine, note) {
+    super()
+    this.options = options
+    this.engine = engine
+    this.note = note
+  }
+
+  status () {
+    return { id: 'fake-node', name: this.options.name, meshes: [], peers: [], models: [] }
+  }
+
+  async create (name) {
+    this.note('create', name)
+    this.emit('update')
+    return { id: 'mesh-1', name, code: CODE }
+  }
+
+  async join (code, name) {
+    this.note('join', code, name)
+    if (!code.startsWith('aimesh1')) throw new MeshError('This is not an AI mesh code', 'ERR_BAD_CODE')
+    return { id: 'mesh-2', name }
+  }
+
+  invite (id) {
+    if (id === 'crash') {
+      setTimeout(() => { throw new Error('fake crash') })
+      return CODE
+    }
+    if (id !== 'mesh-1') throw new MeshError('No such mesh', 'ERR_NO_MESH')
+    return CODE
+  }
+
+  async leave (id) { this.note('leave', id) }
+  async setPublic (opts) { this.note('setPublic', opts) }
+  async configure (opts) { this.note('configure', opts) }
+
+  async setNetwork (enabled) {
+    this.note('setNetwork', enabled)
+    return enabled
+  }
+
+  budget () { return 8 * GiB }
+
+  peers () {
+    return [
+      { scope: 'private', roles: { stage: true }, memory: { budget: 16 * GiB } },
+      // Neither of these adds to what the mesh can hold together.
+      { scope: 'private', roles: { stage: false }, memory: { budget: 64 * GiB } },
+      { scope: 'public', roles: { stage: true }, memory: { budget: 512 * GiB } }
+    ]
+  }
+
+  // What models() lists: one here, one only another of the person's devices
+  // has, and one only a stranger's has. A mesh named 'alone' has no second.
+  models () {
+    const models = [
+      { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B', local: true, peers: [] },
+      { id: 'e'.repeat(64), name: 'Qwen3 8B', local: false, peers: [{ id: 'b'.repeat(64), name: 'Studio', scope: 'private' }] },
+      { id: 'f'.repeat(64), name: 'Qwen3 32B', local: false, peers: [{ id: '9'.repeat(64), name: '', scope: 'public' }] }
+    ]
+    return this.options.name === 'alone' ? [models[0], models[2]] : models
+  }
+
+  plan (request) {
+    this.note('plan', request)
+    if (request?.model === 'too-far') {
+      return { ok: false, reason: 'not-enough-memory', cause: 'stage-latency', bound: 25, reasons: [{ id: 'b'.repeat(64), reason: 'stage-latency' }], need: { total: 40 * GiB } }
+    }
+    const plan = {
+      ok: true,
+      model: { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B' },
+      mode: 'delegate',
+      route: { mode: 'delegate', executorName: 'Studio', stages: [] },
+      estimate: { tokensPerSecond: 40 },
+      need: { total: 2 * GiB, layers: [1, 2, 3] },
+      considered: [{ id: 'b'.repeat(64) }]
+    }
+    if (request?.model === 'from-disk') {
+      // The SDK says so on the plan, beside placement and tiers.
+      Object.assign(plan, { storage: true, placement: { cpuMoe: 'all', loadMode: 'mmap' }, tiers: { fast: GiB, ram: 0, storage: 30 * GiB } })
+    }
+    if (request?.model === 'auto') {
+      plan.choice = { model: { ...plan.model }, tier: 1, level: 1, reasons: ['short request'] }
+      plan.route.choice = plan.choice
+    }
+    return plan
+  }
+
+  async * chat (request, { signal }) {
+    this.note('chat', request)
+    const text = request.body?.messages?.at(-1)?.content
+    yield { delta: {}, route: { mode: 'delegate', executorName: 'This Mac', stages: [] } }
+    if (text === 'fail') {
+      this.engine.emit('instance', { model: 'a'.repeat(64), key: 'local', state: 'failed', error: new Error('out of memory') })
+      throw new MeshError('No model to run: download one or connect a device that has one', 'ERR_NO_ROUTE')
+    }
+    if (text === 'picture') {
+      throw new MeshError('No model to run: download one or connect a device that has one', 'ERR_NO_ROUTE', { plan: { ok: false, reason: 'no-model', cause: 'vision', reasons: [] } })
+    }
+    if (text === 'recover') {
+      yield { delta: { content: 'Hi' } }
+      // Studio went away; Laptop carries the answer on from there.
+      yield { delta: {}, recovered: { from: 'b'.repeat(64), fromName: 'Studio', to: 'c'.repeat(64), toName: 'Laptop', afterTokens: 1, code: 'ERR_PEER_GONE' } }
+      yield { delta: { content: ' there' } }
+      return { finish_reason: 'stop', usage: { completion_tokens: 2 }, route: { mode: 'delegate', executorName: 'Laptop', stages: [], recovered: [{ from: 'b'.repeat(64), fromName: 'Studio', to: 'c'.repeat(64), toName: 'Laptop', afterTokens: 1, code: 'ERR_PEER_GONE' }] } }
+    }
+    if (text === 'wait') {
+      yield { delta: { content: 'thinking' } }
+      try {
+        await stopped(signal)
+      } finally {
+        this.note('chat stopped', signal.aborted)
+      }
+    }
+    this.engine.emit('instance', { model: 'a'.repeat(64), key: 'local', state: 'ready' })
+    yield { delta: { content: 'Hi' } }
+    yield { delta: { content: ' there' } }
+    return { finish_reason: 'stop', usage: { completion_tokens: 2 } }
+  }
+
+  async * complete (request) {
+    this.note('complete', request)
+    yield { delta: { content: 'once upon' } }
+    return { finish_reason: 'length' }
+  }
+}
+
+class FakeStore extends EventEmitter {
+  constructor (note) {
+    super()
+    this.note = note
+  }
+
+  recommended (opts) {
+    this.note('recommended', opts)
+    return [{ repo: 'unsloth/Qwen3.5-0.8B-GGUF', quant: 'Q4_0', bytes: 563036064 }]
+  }
+
+  async add (spec) {
+    this.note('add', spec)
+    this.emit('progress', { ...spec, received: 50, total: 100 })
+    await new Promise((resolve) => setImmediate(resolve))
+    if (spec.quant === 'missing') throw new MeshError('That file was not found on Hugging Face', 'ERR_HF_NOT_FOUND')
+    this.emit('added', { id: 'model-1' })
+    return { id: 'model-1', ...spec }
+  }
+
+  cancel (repo, quant) {
+    this.note('cancel', repo, quant)
+    return true
+  }
+
+  async remove (id) {
+    this.note('remove', id)
+    this.emit('removed', { id })
+    return true
+  }
+
+  async importFile (file) {
+    this.note('importFile', file)
+    return { id: 'model-2', file }
+  }
+}
+
+export async function createNodeMesh ({ dir, storage, log, ...options }) {
+  const note = (call, ...args) => appendFileSync(path.join(dir, 'sdk.jsonl'), JSON.stringify({ call, args }) + '\n')
+  note('createNodeMesh', options)
+  // The keys come from the main process, through the worker.
+  const identity = await storage.get('identity')
+  if (!identity) await storage.put('identity', { private: 'c'.repeat(64), public: 'd'.repeat(64) })
+  if (options.name === 'no engine') throw new MeshError('llama.cpp is not in /nowhere', 'ERR_NO_ENGINE')
+  log('info', `fake mesh for ${options.name}`)
+  // The SDK's engine and model store log a line with no level.
+  log('llama.cpp: fake engine ready')
+  // An open mesh keeps the process alive, as the SDK's sockets and llama.cpp
+  // processes do, until it is closed.
+  const open = setInterval(() => {}, 60_000)
+  const engine = new FakeEngine()
+  const hf = {
+    async search (query, opts) {
+      note('search', query, opts)
+      return [{ repo: `${query}/model-GGUF`, downloads: 10 }]
+    },
+    async files (repo) {
+      return { repo, quants: [{ quant: 'Q4_K_M', bytes: 4 * GiB }, { quant: 'Q8_0', bytes: 14 * GiB }, { quant: 'F16', bytes: 60 * GiB }] }
+    }
+  }
+  return {
+    mesh: new FakeMesh(options, engine, note),
+    engine,
+    store: new FakeStore(note),
+    hf,
+    server: null,
+    // As in the SDK, the peer scores are saved on the way out.
+    async close () {
+      note('close')
+      await storage.put('reputation', { peers: {} }).catch((err) => note('reputation not saved', err.message))
+      clearInterval(open)
+    }
+  }
+}
+
+// Port 1 stands for a port another program holds.
+export async function createHttpServer (mesh, { port, contextLength }) {
+  if (port === 1) throw Object.assign(new Error('listen EADDRINUSE: address already in use 127.0.0.1:1'), { code: 'EADDRINUSE' })
+  mesh.note('createHttpServer', { port, contextLength })
+  return { port, close: async () => mesh.note('closeHttpServer', port) }
+}

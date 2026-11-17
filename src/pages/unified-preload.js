@@ -98,7 +98,7 @@ if (isTorrentUi) {
 
 // Expose LLM API for internal pages, P2P apps, local files and trusted
 // domains. Whether a call goes through is decided in the main process
-// (src/llm-access.js): PeerSky's own pages freely, every other page after
+// (src/llm/access.js): PeerSky's own pages freely, every other page after
 // asking. Keep these lists in step with llmAccessFor in src/permissions.js.
 if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
   console.log('Unified-preload: Exposing LLM API for page:', url)
@@ -685,6 +685,25 @@ try {
       },
       onLLMModelsUpdated: (callback) => {
         ipcRenderer.on('llm-models-updated', (_, data) => callback(data))
+      },
+      // The built-in engine, its models and the AI mesh (src/llm/mesh.js).
+      aiMesh: {
+        status: () => ipcRenderer.invoke('ai-mesh-status'),
+        create: (name) => ipcRenderer.invoke('ai-mesh-create', name),
+        join: (code) => ipcRenderer.invoke('ai-mesh-join', code),
+        invite: (id) => ipcRenderer.invoke('ai-mesh-invite', id),
+        leave: (id) => ipcRenderer.invoke('ai-mesh-leave', id),
+        readCode: () => ipcRenderer.invoke('ai-mesh-read-code'),
+        searchModels: (query) => ipcRenderer.invoke('ai-mesh-models-search', query),
+        modelFiles: (repo) => ipcRenderer.invoke('ai-mesh-models-files', repo),
+        recommended: () => ipcRenderer.invoke('ai-mesh-models-recommended'),
+        download: (spec) => ipcRenderer.invoke('ai-mesh-models-download', spec),
+        cancel: (spec) => ipcRenderer.invoke('ai-mesh-models-cancel', spec),
+        remove: (id) => ipcRenderer.invoke('ai-mesh-models-remove', id),
+        importModel: () => ipcRenderer.invoke('ai-mesh-models-import'),
+        plan: (spec) => ipcRenderer.invoke('ai-mesh-plan', spec),
+        onUpdate: (callback) => createEventListener('ai-mesh-update', callback),
+        onDownload: (callback) => createEventListener('ai-mesh-download', callback)
       },
       onCheckBuiltInEngine: (template) => ipcRenderer.invoke('check-built-in-engine', template),
       on: (channel, listener) => {

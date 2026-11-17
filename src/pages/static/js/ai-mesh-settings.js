@@ -1,0 +1,1622 @@
+// Settings > AI / LLMs: the built-in engine's models, its local API and the
+// AI mesh, drawn from electronAPI.aiMesh (src/llm/mesh.js). settings.js keeps
+// the llm settings themselves (the engine, the chosen model, the other
+// server's fields); this file draws what the built-in engine adds.
+//
+// Model and repo names, device names, codes and error messages come from
+// other devices, Hugging Face or the engine, so they only ever go in as text,
+// never as markup.
+//
+// The helpers up to start() are pure, for test/llm/settings-ui.test.js.
+
+// As src/llm/mesh-settings.js, which the page cannot import. The test checks
+// the two stay alike.
+export const AI_MESH_DEFAULTS = Object.freeze({
+  enabled: false,
+  name: '',
+  share: true,
+  shareStage: true,
+  memoryLimitGB: 0,
+  pluggedInOnly: true,
+  publicUse: false,
+  publicServe: false,
+  publicTopic: '',
+  mode: 'auto',
+  contextLength: 8192,
+  lambda: 1,
+  alpha: 0.5,
+  beta: 0.5,
+  maxLatencyMs: 250,
+  maxStageLatencyMs: 25,
+  minTrust: 0,
+  api: true,
+  apiPort: 11435
+})
+
+// Memory to lend, in GB. 0 lets PeerSky decide.
+export const MEMORY_LIMITS = Object.freeze([0, 4, 8, 16, 32, 64, 128])
+
+// An invite code, as src/llm/mesh.js accepts it.
+export const MESH_CODE = /^aimesh1[a-z0-9]{40,80}$/i
+
+// The ranges src/llm/mesh-settings.js accepts, with the words to say so.
+export const NUMBER_FIELDS = Object.freeze({
+  memoryLimitGB: { min: 0, max: 4096, integer: true },
+  contextLength: { min: 512, max: 1048576, integer: true },
+  lambda: { min: 0, max: 100 },
+  alpha: { min: 0, max: 100 },
+  beta: { min: 0, max: 100 },
+  maxLatencyMs: { min: 1, max: 60000 },
+  maxStageLatencyMs: { min: 1, max: 60000 },
+  minTrust: { min: 0, max: 1 },
+  apiPort: { min: 1024, max: 65535, integer: true }
+})
+
+const BOOLEAN_FIELDS = new Set(['enabled', 'share', 'shareStage', 'pluggedInOnly', 'publicUse', 'publicServe', 'api'])
+const MODES = new Set(['auto', 'delegate', 'pipeline'])
+const CONTROL = /[\u0000-\u001f\u007f]/ // eslint-disable-line no-control-regex
+const TOPIC = /^[A-Za-z0-9 ._-]*$/
+
+function numberRule ({ min, max, integer }) {
+  return integer ? `Use a whole number from ${min} to ${max}.` : `Use a number from ${min} to ${max}.`
+}
+
+// Why a value cannot be saved for an aiMesh field, or null when it can.
+export function checkAiMeshValue (key, value) {
+  if (!Object.hasOwn(AI_MESH_DEFAULTS, key)) return 'Unknown setting.'
+  if (BOOLEAN_FIELDS.has(key)) return typeof value === 'boolean' ? null : 'Choose on or off.'
+  if (key === 'name') {
+    return typeof value === 'string' && value.length <= 64 && !CONTROL.test(value) ? null : 'Use up to 64 characters on one line.'
+  }
+  if (key === 'publicTopic') {
+    return typeof value === 'string' && value.length <= 64 && TOPIC.test(value)
+      ? null
+      : 'Use up to 64 letters, numbers, spaces, dots, dashes or underscores.'
+  }
+  if (key === 'mode') return MODES.has(value) ? null : 'Choose a run mode.'
+  const spec = NUMBER_FIELDS[key]
+  const ok = typeof value === 'number' && Number.isFinite(value) && value >= spec.min && value <= spec.max &&
+    (!spec.integer || Number.isInteger(value))
+  return ok ? null : numberRule(spec)
+}
+
+// A number typed into a field: { value } or { error }.
+export function parseNumberField (key, raw) {
+  const spec = NUMBER_FIELDS[key]
+  if (!spec) return { error: 'Unknown setting.' }
+  const text = String(raw ?? '').trim()
+  const value = text === '' ? NaN : Number(text)
+  const error = checkAiMeshValue(key, value)
+  return error ? { error } : { value }
+}
+
+// The whole aiMesh object Settings sends: every known field, the change on
+// top, nothing else. settings-manager.js refuses unknown fields.
+export function buildAiMesh (current, patch = {}) {
+  const out = {}
+  for (const key of Object.keys(AI_MESH_DEFAULTS)) {
+    const value = patch && Object.hasOwn(patch, key) ? patch[key] : current?.[key]
+    out[key] = checkAiMeshValue(key, value) === null ? value : AI_MESH_DEFAULTS[key]
+  }
+  return out
+}
+
+const UNITS = ['B', 'KB', 'MB', 'GB', 'TB']
+
+// Sizes as the P2P data section writes them: 1024 to the next unit, one
+// decimal under 10.
+export function formatBytes (bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  let value = bytes
+  let unit = 0
+  while (unit < UNITS.length - 1 && value >= 1024) {
+    value /= 1024
+    unit++
+  }
+  if (unit === 0) return `${Math.round(value)} B`
+  let text = value < 10 ? value.toFixed(1) : String(Math.round(value))
+  // 1023.7 MB would read 1024 MB once rounded.
+  if (Number(text) >= 1024 && unit < UNITS.length - 1) {
+    unit++
+    text = (Number(text) / 1024).toFixed(1)
+  }
+  return `${text} ${UNITS[unit]}`
+}
+
+// 1234567 downloads read 1.2M.
+export function formatCount (count) {
+  if (!Number.isFinite(count) || count <= 0) return '0'
+  const steps = [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']]
+  for (const [size, suffix] of steps) {
+    if (count >= size) {
+      const value = count / size
+      const text = value < 10 ? value.toFixed(1).replace(/\.0$/, '') : String(Math.round(value))
+      return `${text}${suffix}`
+    }
+  }
+  return String(Math.round(count))
+}
+
+export function formatLatency (ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return ''
+  return ms < 1 ? 'Under 1 ms' : `${Math.round(ms)} ms`
+}
+
+const FITS = { local: 'Fits this computer', mesh: 'Fits with your mesh', 'too-big': 'Too big' }
+
+export function fitLabel (fit) {
+  return Object.hasOwn(FITS, fit) ? FITS[fit] : ''
+}
+
+// What an IPC error says, without Electron's "Error invoking remote method"
+// wrapping.
+export function cleanError (err) {
+  const text = String(err?.message ?? err ?? '')
+    .replace(/^Error invoking remote method '[^']*': /, '')
+    .replace(/^[A-Za-z]*Error: /, '')
+    .trim()
+  return text || 'Something went wrong.'
+}
+
+export function normalizeCode (text) {
+  return String(text ?? '').replace(/\s+/g, '')
+}
+
+export function isMeshCode (text) {
+  return MESH_CODE.test(normalizeCode(text))
+}
+
+// Text from another device or the network, on one line and not too long.
+function plainName (value, max = 64) {
+  if (typeof value !== 'string') return ''
+  return value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) // eslint-disable-line no-control-regex
+}
+
+export function modelLabel (model) {
+  return plainName(model?.name, 120) || plainName(model?.alias, 120) ||
+    (typeof model?.id === 'string' ? model.id.slice(0, 12) : 'Model')
+}
+
+// Where a model on other devices is: "Studio", "Studio and 2 more".
+export function modelPlace (peers) {
+  const list = Array.isArray(peers) ? peers.filter(Boolean) : []
+  const named = list.filter((p) => p.scope !== 'public' && plainName(p.name)).map((p) => plainName(p.name))
+  if (named.length === 0) return list.some((p) => p.scope === 'public') ? 'the public mesh' : 'another device'
+  return named.length === 1 ? named[0] : `${named[0]} and ${named.length - 1} more`
+}
+
+// The model select: Automatic first, then this computer's models, then the
+// ones only other devices have. A chosen model that is not around now stays
+// listed, so the choice is not lost when a device goes offline. known: false
+// while the engine is not running, so nobody can say where the models are.
+export function modelOptions (models, saved = '', { known = true } = {}) {
+  const list = Array.isArray(models) ? models.filter((m) => m && typeof m.id === 'string' && m.id) : []
+  const local = list.filter((m) => m.local)
+  const remote = list.filter((m) => !m.local)
+  // Automatic is model 'auto': the mesh picks a model for each question. With
+  // one model there is nothing to pick from.
+  const auto = list.length === 1 ? `Automatic (${modelLabel(list[0])})` : list.length > 1 ? 'Automatic (picks a model for each question)' : 'Automatic'
+  const options = [{ value: '', label: auto }]
+  for (const m of local) options.push({ value: m.id, label: m.bytes > 0 ? `${modelLabel(m)} (${formatBytes(m.bytes)})` : modelLabel(m) })
+  for (const m of remote) options.push({ value: m.id, label: `${modelLabel(m)} on ${modelPlace(m.peers)}` })
+  let selected = ''
+  if (saved) {
+    const lower = String(saved).toLowerCase()
+    const match = list.find((m) => m.id === saved || m.name === saved || (typeof m.alias === 'string' && m.alias.toLowerCase() === lower))
+    if (match) {
+      selected = match.id
+    } else {
+      // A model id says nothing to a person; an alias does.
+      const named = /^[0-9a-f]{64}$/i.test(saved) ? 'Chosen model' : plainName(saved, 120) || 'Chosen model'
+      options.push({ value: saved, label: known ? `${named}, not reachable now` : named })
+      selected = saved
+    }
+  }
+  return { options, selected }
+}
+
+// Where the chosen model would run, from ai-mesh-plan. A plan that reads part
+// of the model from disk, where no device has the memory for all of it, says
+// that it is slow.
+export function planText (plan) {
+  if (!plan || typeof plan !== 'object') return ''
+  if (plan.ok) {
+    const route = plan.route || {}
+    const where = runsWhere(route)
+    return route.storage === true ? `${where} from disk: slow` : where
+  }
+  const bound = Number.isFinite(plan.bound) && plan.bound > 0 ? Math.round(plan.bound) : null
+  switch (plan.cause) {
+    case 'latency':
+      return bound ? `The devices that have this model are too far away: round trips over ${bound} ms.` : 'The devices that have this model are too far away.'
+    case 'stage-latency':
+      return bound ? `Your devices answer too slowly to split this model: round trips over ${bound} ms.` : 'Your devices answer too slowly to split this model.'
+    case 'no-lenders': return 'No other device lends memory to split this model.'
+    case 'no-head': return 'No device that has this model can split it across devices.'
+    case 'engine': return 'The devices that lend memory run another version of the AI engine. Update PeerSky on them.'
+  }
+  switch (plan.reason) {
+    case 'no-model': return 'No model yet. Choose Get models to download one.'
+    case 'unknown-model': return 'That model is not on this computer or a connected device now.'
+    case 'no-executor': return 'No connected device can run that model alone.'
+    case 'not-enough-memory': {
+      const total = plan.need?.total
+      return total > 0
+        ? `Your devices do not have the ${formatBytes(total)} this model needs.`
+        : 'Your devices do not have enough memory for this model.'
+    }
+    default: return 'No device can run it now.'
+  }
+}
+
+function runsWhere (route) {
+  if (route.mode === 'pipeline') {
+    const count = Array.isArray(route.stages) ? route.stages.length : 0
+    return count > 1 ? `Runs split across ${count} devices` : 'Runs split across devices'
+  }
+  if (route.local) return 'Runs on this computer'
+  // A stranger's device has no name, only a number from its key.
+  if (route.public) return 'Runs on a stranger\'s computer in the public mesh'
+  return `Runs on ${plainName(route.executorName) || 'another device'}`
+}
+
+export function deviceStatus (peer) {
+  return peer?.lan ? 'Online on Wi-Fi' : 'Online'
+}
+
+function modelsText (models) {
+  const names = (Array.isArray(models) ? models : []).filter(Boolean).map(modelLabel)
+  if (names.length === 0) return 'No models'
+  if (names.length <= 3) return names.join(', ')
+  return `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`
+}
+
+// A row in the device list. self: this computer, from the status itself.
+export function describeDevice (peer, { self = false } = {}) {
+  const memory = peer?.memory || {}
+  const total = Number.isFinite(memory.total) ? memory.total : 0
+  const budget = Number.isFinite(memory.budget) ? memory.budget : 0
+  const lends = self ? !!peer?.lends : !!(peer?.roles?.delegate || peer?.roles?.stage)
+  const details = [
+    total > 0 ? formatBytes(total) : '',
+    lends ? (budget > 0 ? `Lends ${formatBytes(budget)}` : 'Lends memory') : 'Not lending',
+    modelsText(peer?.models)
+  ].filter(Boolean)
+  return {
+    name: plainName(peer?.name) || (self ? 'This computer' : 'Unnamed device'),
+    details: details.join(' · '),
+    status: self ? 'This computer' : deviceStatus(peer),
+    latency: self ? '' : formatLatency(peer?.rtt),
+    memory: total,
+    // Counts toward what the mesh holds together: this computer, which runs
+    // its own requests, and devices that run requests or lend memory.
+    pooled: self || lends
+  }
+}
+
+// This computer first, then the other devices of the person's meshes.
+// Strangers on the public mesh are not listed.
+export function meshDevices (status, { name = '' } = {}) {
+  const local = status?.local || {}
+  const share = status?.share || {}
+  const models = (Array.isArray(status?.models) ? status.models : []).filter((m) => m?.local)
+  const self = describeDevice({
+    name: name || status?.name || status?.device,
+    memory: { total: local.memory?.total, budget: share.budget },
+    lends: !!share.enabled,
+    models
+  }, { self: true })
+  const peers = (Array.isArray(status?.peers) ? status.peers : [])
+    .filter((p) => p && p.scope !== 'public')
+    .map((p) => ({ id: typeof p.id === 'string' ? p.id : '', ...describeDevice(p) }))
+  return [{ id: status?.id || 'self', ...self }, ...peers]
+}
+
+export function meshSummary (devices) {
+  const list = Array.isArray(devices) ? devices : []
+  if (list.length <= 1) return 'Only this computer so far. Add a device to pool them.'
+  const total = list.reduce((sum, d) => sum + (d.pooled !== false && Number.isFinite(d.memory) ? d.memory : 0), 0)
+  return total > 0 ? `${list.length} devices, ${formatBytes(total)} together` : `${list.length} devices`
+}
+
+export function meshName (mesh, index = 0, count = 1) {
+  return plainName(mesh?.name) || (count > 1 ? `Mesh ${index + 1}` : 'Your mesh')
+}
+
+function apiPort (aiMesh) {
+  return Number.isInteger(aiMesh?.apiPort) ? aiMesh.apiPort : AI_MESH_DEFAULTS.apiPort
+}
+
+// The address to give apps, on the port Settings has. Right after the port
+// changes the engine may still report the old one, which is not shown.
+export function apiAddress (aiMesh) {
+  if (aiMesh?.api === false) return null
+  return `http://127.0.0.1:${apiPort(aiMesh)}/v1`
+}
+
+// Why the local API is not running on that port, or null.
+export function apiProblem (status, aiMesh) {
+  if (aiMesh?.api === false) return null
+  const api = status?.api
+  if (!api?.error) return null
+  const port = apiPort(aiMesh)
+  // An answer about the port it had before.
+  if (Number.isInteger(api.port) && api.port !== port) return null
+  if (api.error === 'port-in-use') return `Port ${port} is in use. Choose another port.`
+  return `The local API did not start: ${plainName(String(api.error), 300)}`
+}
+
+// Progress events name a quantization as the store found it; requests name
+// it as asked. Both read the same here.
+export function downloadKey (repo, quant) {
+  if (!repo) return 'import'
+  return `${repo}\n${String(quant || '').toUpperCase().replace(/-/g, '_')}`
+}
+
+// Downloads from ai-mesh-download events: progress, done (gone from the
+// list) or failed. A cancelled download just goes.
+export function applyDownload (downloads, event) {
+  const next = new Map(downloads)
+  if (!event || typeof event !== 'object') return next
+  const key = downloadKey(event.repo, event.quant)
+  if (event.done) {
+    next.delete(key)
+    return next
+  }
+  const was = next.get(key) || { repo: event.repo || null, quant: event.quant || null, received: 0, total: 0, file: null }
+  if (event.error) {
+    const code = event.error.code
+    if (code === 'ERR_CANCELLED' || code === 'ERR_ABORTED') {
+      next.delete(key)
+      return next
+    }
+    next.set(key, { ...was, state: 'failed', error: plainName(String(event.error.message || ''), 300) || 'The download failed.' })
+    return next
+  }
+  const received = Number.isFinite(event.received) && event.received >= 0 ? event.received : was.received
+  const total = Number.isFinite(event.total) && event.total >= 0 ? event.total : was.total
+  // A file being added sends no done: its last progress is the end of it.
+  if (!event.repo && total > 0 && received >= total) {
+    next.delete(key)
+    return next
+  }
+  const file = typeof event.file === 'string' ? event.file : was.file
+  next.set(key, { ...was, received, total, file, state: total > 0 ? 'downloading' : 'starting', error: null })
+  return next
+}
+
+// Downloads the engine has under way that the page has not heard of: begun
+// before it opened, or from another window. The page's own count is newer,
+// and one it just cancelled (skip) may still be listed.
+export function mergeDownloads (downloads, list, skip = new Set()) {
+  const next = new Map(downloads)
+  for (const d of Array.isArray(list) ? list : []) {
+    if (!d || typeof d.repo !== 'string' || !d.repo) continue
+    const key = downloadKey(d.repo, d.quant)
+    if (next.has(key) || skip.has(key)) continue
+    const received = Number.isFinite(d.received) && d.received >= 0 ? d.received : 0
+    const total = Number.isFinite(d.total) && d.total >= 0 ? d.total : 0
+    const file = typeof d.file === 'string' ? d.file : null
+    next.set(key, { repo: d.repo, quant: typeof d.quant === 'string' ? d.quant : null, received, total, file, state: total > 0 ? 'downloading' : 'starting', error: null })
+  }
+  return next
+}
+
+function fileBase (file) {
+  return typeof file === 'string' ? file.slice(Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1) : ''
+}
+
+export function downloadTitle (entry) {
+  if (!entry?.repo) return entry?.file ? `Adding ${plainName(fileBase(entry.file), 200)}` : 'Adding a model file'
+  return entry.quant ? `${plainName(entry.repo, 200)} ${plainName(entry.quant)}` : plainName(entry.repo, 200)
+}
+
+export function downloadPercent (entry) {
+  if (!(entry?.total > 0)) return 0
+  return Math.max(0, Math.min(100, Math.floor((entry.received / entry.total) * 100)))
+}
+
+export function downloadText (entry) {
+  if (!entry) return ''
+  if (entry.state === 'failed') return entry.error || 'The download failed.'
+  if (!(entry.total > 0)) return 'Starting...'
+  return `${formatBytes(entry.received)} of ${formatBytes(entry.total)}`
+}
+
+// Whether a model on Hugging Face is on this computer already. The store
+// names a model by the SHA-256 of its first file, which Hugging Face lists;
+// without it, by the first file's name.
+export function isDownloaded (q, { localIds = new Set(), localNames = new Set() } = {}) {
+  const sha = typeof q?.sha256 === 'string' ? q.sha256 : q?.files?.[0]?.sha256
+  if (typeof sha === 'string' && sha) return localIds.has(sha.toLowerCase())
+  return typeof q?.name === 'string' && !!q.name && localNames.has(q.name)
+}
+
+// What each quantization of a Hugging Face model offers: download it, or why
+// not.
+export function quantRows (repo, files, { localIds = new Set(), localNames = new Set(), downloads = new Map() } = {}) {
+  const quants = Array.isArray(files?.quants) ? files.quants.filter(Boolean) : []
+  return quants.map((q) => {
+    const quant = typeof q.quant === 'string' ? q.quant : ''
+    const name = typeof q.name === 'string' ? q.name : ''
+    const active = downloads.get(downloadKey(repo, quant))
+    let action = 'download'
+    if (isDownloaded(q, { localIds, localNames })) action = 'downloaded'
+    else if (active && active.state !== 'failed') action = 'downloading'
+    else if (q.complete === false) action = 'missing'
+    // Without a quantization name the store can only pick a repo's one model.
+    else if (!quant && quants.length > 1) action = 'unavailable'
+    return {
+      quant,
+      label: plainName(quant || name, 120) || 'Model',
+      size: formatBytes(q.bytes),
+      fit: Object.hasOwn(FITS, q.fit) ? q.fit : null,
+      fitText: fitLabel(q.fit),
+      parts: Number.isInteger(q.shards) && q.shards > 1 ? q.shards : 1,
+      action
+    }
+  })
+}
+
+export function actionText (action) {
+  switch (action) {
+    case 'downloaded': return 'Downloaded'
+    case 'downloading': return 'Downloading'
+    case 'missing': return 'Missing parts'
+    case 'unavailable': return 'Cannot be picked here'
+    default: return ''
+  }
+}
+
+// The aiMesh settings as the page holds them. get and set are
+// electronAPI.settings'. Read once, and again by a save when that failed.
+// Each change shows at once (onchange) and saves the whole object, one save
+// after another. A change made before the saved settings are read waits for
+// them: sent on top of the defaults, it would reset everything else. A save
+// that fails puts its fields back as they are saved, unless a later change
+// has set them since: that one is saved next.
+export function createAiMeshSettings ({ get = null, set = null, onchange = () => {}, onerror = () => {} } = {}) {
+  let value = { ...AI_MESH_DEFAULTS }
+  // What the settings hold, as far as the page knows.
+  let saved = value
+  let loaded = false
+  let loading = null
+  let saving = Promise.resolve()
+  // The latest change to each field, by number.
+  let changes = 0
+  const latest = new Map()
+
+  function change (next) {
+    const same = Object.keys(AI_MESH_DEFAULTS).every((key) => next[key] === value[key])
+    value = next
+    if (!same) onchange(value)
+  }
+
+  // Resolves with whether the saved settings are in.
+  function load () {
+    if (!loading) {
+      loading = (async () => {
+        try {
+          if (!get) throw new Error('Settings are not available here.')
+          value = saved = buildAiMesh(await get('aiMesh'))
+          loaded = true
+        } catch (err) {
+          onerror(err)
+        }
+        onchange(value)
+        return loaded
+      })().finally(() => { loading = null })
+    }
+    return loading
+  }
+
+  // Resolves once saved, rejects with why not.
+  function save (patch = {}) {
+    const number = ++changes
+    const keys = Object.keys(patch).filter((key) => Object.hasOwn(AI_MESH_DEFAULTS, key))
+    for (const key of keys) latest.set(key, number)
+    const own = () => keys.filter((key) => latest.get(key) === number)
+    change(buildAiMesh(value, patch))
+    const run = saving.then(async () => {
+      if (!set) throw new Error('Settings are not available here.')
+      if (!loaded && !(await load())) throw new Error('The AI mesh settings could not be read.')
+      // Read in just now, the saved settings replaced this change: it goes
+      // back on top of them. A field changed again since keeps that value.
+      const mine = {}
+      for (const key of own()) mine[key] = patch[key]
+      const next = buildAiMesh(value, mine)
+      change(next)
+      await set('aiMesh', next)
+      saved = next
+    })
+    saving = run.catch(() => {})
+    return run.catch((err) => {
+      const reverted = { ...value }
+      for (const key of own()) reverted[key] = saved[key]
+      change(reverted)
+      throw err
+    })
+  }
+
+  return {
+    get value () { return value },
+    get loaded () { return loaded },
+    load,
+    save
+  }
+}
+
+// --- The page ---
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') start()
+
+function start () {
+  const $ = (id) => document.getElementById(id)
+  const section = $('llm-section')
+  if (!section || !$('ai-model-select')) return
+  const api = window.electronAPI?.aiMesh || null
+  const settingsApi = window.electronAPI?.settings || null
+
+  // Advanced: field id and aiMesh key.
+  const ADVANCED = [
+    ['ai-context-length', 'contextLength'],
+    ['ai-lambda', 'lambda'],
+    ['ai-alpha', 'alpha'],
+    ['ai-beta', 'beta'],
+    ['ai-max-latency', 'maxLatencyMs'],
+    ['ai-max-stage-latency', 'maxStageLatencyMs'],
+    ['ai-min-trust', 'minTrust'],
+    ['ai-public-topic', 'publicTopic']
+  ]
+
+  const state = {
+    aiMesh: { ...AI_MESH_DEFAULTS },
+    llm: { enabled: !!$('llm-enabled')?.checked, provider: $('llm-provider')?.value || '' },
+    status: null,
+    plan: null,
+    starting: false,
+    downloads: new Map(),
+    recommended: null,
+    search: null,
+    files: new Map(),
+    panelOpen: false,
+    importing: false,
+    inviteCode: ''
+  }
+
+  let live = false
+  let timer = null
+  let request = 0
+  let inFlight = false
+  let dirty = false
+  let updateTimer = null
+  // Downloads cancelled here in the last few seconds, by key: a status asked
+  // for before the cancel may still list them.
+  const cancelled = new Map()
+  const unsubscribe = []
+  let panelSignature = ''
+  let filesRequest = 0
+  let searchRequest = 0
+  let recommendedRequest = 0
+  let publicOpened = false
+
+  // --- Small helpers ---
+
+  function el (tag, props = {}, ...children) {
+    const node = document.createElement(tag)
+    for (const [key, value] of Object.entries(props)) {
+      if (value === undefined || value === null || value === false) continue
+      if (key === 'class') node.className = value
+      else if (key === 'text') node.textContent = value
+      else if (key === 'onclick') node.addEventListener('click', value)
+      else node.setAttribute(key, value === true ? '' : String(value))
+    }
+    for (const child of children.flat()) {
+      if (child !== null && child !== undefined && child !== false) node.append(child)
+    }
+    return node
+  }
+
+  function setText (id, text) {
+    const node = $(id)
+    if (node && node.textContent !== text) node.textContent = text
+  }
+
+  function toast (message, type = 'success') {
+    if (typeof window.showSettingsSavedMessage === 'function') window.showSettingsSavedMessage(message, type)
+  }
+
+  // A field the person is typing in, or left with a value we refused, keeps
+  // what they typed.
+  function untouched (input) {
+    return input && document.activeElement !== input && input.getAttribute('aria-invalid') !== 'true'
+  }
+
+  function setField (id, value) {
+    const input = $(id)
+    if (untouched(input) && input.value !== String(value)) input.value = String(value)
+  }
+
+  function setChecked (id, checked) {
+    const input = $(id)
+    if (input && input.checked !== !!checked) input.checked = !!checked
+  }
+
+  async function copyText (text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text)
+        return true
+      } catch (_) {}
+    }
+    const scratch = document.createElement('textarea')
+    scratch.value = text
+    scratch.setAttribute('readonly', '')
+    scratch.style.position = 'fixed'
+    scratch.style.opacity = '0'
+    document.body.appendChild(scratch)
+    try {
+      scratch.select()
+      return document.execCommand('copy')
+    } catch (_) {
+      return false
+    } finally {
+      scratch.remove()
+    }
+  }
+
+  async function copyFrom (button, text, errorId) {
+    if (!text) return
+    const before = button.textContent
+    if (await copyText(text)) {
+      button.textContent = 'Copied'
+      setTimeout(() => { button.textContent = before }, 1500)
+    } else {
+      setText(errorId, 'Could not copy it. Select the text and copy it yourself.')
+    }
+  }
+
+  function localModels () {
+    return (Array.isArray(state.status?.models) ? state.status.models : []).filter((m) => m && m.local && typeof m.id === 'string')
+  }
+
+  function localNames () {
+    return new Set(localModels().map((m) => m.name).filter(Boolean))
+  }
+
+  function localIds () {
+    return new Set(localModels().map((m) => m.id.toLowerCase()))
+  }
+
+  // --- Settings ---
+
+  // Typed values that could not be used, by field, shown under their group
+  // until each is fixed.
+  const fieldErrors = new Map()
+
+  function showErrors (errorId) {
+    const messages = [...fieldErrors.values()].filter((e) => e.errorId === errorId).map((e) => e.message)
+    setText(errorId, messages.join(' '))
+  }
+
+  // The saved aiMesh settings, read once (and again by a save or a status
+  // when that failed), and each change saved as the whole object.
+  const meshSettings = createAiMeshSettings({
+    get: settingsApi?.get ? (key) => settingsApi.get(key) : null,
+    set: settingsApi?.set ? (key, value) => settingsApi.set(key, value) : null,
+    onchange: (value) => {
+      state.aiMesh = value
+      render()
+    },
+    onerror: (err) => console.warn('Could not read the AI mesh settings:', err)
+  })
+
+  function saveAiMesh (patch, errorId) {
+    for (const [key, value] of Object.entries(patch)) {
+      const problem = checkAiMeshValue(key, value)
+      if (problem) {
+        setText(errorId, problem)
+        render()
+        return Promise.resolve(false)
+      }
+    }
+    showErrors(errorId)
+    return meshSettings.save(patch).then(() => {
+      toast('Setting saved')
+      refresh(true)
+      return true
+    }, (err) => {
+      console.error('AI mesh setting not saved:', err)
+      setText(errorId, 'Could not save that setting. Try again.')
+      return false
+    })
+  }
+
+  function loadAiMesh () {
+    return meshSettings.load()
+  }
+
+  // The model choice is an llm setting: settings.js saves it when its hidden
+  // field changes.
+  function chooseModel (value) {
+    const hidden = $('llm-builtin-model')
+    if (!hidden || hidden.value === value) return
+    hidden.value = value
+    hidden.dispatchEvent(new Event('change', { bubbles: true }))
+    refresh(true)
+  }
+
+  // --- Status ---
+
+  async function refresh (force = false) {
+    if (!api?.status) return
+    if (inFlight && !force) {
+      dirty = true
+      return
+    }
+    const id = ++request
+    inFlight = true
+    dirty = false
+    const slow = setTimeout(() => {
+      if (id === request) {
+        state.starting = true
+        render()
+      }
+    }, 1500)
+    let status
+    let plan = null
+    try {
+      status = await api.status()
+      const builtin = state.llm.provider === 'builtin' && state.llm.enabled
+      if (builtin && status?.running && !status.idle && api.plan) {
+        // Automatic is model 'auto', as chats ask for it: where a short
+        // question would run.
+        plan = await api.plan({ model: $('llm-builtin-model')?.value || 'auto' }).catch(() => null)
+      }
+    } catch (err) {
+      status = { running: false, error: cleanError(err) }
+    }
+    clearTimeout(slow)
+    if (id !== request) return
+    inFlight = false
+    state.starting = false
+    state.status = status && typeof status === 'object' ? status : null
+    state.plan = plan
+    if (state.status?.running) {
+      const now = Date.now()
+      for (const [key, at] of cancelled) if (now - at > 10_000) cancelled.delete(key)
+      state.downloads = mergeDownloads(state.downloads, state.status.downloads, new Set(cancelled.keys()))
+    } else if (state.status) {
+      // The worker went away, and its downloads with it.
+      for (const [key, entry] of state.downloads) {
+        if (entry.state !== 'failed') state.downloads.delete(key)
+      }
+    }
+    render()
+    // The saved settings could not be read when the page opened: try again,
+    // so the switches do not go on showing the defaults.
+    if (!meshSettings.loaded) loadAiMesh()
+    if (dirty && live) refresh()
+  }
+
+  // The mesh says something changed: a device came or went, a model was
+  // added. A burst of them asks once.
+  function onUpdate (data) {
+    if (data && data.running === false) state.downloads = new Map()
+    if (updateTimer) return
+    updateTimer = setTimeout(() => {
+      updateTimer = null
+      refresh()
+    }, 400)
+  }
+
+  function onDownload (event) {
+    const before = state.downloads.get(downloadKey(event?.repo, event?.quant))
+    state.downloads = applyDownload(state.downloads, event)
+    if (event?.done && event.repo) {
+      toast(`Downloaded ${downloadTitle(before || event)}`)
+      refresh(true)
+    }
+    renderDownloads()
+    renderPanel()
+  }
+
+  // Live while the section shows: events, and a fresh status every 5 s.
+  function updateLive () {
+    const want = section.classList.contains('active') && document.visibilityState === 'visible' && !!api
+    if (want === live) return
+    live = want
+    if (live) {
+      try {
+        if (api.onUpdate) unsubscribe.push(api.onUpdate(onUpdate))
+        if (api.onDownload) unsubscribe.push(api.onDownload(onDownload))
+      } catch (err) {
+        console.warn('AI mesh events not available:', err)
+      }
+      refresh(true)
+      timer = setInterval(() => refresh(), 5000)
+    } else {
+      for (const off of unsubscribe.splice(0)) {
+        try { if (typeof off === 'function') off() } catch (_) {}
+      }
+      clearInterval(timer)
+      timer = null
+      clearTimeout(updateTimer)
+      updateTimer = null
+      // Answers on their way are dropped; the next visit asks again, and the
+      // engine's list of downloads comes with it.
+      request++
+      inFlight = false
+      state.starting = false
+      state.downloads = new Map()
+    }
+  }
+
+  // --- Drawing ---
+
+  function render () {
+    renderVisibility()
+    renderModels()
+    renderDownloads()
+    renderPanel()
+    renderApi()
+    renderMesh()
+  }
+
+  function renderVisibility () {
+    const mesh = $('ai-mesh')
+    // Shown while AI is on, and while the mesh is on with AI off, so a mesh
+    // that still lends this computer can be seen and turned off.
+    if (mesh) mesh.hidden = !(state.llm.enabled || state.aiMesh.enabled)
+    const unavailable = $('ai-unavailable')
+    if (unavailable) unavailable.hidden = !!api
+  }
+
+  function renderModels () {
+    const status = state.status
+    // Idle, the engine is not running and nobody asked it anything. With the
+    // local API on that means there is no model (src/llm/mesh.js shouldRun);
+    // with it off the models are not known until the engine starts.
+    const unknown = !!status?.idle && state.aiMesh.api === false
+    const known = !!status && !status.error && !unknown
+
+    const select = $('ai-model-select')
+    const saved = $('llm-builtin-model')?.value || ''
+    const { options, selected } = modelOptions(status?.models, saved, { known })
+    const signature = JSON.stringify(options)
+    if (select.dataset.signature !== signature) {
+      select.replaceChildren(...options.map((o) => new Option(o.label, o.value)))
+      select.dataset.signature = signature
+    }
+    if (select.value !== selected) select.value = selected
+
+    let hint = ''
+    if (state.starting) hint = 'Starting the built-in engine...'
+    else if (!status) hint = api ? 'Loading...' : ''
+    else if (status.error) hint = ''
+    else if (unknown) hint = 'The built-in engine starts with the first chat.'
+    else if (state.plan) hint = planText(state.plan)
+    else if (localModels().length === 0 && !(status.models || []).length) hint = 'No model yet. Choose Get models to download one.'
+    setText('ai-model-hint', hint)
+    let engineError = ''
+    if (status?.error) {
+      const why = plainName(String(status.error), 300)
+      engineError = status.running ? why : `The built-in engine is not running: ${why}`
+    }
+    setText('ai-engine-error', engineError)
+
+    const list = $('ai-model-list')
+    const models = localModels()
+    const failed = !!status?.error && models.length === 0
+    const listSignature = JSON.stringify([!!status, unknown, failed, models.map((m) => [m.id, m.name, m.bytes])])
+    if (list.dataset.signature !== listSignature) {
+      list.dataset.signature = listSignature
+      if (unknown) {
+        list.replaceChildren(el('div', { class: 'aim-item' },
+          el('div', { class: 'aim-empty aim-item-text', text: 'The built-in engine is not running, so its models are not listed.' }),
+          el('button', { type: 'button', class: 'btn btn-secondary', text: 'Show models', onclick: (event) => wake(event.currentTarget) })
+        ))
+      } else if (failed) {
+        // Its models are not known, not missing.
+        list.replaceChildren(el('div', { class: 'aim-empty', text: 'The models show here once the built-in engine runs.' }))
+      } else if (models.length === 0) {
+        list.replaceChildren(el('div', { class: 'aim-empty', text: status ? 'No models on this computer yet.' : '' }))
+      } else {
+        list.replaceChildren(...models.map((m) => el('div', { class: 'aim-item' },
+          el('div', { class: 'aim-item-text' },
+            el('div', { class: 'aim-item-title', text: modelLabel(m) }),
+            el('div', { class: 'aim-item-desc', text: formatBytes(m.bytes) })
+          ),
+          el('button', { type: 'button', class: 'btn btn-secondary aim-btn-danger', text: 'Delete', onclick: () => deleteModel(m) })
+        )))
+      }
+    }
+    const importButton = $('ai-import')
+    importButton.disabled = state.importing || !api
+    importButton.textContent = state.importing ? 'Adding...' : 'Use a .gguf file'
+  }
+
+  // Downloads update in place: rebuilding the rows four times a second would
+  // take the focus off their Cancel buttons.
+  const downloadRows = new Map()
+
+  function renderDownloads () {
+    const box = $('ai-downloads')
+    const row = $('ai-downloads-row')
+    for (const [key, node] of downloadRows) {
+      if (!state.downloads.has(key)) {
+        node.remove()
+        downloadRows.delete(key)
+      }
+    }
+    for (const [key, entry] of state.downloads) {
+      let node = downloadRows.get(key)
+      if (!node) {
+        const cancel = el('button', { type: 'button', class: 'btn btn-secondary', text: 'Cancel' })
+        cancel.addEventListener('click', () => cancelDownload(key))
+        node = el('div', { class: 'aim-download' },
+          el('div', { class: 'aim-item' },
+            el('div', { class: 'aim-item-text' },
+              el('div', { class: 'aim-item-title' }),
+              el('div', { class: 'aim-item-desc' })
+            ),
+            cancel
+          ),
+          el('div', { class: 'aim-progress' }, el('div', { class: 'aim-progress-fill' }))
+        )
+        downloadRows.set(key, node)
+        box.append(node)
+      }
+      const failed = entry.state === 'failed'
+      node.classList.toggle('failed', failed)
+      node.querySelector('.aim-item-title').textContent = downloadTitle(entry)
+      const desc = node.querySelector('.aim-item-desc')
+      desc.textContent = downloadText(entry)
+      if (failed) desc.setAttribute('role', 'alert')
+      else desc.removeAttribute('role')
+      node.querySelector('.aim-progress').hidden = failed
+      node.querySelector('.aim-progress-fill').style.width = `${downloadPercent(entry)}%`
+      const button = node.querySelector('button')
+      // An import cannot be stopped from here; a failed download is dismissed.
+      button.hidden = !entry.repo && !failed
+      button.textContent = failed ? 'Dismiss' : 'Cancel'
+    }
+    row.hidden = state.downloads.size === 0
+  }
+
+  function actionCell (row, onDownload) {
+    if (row.action === 'download') {
+      return el('button', { type: 'button', class: 'btn btn-primary', text: 'Download', onclick: onDownload })
+    }
+    return el('span', { class: 'aim-item-state', text: actionText(row.action) })
+  }
+
+  function renderPanel () {
+    const panel = $('ai-models-panel')
+    panel.hidden = !state.panelOpen
+    $('ai-get-models').setAttribute('aria-expanded', String(state.panelOpen))
+    if (!state.panelOpen) return
+    const names = localNames()
+    const ids = localIds()
+    const here = { localIds: ids, localNames: names, downloads: state.downloads }
+    const busy = [...state.downloads].map(([key, entry]) => [key, entry.state])
+    const signature = JSON.stringify([state.recommended, state.search, [...state.files], [...ids], [...names], busy])
+    if (signature === panelSignature) return
+    panelSignature = signature
+
+    // Recommended starter models
+    const rec = state.recommended
+    const cards = $('ai-recommended')
+    if (!rec || rec.loading) {
+      cards.replaceChildren(el('div', { class: 'aim-empty', text: 'Loading...' }))
+    } else if (rec.error) {
+      cards.replaceChildren(el('div', { class: 'aim-error', role: 'alert', text: rec.error }))
+    } else if (!rec.list.length) {
+      cards.replaceChildren(el('div', { class: 'aim-empty', text: 'None of the starter models fits this computer. Search for a smaller one.' }))
+    } else {
+      cards.replaceChildren(...rec.list.filter(Boolean).map((m) => {
+        const file = typeof m.file === 'string' ? m.file.replace(/\.gguf$/i, '') : ''
+        const [row] = quantRows(m.repo, { quants: [{ quant: m.quant, name: file, sha256: m.sha256, bytes: m.bytes, complete: true }] }, here)
+        const why = plainName(m.why, 200)
+        return el('div', { class: 'aim-card' },
+          el('div', { class: 'aim-item-title', text: modelLabel(m) }),
+          el('div', { class: 'aim-item-desc', text: why ? `${formatBytes(m.bytes)} · ${why}` : formatBytes(m.bytes) }),
+          el('div', { class: 'aim-card-action' }, actionCell(row, () => startDownload(m.repo, m.quant)))
+        )
+      }))
+    }
+
+    // Search results, each opening to its quantizations. A result that had
+    // the focus keeps it through the redraw.
+    const results = $('ai-search-results')
+    const focused = results.contains(document.activeElement) ? document.activeElement.closest('.aim-result')?.dataset.repo : null
+    const search = state.search
+    if (!search) {
+      results.replaceChildren()
+    } else if (search.loading) {
+      results.replaceChildren(el('div', { class: 'aim-empty', text: 'Searching...' }))
+    } else if (search.error) {
+      results.replaceChildren(el('div', { class: 'aim-error', role: 'alert', text: search.error }))
+    } else if (!search.results.length) {
+      results.replaceChildren(el('div', { class: 'aim-empty', text: 'No GGUF models found.' }))
+    } else {
+      results.replaceChildren(...search.results.filter((r) => r && typeof r.repo === 'string').map((r) => {
+        const files = state.files.get(r.repo)
+        const open = !!files?.open
+        const head = el('button', { type: 'button', class: 'aim-result-head', 'aria-expanded': String(open) },
+          el('span', { class: 'aim-result-name', text: plainName(r.repo, 200) }),
+          el('span', { class: 'aim-item-desc', text: `${formatCount(r.downloads)} downloads${r.gated ? ' · Needs a Hugging Face login' : ''}` })
+        )
+        head.addEventListener('click', () => toggleRepo(r.repo))
+        const body = el('div', { class: 'aim-result-body', hidden: !open })
+        if (open) {
+          if (files.loading) {
+            body.append(el('div', { class: 'aim-empty', text: 'Loading...' }))
+          } else if (files.error) {
+            body.append(el('div', { class: 'aim-error', role: 'alert', text: files.error }))
+          } else {
+            const rows = quantRows(r.repo, files.data, here)
+            if (!rows.length) body.append(el('div', { class: 'aim-empty', text: 'This repository has no GGUF model files.' }))
+            for (const row of rows) {
+              body.append(el('div', { class: 'aim-quant' },
+                el('span', { class: 'aim-quant-name', text: row.label }),
+                el('span', { class: 'aim-item-desc', text: row.parts > 1 ? `${row.size} in ${row.parts} parts` : row.size }),
+                row.fitText ? el('span', { class: `aim-fit aim-fit-${row.fit}`, text: row.fitText }) : el('span'),
+                actionCell(row, () => startDownload(r.repo, row.quant, row.fit))
+              ))
+            }
+          }
+        }
+        const result = el('div', { class: 'aim-result' }, head, body)
+        result.dataset.repo = r.repo
+        return result
+      }))
+      if (focused) [...results.children].find((node) => node.dataset.repo === focused)?.querySelector('.aim-result-head')?.focus()
+    }
+  }
+
+  function renderApi () {
+    const on = state.aiMesh.api !== false
+    setChecked('ai-api-enabled', on)
+    $('ai-api-details').hidden = !on
+    const address = apiAddress(state.aiMesh) || ''
+    setText('ai-api-url', address)
+    $('ai-api-copy').disabled = !address
+    setField('ai-api-port', state.aiMesh.apiPort)
+    const problem = apiProblem(state.status, state.aiMesh)
+    setText('ai-api-problem', problem || '')
+    let note = ''
+    if (on && !problem && state.status && !state.status.api?.url) {
+      note = state.status.idle ? 'It starts once PeerSky has a model to run.' : 'Not running yet.'
+    }
+    setText('ai-api-note', note)
+  }
+
+  // A mesh joined with a secret the app supplies has no code to give out
+  // and nothing to leave.
+  function meshActions (mesh) {
+    if (mesh.linked) return null
+    return el('div', { class: 'aim-actions' },
+      el('button', { type: 'button', class: 'btn btn-primary', text: 'Add a device', onclick: (event) => invite(mesh.id, event.currentTarget) }),
+      el('button', { type: 'button', class: 'btn btn-secondary aim-btn-danger', text: 'Leave mesh', onclick: (event) => leave(mesh.id, event.currentTarget) })
+    )
+  }
+
+  function renderMesh () {
+    const m = state.aiMesh
+    const status = state.status
+    setChecked('ai-mesh-enabled', m.enabled)
+    $('ai-mesh-body').hidden = !m.enabled
+    $('ai-lending').hidden = !m.enabled
+    $('ai-public-box').hidden = !m.enabled
+
+    // Prompts leave the person's own devices only with the public mesh in use.
+    setText('ai-mesh-hint', m.publicUse
+      ? 'Your devices run models for each other, connected directly. With the public mesh in use, prompts can also go to strangers\' computers.'
+      : 'Your devices run models for each other, connected directly. Prompts go only to the devices in your mesh.')
+
+    const meshes = Array.isArray(status?.meshes) ? status.meshes.filter((x) => x && typeof x.id === 'string') : []
+    let note = ''
+    if (m.enabled) {
+      // Idle: a status from before the mesh was turned on; the engine is on
+      // its way up.
+      if (state.starting || status?.idle) note = 'Starting...'
+      else if (!status) note = 'Loading...'
+    }
+    setText('ai-mesh-note', note)
+    setText('ai-mesh-status-error', m.enabled && status?.error ? plainName(String(status.error), 300) : '')
+
+    const ready = !!status && !status.idle && !status.error
+    $('ai-mesh-none').hidden = !ready || meshes.length > 0
+    $('ai-mesh-joined').hidden = !ready || meshes.length === 0
+    if (ready && meshes.length > 0) {
+      const devices = meshDevices(status, { name: m.name })
+      setText('ai-mesh-summary', meshSummary(devices))
+      const list = $('ai-device-list')
+      const signature = JSON.stringify(devices)
+      if (list.dataset.signature !== signature) {
+        list.dataset.signature = signature
+        list.replaceChildren(...devices.map((d, index) => el('div', { class: 'aim-item aim-device' },
+          el('span', { class: index === 0 ? 'aim-dot self' : 'aim-dot', 'aria-hidden': 'true' }),
+          el('div', { class: 'aim-item-text' },
+            el('div', { class: 'aim-item-title', text: d.name }),
+            el('div', { class: 'aim-item-desc', text: d.details })
+          ),
+          el('div', { class: 'aim-device-state' },
+            el('div', { text: d.status }),
+            d.latency ? el('div', { class: 'aim-item-desc', text: d.latency }) : null
+          )
+        )))
+      }
+      const actions = $('ai-mesh-list')
+      const meshSignature = JSON.stringify(meshes.map((x) => [x.id, x.name, !!x.linked]))
+      if (actions.dataset.signature !== meshSignature) {
+        actions.dataset.signature = meshSignature
+        actions.replaceChildren(...meshes.map((mesh, index) => el('div', { class: 'aim-item' },
+          el('div', { class: 'aim-item-text' },
+            el('div', { class: 'aim-item-title', text: meshName(mesh, index, meshes.length) }),
+            mesh.linked ? el('div', { class: 'aim-item-desc', text: 'Linked with your devices' }) : null
+          ),
+          meshActions(mesh)
+        )))
+      }
+    }
+
+    // Lending
+    setChecked('ai-share', m.share)
+    const limit = $('ai-memory-limit')
+    if (untouched(limit)) {
+      const value = String(m.memoryLimitGB)
+      if (![...limit.options].some((o) => o.value === value)) limit.append(new Option(`${m.memoryLimitGB} GB`, value))
+      if (limit.value !== value) limit.value = value
+    }
+    setChecked('ai-plugged-in', m.pluggedInOnly)
+    setField('ai-device-name', m.name)
+    const nameInput = $('ai-device-name')
+    const placeholder = plainName(status?.device) || 'This computer'
+    if (nameInput.placeholder !== placeholder) nameInput.placeholder = placeholder
+    let shareNote = ''
+    if (m.share && m.pluggedInOnly && status?.onBattery) shareNote = 'On battery now, so not lending until it is plugged in.'
+    else if (m.share && status?.share?.enabled && status.share.budget > 0) shareNote = `Lending up to ${formatBytes(status.share.budget)}.`
+    setText('ai-share-note', shareNote)
+
+    // Public mesh
+    setChecked('ai-public-use', m.publicUse)
+    setChecked('ai-public-serve', m.publicServe)
+    const details = $('ai-public')
+    if (!publicOpened && meshSettings.loaded) {
+      publicOpened = true
+      if (m.publicUse || m.publicServe) details.open = true
+    }
+    const publicPeers = (Array.isArray(status?.peers) ? status.peers : []).filter((p) => p?.scope === 'public').length
+    let publicNote = ''
+    if ((m.publicUse || m.publicServe) && status?.public?.connected) {
+      if (publicPeers === 0) publicNote = 'Connected. No public devices found yet.'
+      else publicNote = `Connected. ${publicPeers === 1 ? '1 public device' : `${publicPeers} public devices`} online.`
+    }
+    setText('ai-public-note', publicNote)
+
+    // Advanced
+    const mode = $('ai-mode')
+    if (untouched(mode) && mode.value !== m.mode) mode.value = m.mode
+    for (const [id, key] of ADVANCED) setField(id, m[key])
+  }
+
+  // --- Models ---
+
+  // With the local API and the AI mesh off, the engine starts with the first
+  // chat. Asking it where a chat would run starts it now, and then it lists
+  // its models.
+  async function wake (button) {
+    if (!api?.plan) return
+    button.disabled = true
+    state.starting = true
+    renderModels()
+    try {
+      await api.plan({ model: $('llm-builtin-model')?.value || undefined })
+    } catch (err) {
+      // A start that failed shows in the status, under the model.
+      console.warn('The built-in engine did not start:', err)
+    }
+    button.disabled = false
+    refresh(true)
+  }
+
+  async function openPanel (open) {
+    state.panelOpen = open
+    panelSignature = ''
+    renderPanel()
+    if (open && (!state.recommended || state.recommended.error)) loadRecommended()
+    if (open) $('ai-search')?.focus()
+  }
+
+  async function loadRecommended () {
+    const id = ++recommendedRequest
+    state.recommended = { loading: true }
+    renderPanel()
+    try {
+      const list = await api.recommended()
+      if (id !== recommendedRequest) return
+      state.recommended = { list: Array.isArray(list) ? list.filter((m) => m && typeof m.repo === 'string') : [] }
+    } catch (err) {
+      if (id !== recommendedRequest) return
+      state.recommended = { error: cleanError(err) }
+    }
+    renderPanel()
+  }
+
+  async function runSearch (raw) {
+    const query = String(raw || '').trim().slice(0, 100)
+    const id = ++searchRequest
+    if (!query) {
+      state.search = null
+      renderPanel()
+      return
+    }
+    state.search = { query, loading: true }
+    renderPanel()
+    try {
+      const results = await api.searchModels(query)
+      if (id !== searchRequest) return
+      state.search = { query, results: Array.isArray(results) ? results : [] }
+      state.files = new Map()
+    } catch (err) {
+      if (id !== searchRequest) return
+      state.search = { query, error: cleanError(err) }
+    }
+    renderPanel()
+  }
+
+  async function toggleRepo (repo) {
+    const files = state.files.get(repo)
+    if (files?.open) {
+      state.files.set(repo, { ...files, open: false })
+      renderPanel()
+      return
+    }
+    if (files?.data) {
+      state.files.set(repo, { ...files, open: true })
+      renderPanel()
+      return
+    }
+    const id = ++filesRequest
+    state.files.set(repo, { open: true, loading: true, id })
+    renderPanel()
+    let next
+    try {
+      const data = await api.modelFiles(repo)
+      next = { data: data && typeof data === 'object' ? data : { quants: [] } }
+    } catch (err) {
+      next = { error: cleanError(err) }
+    }
+    const now = state.files.get(repo)
+    if (!now || now.id !== id) return
+    state.files.set(repo, { open: now.open, id, ...next })
+    renderPanel()
+  }
+
+  async function startDownload (repo, quant, fit = null) {
+    if (!api?.download) return
+    if (fit === 'too-big' && !window.confirm('This model is too big for this computer and your mesh, so it may not run. Download it anyway?')) return
+    setText('ai-panel-error', '')
+    state.downloads = applyDownload(state.downloads, { repo, quant, received: 0, total: 0 })
+    renderDownloads()
+    renderPanel()
+    try {
+      await api.download({ repo, quant: quant || '' })
+    } catch (err) {
+      state.downloads = applyDownload(state.downloads, { repo, quant, error: { message: cleanError(err) } })
+      renderDownloads()
+      renderPanel()
+    }
+  }
+
+  async function cancelDownload (key) {
+    const entry = state.downloads.get(key)
+    if (!entry) return
+    const next = new Map(state.downloads)
+    next.delete(key)
+    state.downloads = next
+    renderDownloads()
+    renderPanel()
+    if (entry.state === 'failed' || !entry.repo) return
+    cancelled.set(key, Date.now())
+    try {
+      await api.cancel({ repo: entry.repo, quant: entry.quant || '' })
+    } catch (err) {
+      setText('ai-models-error', cleanError(err))
+    }
+  }
+
+  async function deleteModel (model) {
+    const label = modelLabel(model)
+    // The store deletes what it downloaded and leaves an imported file alone.
+    if (!window.confirm(`Delete ${label}? Files PeerSky downloaded are removed. A file you added yourself stays where it is.`)) return
+    setText('ai-models-error', '')
+    try {
+      await api.remove(model.id)
+      if ($('llm-builtin-model')?.value === model.id) chooseModel('')
+      toast(`Deleted ${label}`)
+    } catch (err) {
+      setText('ai-models-error', cleanError(err))
+    }
+    refresh(true)
+  }
+
+  async function importModel () {
+    if (!api?.importModel || state.importing) return
+    state.importing = true
+    setText('ai-models-error', '')
+    renderModels()
+    try {
+      const entry = await api.importModel()
+      if (entry) toast(`Added ${modelLabel(entry)}`)
+    } catch (err) {
+      setText('ai-models-error', cleanError(err))
+    } finally {
+      state.importing = false
+      const next = new Map(state.downloads)
+      next.delete('import')
+      state.downloads = next
+      renderDownloads()
+      renderModels()
+      refresh(true)
+    }
+  }
+
+  // --- The mesh ---
+
+  async function create (button) {
+    setText('ai-mesh-error', '')
+    button.disabled = true
+    try {
+      const made = await api.create('')
+      await refresh(true)
+      if (made?.code) openInvite(made.code)
+    } catch (err) {
+      setText('ai-mesh-error', cleanError(err))
+    } finally {
+      button.disabled = false
+    }
+  }
+
+  function showJoin (show) {
+    $('ai-join').hidden = !show
+    $('ai-mesh-join-open').hidden = show
+    $('ai-mesh-create').hidden = show
+    if (show) $('ai-join-code').focus()
+    else $('ai-join-code').value = ''
+    setText('ai-mesh-error', '')
+  }
+
+  async function paste () {
+    setText('ai-mesh-error', '')
+    let code = null
+    try {
+      code = await api.readCode()
+    } catch (_) {}
+    if (!code) {
+      setText('ai-mesh-error', 'There is no AI mesh code on the clipboard. Copy the code your other device shows, then try again.')
+      return
+    }
+    $('ai-join-code').value = code
+    join()
+  }
+
+  async function join () {
+    const input = $('ai-join-code')
+    const code = normalizeCode(input.value)
+    if (!isMeshCode(code)) {
+      setText('ai-mesh-error', 'That is not an AI mesh code. It starts with aimesh1.')
+      return
+    }
+    setText('ai-mesh-error', '')
+    const button = $('ai-join-go')
+    button.disabled = true
+    try {
+      await api.join(code)
+      input.value = ''
+      showJoin(false)
+      toast('Joined the mesh')
+      refresh(true)
+    } catch (err) {
+      setText('ai-mesh-error', cleanError(err))
+    } finally {
+      button.disabled = false
+    }
+  }
+
+  async function invite (id, button) {
+    setText('ai-mesh-error', '')
+    if (button) button.disabled = true
+    try {
+      const res = await api.invite(id)
+      if (res?.code) openInvite(res.code)
+    } catch (err) {
+      setText('ai-mesh-error', cleanError(err))
+    } finally {
+      if (button) button.disabled = false
+    }
+  }
+
+  async function leave (id, button) {
+    if (!window.confirm('Leave this mesh? This computer stops pooling with its devices. To join again, you need the code from one of them.')) return
+    setText('ai-mesh-error', '')
+    if (button) button.disabled = true
+    try {
+      await api.leave(id)
+      toast('Left the mesh')
+    } catch (err) {
+      setText('ai-mesh-error', cleanError(err))
+    } finally {
+      if (button) button.disabled = false
+      refresh(true)
+    }
+  }
+
+  // The invite code lives only in the open dialog: the QR, the text and
+  // Copy. Closing it clears all three, and the QR elf's cache of it.
+  let qrLoading = null
+
+  function openInvite (code) {
+    const dialog = $('ai-invite')
+    state.inviteCode = code
+    setText('ai-invite-error', '')
+    setText('ai-invite-code', code)
+    // The elf turns a click on its QR into a page visit to the code, so the QR
+    // ignores the pointer (settings.css), as on Link Device.
+    const qr = document.createElement('qr-code')
+    qr.dataset.bg = 'white'
+    qr.dataset.fg = 'black'
+    qr.setAttribute('src', code)
+    $('ai-invite-qr').replaceChildren(qr)
+    if (!qrLoading) {
+      qrLoading = import('peersky://static/elves/qr-code.js').catch((err) => {
+        qrLoading = null
+        console.warn('QR code not available:', err)
+      })
+    }
+    if (!dialog.open) dialog.showModal()
+  }
+
+  async function forgetQr (code) {
+    if (!code) return
+    try {
+      const elf = await import('peersky://static/elves/elf.js')
+      elf.teach('qr-code', null, (known) => {
+        const rest = { ...known }
+        delete rest[code]
+        return rest
+      })
+    } catch (_) {}
+  }
+
+  function clearInvite () {
+    const code = state.inviteCode
+    state.inviteCode = ''
+    setText('ai-invite-code', '')
+    setText('ai-invite-error', '')
+    const box = $('ai-invite-qr')
+    box.querySelector('qr-code')?.removeAttribute('src')
+    box.replaceChildren()
+    forgetQr(code)
+  }
+
+  // --- Wiring ---
+
+  function onToggle (id, key, errorId) {
+    $(id).addEventListener('change', (event) => saveAiMesh({ [key]: event.target.checked }, errorId))
+  }
+
+  // A typed field saves when it is left or Enter is pressed, and shows why
+  // when the value cannot be used. The message names the field: it shows
+  // under the group, not under the field.
+  function onField (id, key, errorId, read) {
+    const input = $(id)
+    const label = document.querySelector(`label[for="${id}"]`)?.textContent.trim()
+    input.addEventListener('change', () => {
+      const parsed = read(input.value)
+      if (parsed.error) {
+        input.setAttribute('aria-invalid', 'true')
+        const message = label ? `${label}: ${parsed.error.charAt(0).toLowerCase()}${parsed.error.slice(1)}` : parsed.error
+        fieldErrors.set(id, { errorId, message })
+        showErrors(errorId)
+        return
+      }
+      input.removeAttribute('aria-invalid')
+      fieldErrors.delete(id)
+      if (parsed.value === state.aiMesh[key]) {
+        showErrors(errorId)
+        return
+      }
+      saveAiMesh({ [key]: parsed.value }, errorId)
+    })
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') input.dispatchEvent(new Event('change'))
+    })
+  }
+
+  const readText = (key) => (raw) => {
+    const value = String(raw ?? '').trim()
+    const error = checkAiMeshValue(key, value)
+    return error ? { error } : { value }
+  }
+
+  // Without the bridge there is nothing to ask.
+  if (!api) for (const id of ['ai-get-models', 'ai-mesh-create', 'ai-mesh-join-open']) $(id).disabled = true
+
+  $('ai-model-select').addEventListener('change', (event) => chooseModel(event.target.value))
+  $('ai-get-models').addEventListener('click', () => openPanel(!state.panelOpen))
+  $('ai-search-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    runSearch($('ai-search').value)
+  })
+  $('ai-import').addEventListener('click', importModel)
+
+  onToggle('ai-api-enabled', 'api', 'ai-api-error')
+  onField('ai-api-port', 'apiPort', 'ai-api-error', (raw) => parseNumberField('apiPort', raw))
+  $('ai-api-copy').addEventListener('click', (event) => copyFrom(event.currentTarget, apiAddress(state.aiMesh), 'ai-api-error'))
+
+  onToggle('ai-mesh-enabled', 'enabled', 'ai-mesh-error')
+  $('ai-mesh-create').addEventListener('click', (event) => create(event.currentTarget))
+  $('ai-mesh-join-open').addEventListener('click', () => showJoin(true))
+  $('ai-join-cancel').addEventListener('click', () => showJoin(false))
+  $('ai-join-paste').addEventListener('click', paste)
+  $('ai-join-go').addEventListener('click', join)
+  $('ai-join-code').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') join()
+  })
+
+  onToggle('ai-share', 'share', 'ai-lending-error')
+  $('ai-memory-limit').addEventListener('change', (event) => saveAiMesh({ memoryLimitGB: Number(event.target.value) }, 'ai-lending-error'))
+  onToggle('ai-plugged-in', 'pluggedInOnly', 'ai-lending-error')
+  onField('ai-device-name', 'name', 'ai-lending-error', readText('name'))
+
+  onToggle('ai-public-use', 'publicUse', 'ai-public-error')
+  onToggle('ai-public-serve', 'publicServe', 'ai-public-error')
+
+  $('ai-mode').addEventListener('change', (event) => saveAiMesh({ mode: event.target.value }, 'ai-advanced-error'))
+  for (const [id, key] of ADVANCED) {
+    onField(id, key, 'ai-advanced-error', key === 'publicTopic' ? readText(key) : (raw) => parseNumberField(key, raw))
+  }
+
+  $('ai-invite-close').addEventListener('click', () => $('ai-invite').close())
+  // Every way out of the dialog, Esc included, ends here.
+  $('ai-invite').addEventListener('close', clearInvite)
+  $('ai-invite-copy').addEventListener('click', (event) => copyFrom(event.currentTarget, state.inviteCode, 'ai-invite-error'))
+
+  // What settings.js loaded and what the person switches.
+  document.addEventListener('llm-settings-loaded', (event) => {
+    const llm = event.detail || {}
+    state.llm = { enabled: !!llm.enabled, provider: llm.provider === 'custom' ? 'custom' : 'builtin' }
+    render()
+    // Not forced: a status on its way is followed by a fresh one.
+    if (live) refresh()
+  })
+  // Drawn at once; asked about once settings.js has saved them, since the
+  // main process answers from the saved settings.
+  $('llm-enabled')?.addEventListener('change', (event) => {
+    state.llm = { ...state.llm, enabled: event.target.checked }
+    renderVisibility()
+  })
+  $('llm-provider')?.addEventListener('change', (event) => {
+    state.llm = { ...state.llm, provider: event.target.value === 'custom' ? 'custom' : 'builtin' }
+    render()
+  })
+  document.addEventListener('llm-settings-saved', () => {
+    if (live) refresh(true)
+  })
+
+  new MutationObserver(updateLive).observe(section, { attributes: true, attributeFilter: ['class'] })
+  document.addEventListener('visibilitychange', updateLive)
+  window.addEventListener('pagehide', () => {
+    for (const off of unsubscribe.splice(0)) {
+      try { if (typeof off === 'function') off() } catch (_) {}
+    }
+    clearInterval(timer)
+  })
+
+  render()
+  loadAiMesh()
+  updateLive()
+}

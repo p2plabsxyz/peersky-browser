@@ -1,9 +1,9 @@
 import { app, ipcMain } from 'electron'
 import { promises as fs } from 'fs'
 import path from 'path'
-import settingsManager from './settings-manager.js'
-import { getIncognitoSession } from './session.js'
-import { isOwnPeerskyPage } from './backup/ipc-caller.js'
+import settingsManager from '../settings-manager.js'
+import { getIncognitoSession } from '../session.js'
+import { isOwnPeerskyPage } from '../backup/ipc-caller.js'
 
 const LLM_MEMORY_FILE = path.join(app.getPath('userData'), 'llm.json')
 const MAX_ENTRIES = 2000

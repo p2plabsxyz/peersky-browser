@@ -42,6 +42,7 @@
     "start": "electron .",
     "start:test-update": "cross-env PEERSKY_TEST_UPDATE=1 electron .",
     "postinstall": "git submodule update --init --recursive --remote --merge && node scripts/postinstall.js && patch-package",
+    "fetch:llama": "node scripts/fetch-llama.js",
     "build": "electron-builder build --publish never",
     "build:dmg": "electron-builder build --mac dmg zip --publish never",
     "build:mas": "electron-builder build --mac mas --publish never",
@@ -139,7 +140,13 @@
           ]
         }
       ],
-      "icon": "./public/icon.icns"
+      "icon": "./public/icon.icns",
+      "extraResources": [
+        {
+          "from": "vendor/llama/darwin-${arch}",
+          "to": "llama"
+        }
+      ]
     },
     "mas": {
       "hardenedRuntime": false,
@@ -165,6 +172,10 @@
         {
           "from": "buildResources/p2pmd.ico",
           "to": "p2pmd.ico"
+        },
+        {
+          "from": "vendor/llama/win32-${arch}",
+          "to": "llama"
         }
       ]
     },
@@ -186,6 +197,12 @@
       "mimeTypes": [
         "text/plain",
         "text/markdown"
+      ],
+      "extraResources": [
+        {
+          "from": "vendor/llama/linux-${arch}",
+          "to": "llama"
+        }
       ]
     },
     "deb": {
@@ -267,6 +284,7 @@
     "@libp2p/keychain": "^6.1.7",
     "@libp2p/mplex": "^12.0.30",
     "@libp2p/tls": "^3.1.9",
+    "@p2plabs/ai-mesh": "file:../ai-mesh",
     "@p2plabs/hyperdht-mdns": "^2.0.0",
     "@p2plabs/peersky-chrome-extensions": "^1.3.2",
     "archiver": "^7.0.1",

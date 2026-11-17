@@ -1,0 +1,476 @@
+// With the built-in engine (llm.provider 'builtin'), window.llm goes to the AI
+// mesh in src/llm/mesh.js instead of a server. Here the mesh is a fake, so
+// these tests are about src/llm/index.js: what it asks the mesh for, what pages
+// get back, and that Stop stops at once.
+
+import { expect } from 'chai'
+import { EventEmitter } from 'events'
+import http from 'http'
+import esmock from 'esmock'
+
+const ROUTE = { mode: 'delegate', executorName: 'Studio', stages: [] }
+const messages = [{ role: 'user', content: 'hi' }]
+
+// What the fake mesh streams unless a test says otherwise: the route first,
+// as the SDK sends it, then the words.
+const CHUNKS = [
+  { delta: {}, route: ROUTE },
+  { delta: { reasoning_content: 'Thinking.' } },
+  { delta: { content: 'Hi' } },
+  { delta: { content: ' there' } }
+]
+
+class Page extends EventEmitter {}
+
+function pageEvent (url, sender = new Page()) {
+  return { senderFrame: { url }, sender }
+}
+
+const OWN = 'peersky://p2p/ai-chat/'
+const SITE = 'hyper://somebody/app/'
+
+function fakeMesh () {
+  const mesh = {
+    chunks: CHUNKS,
+    hang: false,
+    error: null,
+    plan: { ok: true, model: { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B' }, route: ROUTE },
+    chats: [],
+    plans: [],
+    applied: 0,
+    async * aiMeshChat (request, { signal } = {}) {
+      const chat = { request, signal }
+      mesh.chats.push(chat)
+      for (const chunk of mesh.chunks) yield chunk
+      // As src/llm/mesh.js does: a stop ends the wait for the next words.
+      if (mesh.hang) {
+        await new Promise((resolve, reject) => {
+          const stop = () => reject(Object.assign(new Error('Stopped'), { code: 'ERR_ABORTED' }))
+          if (signal?.aborted) stop()
+          signal?.addEventListener('abort', stop, { once: true })
+        })
+      }
+      if (mesh.error) throw mesh.error
+      return { finish_reason: 'stop', route: ROUTE }
+    },
+    async aiMeshPlan (model) {
+      mesh.plans.push(model)
+      if (mesh.plan instanceof Error) throw mesh.plan
+      return mesh.plan
+    },
+    async applyAiMeshSettings () {
+      mesh.applied++
+    }
+  }
+  return mesh
+}
+
+async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
+  const handlers = {}
+  const env = { settings: { llm: { enabled: true, provider: 'builtin', builtinModel: '', baseURL: 'http://127.0.0.1:9/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: true, ...llm } } }
+  // .p keeps the mocks for later: src/llm/index.js imports ./mesh.js on first use.
+  const module = await esmock.strict.p('../../src/llm/index.js', {
+    electron: {
+      ipcMain: { handle (name, fn) { handlers[name] = fn } },
+      dialog: { showMessageBox: async () => ({ response: 1 }) },
+      shell: { openExternal: async () => {} }
+    },
+    '../../src/settings-manager.js': {
+      default: {
+        get settings () { return env.settings },
+        async saveSettings () {},
+        async loadSettings () { return env.settings }
+      }
+    },
+    '../../src/llm/access.js': { mayUseLLM: async () => true },
+    '../../src/llm/mesh.js': {
+      aiMeshChat: mesh.aiMeshChat,
+      aiMeshPlan: mesh.aiMeshPlan,
+      applyAiMeshSettings: mesh.applyAiMeshSettings
+    }
+  })
+  loaded.push(module)
+  return { handlers, mesh, env, module }
+}
+
+const loaded = []
+
+function purgeLoaded () {
+  for (const module of loaded.splice(0)) esmock.purge(module)
+}
+
+// Every value of a stream, read the way the preload reads it.
+async function readAll (handlers, event, id) {
+  const values = []
+  for (;;) {
+    const { done, value } = await handlers['llm-iterate-next'](event, { id })
+    if (done) return values
+    values.push(value)
+  }
+}
+
+async function rejection (promise) {
+  try {
+    await promise
+  } catch (err) {
+    return err
+  }
+  throw new Error('expected it to be refused')
+}
+
+// Settles within ms, or says it did not.
+function within (promise, ms = 1000) {
+  return Promise.race([
+    promise.then(() => 'resolved', () => 'rejected'),
+    new Promise((resolve) => setTimeout(() => resolve('still waiting'), ms))
+  ])
+}
+
+describe('window.llm on the built-in engine', function () {
+  afterEach(purgeLoaded)
+
+  it('answers llm-chat and llm-complete with one message put together from the stream', async function () {
+    const { handlers, mesh } = await loadLLM()
+    const page = pageEvent(SITE)
+    expect(await handlers['llm-chat'](page, { messages })).to.deep.equal({
+      role: 'assistant',
+      content: 'Hi there',
+      reasoning_content: 'Thinking.'
+    })
+    // Automatic, as Settings starts: the mesh picks a model for the question.
+    expect(mesh.chats[0].request).to.deep.equal({
+      kind: 'chat',
+      model: 'auto',
+      body: { messages, temperature: 0.7, max_tokens: 2048, chat_template_kwargs: { enable_thinking: false } }
+    })
+
+    mesh.chunks = [{ delta: {}, route: ROUTE }, { delta: { content: 'Once' } }]
+    expect(await handlers['llm-complete'](page, { prompt: 'Tell a story', temperature: 0.2, maxTokens: 64, stop: ['\n'] })).to.deep.equal({
+      role: 'assistant',
+      content: 'Once'
+    })
+    expect(mesh.chats[1].request).to.deep.equal({
+      kind: 'chat',
+      model: 'auto',
+      body: { messages: [{ role: 'user', content: 'Tell a story' }], temperature: 0.2, max_tokens: 64, chat_template_kwargs: { enable_thinking: false }, stop: ['\n'] }
+    })
+  })
+
+  it('lets a thinking model think only when the page asks', async function () {
+    const { handlers, mesh } = await loadLLM()
+    await handlers['llm-chat'](pageEvent(SITE), { messages, think: true })
+    await handlers['llm-chat'](pageEvent(SITE), { messages, think: 'yes' })
+    expect(mesh.chats.map((chat) => chat.request.body.chat_template_kwargs)).to.deep.equal([
+      { enable_thinking: true },
+      { enable_thinking: false }
+    ])
+  })
+
+  it('asks for the model chosen in Settings, or for model \'auto\' with Automatic', async function () {
+    const { handlers, mesh, env } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
+    await handlers['llm-chat'](pageEvent(OWN), { messages })
+    expect(mesh.chats[0].request.model).to.equal('qwen3.5-0.8b')
+    env.settings.llm.builtinModel = ''
+    await handlers['llm-chat'](pageEvent(OWN), { messages })
+    expect(mesh.chats[1].request.model).to.equal('auto')
+    // An llm saved before the built-in model had a field for it.
+    delete env.settings.llm.builtinModel
+    const site = pageEvent(SITE)
+    const { id } = await handlers['llm-chat-stream'](site, { messages })
+    await readAll(handlers, site, id)
+    expect(mesh.chats[2].request.model).to.equal('auto')
+  })
+
+  it('streams chat deltas, the first carrying where it runs for PeerSky\'s own pages only', async function () {
+    const { handlers } = await loadLLM()
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-chat-stream'](own, { messages })
+    expect(await readAll(handlers, own, id)).to.deep.equal([
+      { route: ROUTE },
+      { reasoning_content: 'Thinking.' },
+      { content: 'Hi' },
+      { content: ' there' }
+    ])
+
+    // The route names the person's devices and their keys: not for websites,
+    // nor for apps someone added under peersky://myapps.
+    for (const url of [SITE, 'peersky://myapps/notes/', 'https://agregore.mauve.moe/']) {
+      const event = pageEvent(url)
+      const { id } = await handlers['llm-chat-stream'](event, { messages })
+      const values = await readAll(handlers, event, id)
+      expect(values, url).to.deep.equal([{}, { reasoning_content: 'Thinking.' }, { content: 'Hi' }, { content: ' there' }])
+    }
+  })
+
+  it('says when another device carried an answer on, to PeerSky\'s own pages only', async function () {
+    const mesh = fakeMesh()
+    const recovered = { from: 'a'.repeat(64), fromName: 'Studio', to: 'b'.repeat(64), toName: 'Laptop', afterTokens: 1, code: 'ERR_PEER_GONE' }
+    mesh.chunks = [
+      { delta: {}, route: ROUTE },
+      { delta: { content: 'Hi' } },
+      { delta: {}, recovered },
+      { delta: { content: ' there' } }
+    ]
+    const { handlers } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-chat-stream'](own, { messages })
+    expect(await readAll(handlers, own, id)).to.deep.equal([{ route: ROUTE }, { content: 'Hi' }, { recovered }, { content: ' there' }])
+
+    // Other pages read an empty delta in its place, as for the route.
+    const site = pageEvent(SITE)
+    const other = await handlers['llm-chat-stream'](site, { messages })
+    expect(await readAll(handlers, site, other.id)).to.deep.equal([{}, { content: 'Hi' }, {}, { content: ' there' }])
+    // The answer is whole either way, and a completion's text has none of it.
+    expect(await handlers['llm-chat'](site, { messages })).to.deep.equal({ role: 'assistant', content: 'Hi there' })
+    const completion = await handlers['llm-complete-stream'](own, { prompt: 'hi' })
+    expect(await readAll(handlers, own, completion.id)).to.deep.equal(['Hi', ' there'])
+  })
+
+  it('streams a completion as plain text', async function () {
+    const { handlers, mesh } = await loadLLM()
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-complete-stream'](own, { prompt: 'Say hi' })
+    expect(await readAll(handlers, own, id)).to.deep.equal(['Hi', ' there'])
+    expect(mesh.chats[0].request.body.messages).to.deep.equal([{ role: 'user', content: 'Say hi' }])
+  })
+
+  it('names the model that would answer, and only PeerSky\'s own pages hear where it runs', async function () {
+    const { handlers, mesh, env } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
+    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route: ROUTE })
+    expect(await handlers['llm-model-info'](pageEvent('peersky://settings/llm'))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route: ROUTE })
+    for (const url of [SITE, 'peersky://myapps/notes/']) {
+      expect(await handlers['llm-model-info'](pageEvent(url)), url).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false })
+    }
+    expect(mesh.plans).to.deep.equal(['qwen3.5-0.8b', 'qwen3.5-0.8b', 'qwen3.5-0.8b', 'qwen3.5-0.8b'])
+
+    // Nowhere to run it: no model, and no error for the page to show.
+    mesh.plan = { ok: false, reason: 'no-model', model: null, route: null }
+    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: '', vision: false })
+    mesh.plan = new Error('AI stopped after failing several times. Restart PeerSky to try again.')
+    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: '', vision: false })
+
+    env.settings.llm.enabled = false
+    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: '', vision: false })
+    expect(mesh.plans).to.have.length(6)
+  })
+
+  it('with Automatic, names the model a short question would get, and tells PeerSky\'s own pages when others may go elsewhere', async function () {
+    const { handlers, mesh } = await loadLLM()
+    const choice = { model: { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B' }, tier: 1, level: 1, reasons: ['short request'] }
+    const route = { ...ROUTE, local: true, choice }
+    mesh.plan = { ok: true, model: { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B' }, route, elsewhere: true }
+    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route, elsewhere: true })
+    for (const url of [SITE, 'peersky://myapps/notes/']) {
+      expect(await handlers['llm-model-info'](pageEvent(url)), url).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false })
+    }
+    expect(mesh.plans).to.deep.equal(['auto', 'auto', 'auto'])
+    // Every model it may pick is on this computer.
+    mesh.plan = { ...mesh.plan, elsewhere: false }
+    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route })
+  })
+
+  it('says no model reads pictures when Automatic finds none for a question with one', async function () {
+    const mesh = fakeMesh()
+    mesh.chunks = []
+    // As src/llm/mesh.js passes the SDK's error on: the plan's cause with it.
+    mesh.error = Object.assign(new Error('No model to run: download one or connect a device that has one'), { code: 'ERR_NO_ROUTE', plan: { cause: 'vision' } })
+    const { handlers, module } = await loadLLM({ mesh })
+    expect((await rejection(handlers['llm-chat'](pageEvent(OWN), { messages }))).message).to.equal(module.NO_VISION)
+    expect(module.NO_VISION).to.equal('None of your models can read pictures. Send the question without the picture.')
+  })
+
+  it('stops a stream at once when the page stops it, even while it waits for the next words', async function () {
+    const mesh = fakeMesh()
+    mesh.chunks = [{ delta: {}, route: ROUTE }, { delta: { content: 'Hi' } }]
+    mesh.hang = true
+    const { handlers } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-chat-stream'](own, { messages })
+    expect(await handlers['llm-iterate-next'](own, { id })).to.deep.equal({ done: false, value: { route: ROUTE } })
+    expect(await handlers['llm-iterate-next'](own, { id })).to.deep.equal({ done: false, value: { content: 'Hi' } })
+    const waiting = handlers['llm-iterate-next'](own, { id })
+    waiting.catch(() => {})
+
+    expect(await within(handlers['llm-iterate-return'](own, { id }))).to.equal('resolved')
+    expect(mesh.chats[0].signal.aborted).to.equal(true)
+    expect(await within(waiting)).to.not.equal('still waiting')
+    expect((await rejection(handlers['llm-iterate-next'](own, { id }))).message).to.equal('Unknown Iterator')
+    // The page no longer has anything listening for it to close.
+    expect(own.sender.listenerCount('destroyed')).to.equal(0)
+  })
+
+  it('keeps a stream to the page that opened it, and stops it when that page goes away', async function () {
+    const mesh = fakeMesh()
+    mesh.hang = true
+    const { handlers } = await loadLLM({ mesh })
+    const owner = pageEvent(OWN)
+    const other = pageEvent(OWN)
+    const { id } = await handlers['llm-chat-stream'](owner, { messages })
+    expect((await handlers['llm-iterate-next'](owner, { id })).value).to.deep.equal({ route: ROUTE })
+
+    // Another page that guesses the id can neither read it nor stop it.
+    expect((await rejection(handlers['llm-iterate-next'](other, { id }))).message).to.equal('Unknown Iterator')
+    expect(await handlers['llm-iterate-return'](other, { id })).to.equal(undefined)
+    expect(mesh.chats[0].signal.aborted).to.equal(false)
+    expect((await handlers['llm-iterate-next'](owner, { id })).value).to.deep.equal({ reasoning_content: 'Thinking.' })
+
+    owner.sender.emit('destroyed')
+    expect(mesh.chats[0].signal.aborted).to.equal(true)
+    expect((await rejection(handlers['llm-iterate-next'](owner, { id }))).message).to.equal('Unknown Iterator')
+  })
+
+  it('lets go of the page once a stream has ended', async function () {
+    const { handlers } = await loadLLM()
+    const own = pageEvent(OWN)
+    for (let i = 0; i < 3; i++) {
+      const { id } = await handlers['llm-chat-stream'](own, { messages })
+      await readAll(handlers, own, id)
+    }
+    expect(own.sender.listenerCount('destroyed')).to.equal(0)
+  })
+
+  it('lets go of the page after a stream that failed, once the page returns it', async function () {
+    const mesh = fakeMesh()
+    mesh.error = Object.assign(new Error('The connected devices do not have the 18.2 GB this model needs'), { code: 'ERR_NO_ROUTE' })
+    const { handlers } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-chat-stream'](own, { messages })
+    expect((await rejection(readAll(handlers, own, id))).message).to.equal(mesh.error.message)
+    // window.llm returns every stream it opened, however it ended.
+    await handlers['llm-iterate-return'](own, { id })
+    expect(own.sender.listenerCount('destroyed')).to.equal(0)
+    expect(own.sender.listenerCount('did-start-navigation')).to.equal(0)
+  })
+
+  it('stops a stream when its page goes elsewhere, and not for a link within the page', async function () {
+    const mesh = fakeMesh()
+    mesh.hang = true
+    const { handlers } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-chat-stream'](own, { messages })
+    await handlers['llm-iterate-next'](own, { id })
+
+    // A link to a place in the page, or a frame in it that goes elsewhere:
+    // the page still reads its stream.
+    own.sender.emit('did-start-navigation', { url: `${OWN}#notes`, isMainFrame: true, isSameDocument: true })
+    own.sender.emit('did-start-navigation', { url: 'https://example.com/', isMainFrame: false, isSameDocument: false })
+    expect(mesh.chats[0].signal.aborted).to.equal(false)
+    expect((await handlers['llm-iterate-next'](own, { id })).value).to.deep.equal({ reasoning_content: 'Thinking.' })
+
+    // A reload or another address: nobody reads it any more.
+    own.sender.emit('did-start-navigation', { url: OWN, isMainFrame: true, isSameDocument: false })
+    expect(mesh.chats[0].signal.aborted).to.equal(true)
+    expect((await rejection(handlers['llm-iterate-next'](own, { id }))).message).to.equal('Unknown Iterator')
+    expect(own.sender.listenerCount('did-start-navigation')).to.equal(0)
+
+    // The same with Electron's older form of the event: (event, url, isInPlace, isMainFrame).
+    const older = pageEvent(OWN)
+    const second = await handlers['llm-chat-stream'](older, { messages })
+    await handlers['llm-iterate-next'](older, { id: second.id })
+    older.sender.emit('did-start-navigation', {}, `${OWN}#notes`, true, true)
+    expect(mesh.chats[1].signal.aborted).to.equal(false)
+    older.sender.emit('did-start-navigation', {}, 'peersky://settings/', false, true)
+    expect(mesh.chats[1].signal.aborted).to.equal(true)
+  })
+
+  it('tells the person to choose a model when there is none anywhere', async function () {
+    const mesh = fakeMesh()
+    mesh.chunks = []
+    mesh.error = Object.assign(new Error('No model to run: download one or connect a device that has one'), { code: 'ERR_NO_ROUTE' })
+    const { handlers, module } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    expect((await rejection(handlers['llm-chat'](own, { messages }))).message).to.equal(module.NO_MODEL)
+    expect((await rejection(handlers['llm-complete'](own, { prompt: 'hi' }))).message).to.equal(module.NO_MODEL)
+    const { id } = await handlers['llm-chat-stream'](own, { messages })
+    expect((await rejection(handlers['llm-iterate-next'](own, { id }))).message).to.equal(module.NO_MODEL)
+    const completion = await handlers['llm-complete-stream'](own, { prompt: 'hi' })
+    expect((await rejection(handlers['llm-iterate-next'](own, { id: completion.id }))).message).to.equal(module.NO_MODEL)
+    expect(module.NO_MODEL).to.match(/^No model yet\. Choose one in Settings > AI/)
+
+    // Any other failure keeps its own words.
+    mesh.error = Object.assign(new Error('The connected devices do not have the 18.2 GB this model needs'), { code: 'ERR_NO_ROUTE' })
+    expect((await rejection(handlers['llm-chat'](own, { messages }))).message).to.equal('The connected devices do not have the 18.2 GB this model needs')
+  })
+
+  it('is there whenever AI is on, and stays quiet while it is off', async function () {
+    const { handlers, env, mesh } = await loadLLM()
+    expect(await handlers['llm-supported'](pageEvent(SITE))).to.equal(true)
+    env.settings.llm.enabled = false
+    expect(await handlers['llm-supported'](pageEvent(SITE))).to.equal(false)
+    expect((await rejection(handlers['llm-chat'](pageEvent(SITE), { messages }))).message).to.equal('LLM API is disabled')
+    expect((await rejection(handlers['llm-chat-stream'](pageEvent(SITE), { messages }))).message).to.equal('LLM API is disabled')
+    expect(mesh.chats).to.have.length(0)
+  })
+
+  it('keeps the engine and model when a Settings page that knows only five fields saves', async function () {
+    const { handlers, env, mesh } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
+    const saved = { enabled: true, baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: true }
+    expect(await handlers['llm-update-settings'](pageEvent('peersky://settings/llm'), saved)).to.deep.equal({ success: true })
+    expect(env.settings.llm).to.deep.equal({ provider: 'builtin', builtinModel: 'qwen3.5-0.8b', ...saved })
+    // The running mesh hears about it; nothing is pulled from Ollama.
+    const deadline = performance.now() + 5000
+    while (mesh.applied === 0 && performance.now() < deadline) await new Promise((resolve) => setImmediate(resolve))
+    expect(mesh.applied).to.equal(1)
+  })
+})
+
+function startOllama () {
+  const seen = []
+  const server = http.createServer(async (req, res) => {
+    seen.push(`${req.method} ${req.url}`)
+    if (req.method === 'GET' && req.url === '/api/tags') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ models: [{ name: 'test-model' }] }))
+      return
+    }
+    if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+      const body = await new Promise((resolve) => {
+        let text = ''
+        req.on('data', (chunk) => { text += chunk })
+        req.on('end', () => resolve(JSON.parse(text)))
+      })
+      if (body.stream) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'from Ollama' } }] })}\n`)
+        res.end('data: [DONE]\n')
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'from Ollama' } }] }))
+      return
+    }
+    res.writeHead(404).end()
+  })
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => resolve({
+      origin: `http://127.0.0.1:${server.address().port}/`,
+      seen,
+      close: () => new Promise((resolve) => server.close(resolve))
+    }))
+  })
+}
+
+describe('window.llm on another server', function () {
+  let ollama
+
+  beforeEach(async function () { ollama = await startOllama() })
+  afterEach(async function () {
+    purgeLoaded()
+    await ollama.close()
+  })
+
+  it('still goes to Ollama, and never to the mesh', async function () {
+    // A profile saved before the built-in engine has no provider at all.
+    for (const provider of ['custom', undefined]) {
+      const { handlers, mesh } = await loadLLM({ llm: { provider, baseURL: ollama.origin, model: 'test-model' } })
+      const own = pageEvent(OWN)
+      expect(await handlers['llm-chat'](own, { messages })).to.deep.equal({ role: 'assistant', content: 'from Ollama' })
+      const { id } = await handlers['llm-chat-stream'](own, { messages })
+      expect(await readAll(handlers, own, id)).to.deep.equal([{ content: 'from Ollama' }])
+      expect(await handlers['llm-model-info'](own)).to.deep.equal({ model: 'test-model', vision: false })
+      expect(mesh.chats, String(provider)).to.have.length(0)
+      expect(mesh.plans, String(provider)).to.have.length(0)
+    }
+    expect(ollama.seen).to.include('POST /v1/chat/completions')
+  })
+})

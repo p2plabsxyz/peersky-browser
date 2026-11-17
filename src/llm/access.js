@@ -6,8 +6,8 @@ import {
   llmAccessFor,
   permissionOriginFromUrl,
   requestSitePermission
-} from './permissions.js'
-import { getIncognitoSession } from './session.js'
+} from '../permissions.js'
+import { getIncognitoSession } from '../session.js'
 
 /**
  * Whether the page behind an IPC event may use AI. PeerSky's own pages may.

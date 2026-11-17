@@ -42,7 +42,7 @@ function ollamaStub (onChat) {
 }
 
 async function loadLLM (origin) {
-  return esmock.strict('../../src/llm.js', {
+  return esmock.strict('../../src/llm/index.js', {
     electron: {
       ipcMain: { handle () {} },
       dialog: { showMessageBox: async () => ({ response: 1 }) },
@@ -56,7 +56,7 @@ async function loadLLM (origin) {
         }
       }
     },
-    '../../src/llm-access.js': { mayUseLLM: async () => true }
+    '../../src/llm/access.js': { mayUseLLM: async () => true }
   })
 }
 

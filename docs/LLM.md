@@ -1,63 +1,241 @@
-# Local LLMs in PeerSky
+# AI and LLMs
 
-Most “AI browsers” sit between you and the web, logging every prompt and response on their own servers. PeerSky does the opposite. It ships with a user-controlled LLM bridge so apps can talk to a model that runs on your own machine, not in someone else’s data center. This design is inspired by [Agregore’s AI and LLM APIs](https://agregore.mauve.moe/docs/ai).
+PeerSky gives its own pages and P2P apps a language model through
+`window.llm`, an API inspired by
+[Agregore's AI and LLM APIs](https://agregore.mauve.moe/docs/ai). AI is on
+from the start with the built-in engine: PeerSky runs models itself with
+[llama.cpp](https://github.com/ggml-org/llama.cpp), so there is nothing else
+to install. Ollama, OpenRouter or another server that works with OpenAI can
+be used instead, under Another server.
 
-P2P apps can use this bridge to generate text, code, or metadata, then publish the results directly over P2P protocols. No account, no tracking layer, just your browser, your model, and your peers.
+The settings are in Settings > AI / LLMs (`peersky://settings/llm`). The AI
+mesh, which pools the person's devices so they run models for each other,
+has its own page: [AI-Mesh.md](AI-Mesh.md).
 
-## Why run models locally?
+## Settings
 
-- **Privacy-first:** Prompts and generated data never leave your device unless you explicitly publish them.
-- **Offline friendly:** Once a model is pulled, it works even when you are disconnected—perfect for P2P and local-first apps.
-- **Resource-aware:** Smaller OSS models (e.g. 3B parameters) sip power compared to cloud APIs, cutting cost and footprint.
-- **Predictable costs:** You pay once in disk and CPU instead of paying per token or wiring every request through a commercial API.
-- **Native to P2P publishing:** Generated content can be shared over IPFS/Hyper directly from the p2p apps.
+Enable AI turns AI on or off: `window.llm`, PeerSky's AI apps and the local
+API. The AI mesh has a switch of its own, and stays on with AI off. New
+profiles have AI on, with the built-in engine and LLM Memory on. A profile
+from before the built-in engine whose AI settings are still the old defaults
+(AI off, Ollama with `qwen2.5-coder:3b`, memory off) moves to the same once,
+at its first start with it (`llmBuiltinV1`). Any other profile keeps its AI
+settings, with its server under Another server.
 
-## Enabling the LLM bridge
+Engine is Built in or Another server.
 
-1. Open `peersky://settings/llm`.
-2. Toggle **Enable Local LLM API**.
-3. Choose the **Base URL**, **API Key**, and **Model Name** you want to expose to apps.
-4. Save—PeerSky will auto-download the model if it is missing and notify you.
+Built in has:
 
-![AI & LLM Settings](./images/peersky-llm-settings.png)
+- Model: Automatic, which picks a model for each question (see
+  [AI-Mesh.md](AI-Mesh.md#automatic)); a model on this computer, with its
+  size; or a model only another device has, such as "Qwen3 8B on Studio".
+  Under it, the page says where the chosen model would run (Runs on this
+  computer, Runs on Studio, Runs split across 3 devices, Runs on a
+  stranger's computer in the public mesh) or why it cannot. For Automatic
+  that is where a short question would run. A plan that reads part of the
+  model from disk, because no device has the memory for all of it, adds
+  "from disk: slow", as in Runs on Studio from disk: slow. A model chosen
+  before stays chosen while no device has it, marked "not reachable now".
+- Get models, which opens Recommended for this computer and Search Hugging
+  Face (see Models).
+- On this computer: the models here, each with Delete, and Use a .gguf file.
+  With the local API and the AI mesh off, the engine waits for the first
+  chat, and Show models starts it sooner to list them.
+- Local API (see The local API).
 
-### Field reference
+Another server has Server URL, API Key and Model Name, and how to set up
+Ollama. LLM Memory and the AI mesh come after both.
 
-| Setting      | Purpose                                                                                       |
-|--------------|------------------------------------------------------------------------------------------------|
-| Base URL     | Endpoint for the LLM server. Defaults to `http://127.0.0.1:11434/` for Ollama.                |
-| API Key      | `ollama` for local installs, or your cloud token (e.g. OpenRouter).                           |
-| Model Name   | Model to expose (default `qwen2.5-coder:3b`). PeerSky will pull it if not present.            |
-| Logs button  | Opens real-time download and generation logs.                                                 |
+## The built-in engine
 
-> 💡 If PeerSky cannot reach Ollama it will show a one-time dialog with a shortcut to the Ollama installer. Change the base URL or API key to reset the warning.
+PeerSky runs llama.cpp from a process of its own, the AI mesh worker
+(`src/llm/mesh-worker.js`), so a crash in it never takes the browser down.
+The worker starts on first use: a chat, Get models in Settings, or the AI
+mesh turned on. At launch it starts only when the AI mesh is on, or when AI
+is on with the built-in engine, the local API is on and a model is on this
+computer. It stops when PeerSky quits. When and how it starts again is in
+[AI-Mesh.md](AI-Mesh.md#the-worker).
 
-Install Ollama from https://ollama.com/download.
+For a model a request needs, the worker starts llama.cpp's `llama-server`,
+which listens on 127.0.0.1 only, on a random port, behind a random key. One
+model is loaded at a time: asking for another unloads the first when it is
+idle, and while the first is still answering, the request goes to another
+device that has the model, or fails as busy. `llama-server` answers two
+requests at once, which share the context length (8192 tokens unless
+Context length, under the AI mesh's Advanced, says otherwise). After 5
+minutes without a request it lets go of the model's memory, and loads it
+again with the next one. With the AI mesh off, chats run on this computer
+and the engine talks to no one; searching and downloading models goes to
+Hugging Face.
 
-## Using cloud providers
+The model a chat uses is `llm.builtinModel`: a model's id, its Ollama-style
+name such as `qwen3.5-0.8b:q4_0`, or its name. Empty is Automatic, which
+asks the mesh for model `auto`.
 
-Local models are the default in PeerSky, but some developers/users still need access to fast or larger models during prototyping. For that reason, PeerSky also supports hosted providers. It simply gives app authors a way to plug in their own keys when they want more horsepower.
+PeerSky runs the llama.cpp build `@p2plabs/ai-mesh` pins (b12063), so every
+device in a mesh runs the same one. There are builds for macOS, Windows and
+Linux, on x64 and arm64: llama.cpp's Mac builds, which use Metal on Apple
+silicon, and its Vulkan builds for Windows and Linux. Packaged apps carry it
+in their resources folder (`Resources/llama` on a Mac): `beforePack` fetches
+the build for each target into `vendor/llama/<platform>-<arch>`,
+`extraResources` copies it, and `afterPack` fails the build unless it is
+there once and built for that target. A packaged app never downloads it,
+since its resources folder is read-only and signed. A development checkout
+runs it from `vendor/llama` after `npm run fetch:llama`, and otherwise
+downloads the same build into `<userData>/ai-mesh/cache/llama` on first use,
+checked against its SHA-256.
+
+## Models
+
+Models are GGUF files from Hugging Face. Get models offers two ways in.
+
+Recommended for this computer lists a few starter models converted by
+ggml-org that fit in what this computer can use, each with its size and
+what it is good at.
+
+Search Hugging Face finds up to 20 repositories with GGUF files, with their
+downloads. A repository opens to its quantizations, each with its size, how
+many parts it comes in, and whether it fits: Fits this computer, Fits with
+your mesh (this computer and the memory the person's other devices lend for
+split models), or Too big. A model needs about 15% more memory than its
+files, plus 512 MB. Downloading one that is too big asks first. A gated
+model, marked Needs a Hugging Face login, cannot be downloaded from PeerSky;
+a copy downloaded another way can be added with Use a .gguf file.
+
+A download shows its progress, with Cancel, which deletes what came. It
+needs its size plus 1 GB free on the disk, picks up where it stopped when
+the connection drops, and is checked against the SHA-256 Hugging Face lists
+for each file: a file that does not match is deleted. A download cut off by
+quitting PeerSky picks up where it was when it is chosen again, and parts of
+one nobody comes back to are deleted after a week.
+
+Use a .gguf file adds a model file already on this computer, or the first
+file of a model in parts. PeerSky reads it once for its SHA-256, which takes
+a while for a big file and shows as progress, and runs it from where it is.
+Delete removes a downloaded model's files, and only forgets an added file.
+
+A model's id is the SHA-256 of its first file, so the same file from any
+repository is the same model. Models live in `<userData>/ai-mesh/models`,
+one folder per downloaded model, listed in `index.json`. Reset P2P Data
+keeps them. P2P data's Storage used does not count them; their sizes are
+under On this computer.
+
+A checksum proves a file is the one Hugging Face lists, not that the model
+is safe or does what its name says. llama.cpp reads every model it loads,
+so models should come from publishers the person trusts.
+
+## The local API
+
+The local API lets other programs on this computer use the built-in engine,
+the way they use Ollama. It is on by default at
+`http://127.0.0.1:11435/v1`, which the Local API row shows with Copy. The
+port can be changed there (1024 to 65535), and the row says so when another
+program holds it. It runs while AI is on with the built-in engine, whenever
+the engine does: from launch when a model is on this computer or the AI mesh
+is on, and otherwise once something needs the engine, such as a chat or Get
+models. Ollama's own port is 11434, so both can run at once.
+
+It speaks both the OpenAI API and the Ollama API:
+
+| OpenAI | Ollama |
+| --- | --- |
+| `GET /v1/models`, `GET /v1/models/{name}` | `GET /api/tags`, `POST /api/show`, `GET /api/ps` |
+| `POST /v1/chat/completions` | `POST /api/chat` |
+| `POST /v1/completions` | `POST /api/generate` |
+| | `GET /api/version`, `POST /api/pull` |
+
+Models are named the Ollama way, `family:tag`, from the file name:
+`Qwen3.5-0.8B-Q4_0.gguf` is `qwen3.5-0.8b:q4_0`. Models that only another
+device of the mesh has are listed too. Leaving out `model` takes this
+computer's first model, or the first one the mesh can run, and `auto`
+picks one by the request, as Automatic does. `/api/pull`
+downloads nothing: models come from Settings. Embeddings answer 501.
+
+A request is planned like a chat in PeerSky: with the AI mesh on it can run
+on the person's other devices, and with Use public devices when mine can't
+on, on strangers' devices. The `X-AI-Mesh-Route` header of each answer says
+where it ran. At most 16 requests run at once, and a body may be 32 MiB.
+
+Using it:
+
+- OpenAI SDKs and tools such as Cline, Zed or LangChain: base URL
+  `http://127.0.0.1:11435/v1`, with any API key.
+- VS Code: the Ollama extension takes `http://127.0.0.1:11435` as its
+  `ollama.endpoint`. GitHub Copilot can use it as an OpenAI-compatible
+  endpoint, `http://127.0.0.1:11435/v1`, with any API key that is not
+  empty.
+- Continue: a model with `provider: ollama` and
+  `apiBase: http://127.0.0.1:11435`, or `provider: openai` and
+  `apiBase: http://127.0.0.1:11435/v1`.
+- Open WebUI: an Ollama connection to `http://127.0.0.1:11435`. From a
+  container in Docker Desktop, `http://host.docker.internal:11435`.
+
+```yaml
+# Continue, config.yaml
+models:
+  - name: PeerSky
+    provider: ollama
+    model: qwen3.5-0.8b:q4_0
+    apiBase: http://127.0.0.1:11435
+```
+
+```sh
+curl http://127.0.0.1:11435/v1/chat/completions \
+  -d '{"messages":[{"role":"user","content":"Hello"}]}'
+```
+
+Who can reach it:
+
+- It listens on 127.0.0.1 only. Other computers use the mesh, not this port.
+- The `Host` header must name this computer, which stops DNS rebinding.
+- A browser page can call it only from a page served on this computer
+  (`http://` or `https://` on `localhost`, `127.0.0.1` or `[::1]`, any port)
+  or from an editor's own pages (`vscode-webview://`, `vscode-file://`,
+  `app://`, `tauri://`). Every other page gets 403: websites, local files,
+  and `hyper://`, `ipfs://` and the other peer-to-peer pages PeerSky opens.
+- PeerSky sets no API key, so any program on this computer can use it,
+  other accounts on a shared computer included. Turn it off in Settings
+  when that matters.
+
+The rest, with the errors it answers, is in the ai-mesh repository's
+`docs/local-api.md`.
+
+## Another server
+
+Another server sends every request to the server in Server URL, Ollama on
+`http://127.0.0.1:11434/` by default with the model `qwen2.5-coder:3b`.
+Saving a model Ollama does not have pulls it, with its progress on the
+page. If PeerSky cannot reach Ollama it shows a dialog once, with a link to
+the Ollama installer (https://ollama.com/download); changing the Server URL
+or API Key lets it show again.
+
+Some people want a faster or larger hosted model while they build. With an
+OpenRouter key, the settings look like this:
 
 ```json
 {
   "llm": {
     "enabled": true,
-  "baseURL": "https://openrouter.ai/api/v1/",
-  "apiKey": "sk-or-...",
-  "model": "anthropic/claude-4.5-sonnet"
+    "provider": "custom",
+    "baseURL": "https://openrouter.ai/api/v1/",
+    "apiKey": "sk-or-...",
+    "model": "anthropic/claude-4.5-sonnet"
   }
 }
 ```
 
-Cloud providers skip the download step but the rest of the API is identical.
+A hosted model needs no download, and the rest of the API is the same. The
+API key is stored encrypted with the system's safe storage when it has one.
 
 ## Examples of LLM usage in P2P apps
+
 ![AI Editor](./images/peersky-llm-editor.png)
 ![AI Chat](./images/peersky-llm-chat.png)
 
 ## Developer API
 
-PeerSky exposes the bridge through `window.llm` in P2P apps (see `src/pages/unified-preload.js`). All calls run in the renderer and forward to Electron via IPC.
+PeerSky exposes the bridge through `window.llm` (see
+`src/pages/unified-preload.js`). The calls go to the main process over IPC.
 
 ### Detect support
 
@@ -65,9 +243,12 @@ PeerSky exposes the bridge through `window.llm` in P2P apps (see `src/pages/unif
 if (await window.llm?.isSupported()) {
   // safe to use the API
 } else {
-  alert('This experience requires the PeerSky LLM bridge.');
+  alert('This experience requires the PeerSky LLM bridge.')
 }
 ```
+
+`isSupported()` says whether AI is on, and never asks the person (see
+Security and permission).
 
 ### Chat completions (promise)
 
@@ -75,98 +256,157 @@ if (await window.llm?.isSupported()) {
 const messages = [
   { role: 'system', content: 'You help authors polish blog posts.' },
   { role: 'user', content: 'Improve this headline: Local-first Markdown workflows' }
-];
+]
 
 const { role, content } = await window.llm.chat({
   messages,
   temperature: 0.6,
   maxTokens: 512
-});
+})
 ```
 
 ### Chat completions (streaming)
 
 ```js
-const output = document.querySelector('#draft');
+const output = document.querySelector('#draft')
 const messages = [
   { role: 'user', content: 'Generate a three paragraph summary of PeerSky.' }
-];
+]
 
 for await (const chunk of window.llm.chat({ messages })) {
-  const delta = chunk?.content || '';
-  output.textContent += delta;
+  output.textContent += chunk?.content || ''
 }
 ```
 
+Each chunk is an OpenAI delta. `maxTokens` is 2048 unless the call sets it.
+On the built-in engine, a model that can think before it answers is asked
+to answer straight away, unless the call passes `think: true`: then its
+thinking streams first as `reasoning_content`, and the promise form returns
+it on the message too. Another server is sent no `think`.
+
+With the built-in engine, breaking out of the loop stops the request at
+once, on whichever device runs it. A page that reloads, goes to another
+page or closes stops its streams too.
+
+With the built-in engine, the first chunk on PeerSky's own pages also
+carries `route`, where the answer runs: `{ mode, executor, executorName,
+local, public, stages }`, with `mode` either `delegate` (one device) or
+`pipeline` (split), `public` true on a stranger's device, and `stages` the
+devices it runs on, each with its `name`. With Automatic it also has
+`choice`, the model picked and why: `{ model: { id, name, alias }, tier,
+level, reasons }`. Other pages never get it: it names the person's devices
+and carries their public keys.
+
+When the device running an answer stops after the answer has begun, another
+device with the same model carries it on from where it stopped (see
+[AI-Mesh.md](AI-Mesh.md#when-a-device-fails)). The page reads the rest of
+the answer in the same stream, with nothing missing or said twice. On
+PeerSky's own pages one chunk then carries `recovered`: `{ from, fromName,
+to, toName, afterTokens, code }`. Other pages get an empty chunk there, as
+they do for the route.
+
 ### Text completion helper
 
-`window.llm.complete(prompt, options)` is a convenience wrapper that builds a single-message chat under the hood.
+`window.llm.complete(prompt, options)` builds a single-message chat. Its
+stream yields the answer as strings instead of deltas, without any
+thinking, and awaited it returns the message, as `chat` does.
 
 ```js
-const tagline = await window.llm.complete('PeerSky is a browser that', {
+const { content: tagline } = await window.llm.complete('PeerSky is a browser that', {
   temperature: 0.7,
   maxTokens: 64
-});
+})
 ```
+
+### Errors
+
+A call rejects with a message a page can show:
+
+- `LLM API is disabled` while AI is off.
+- `AI is blocked on this page. Allow it in the site panel by the address
+  bar.` after the person said no.
+- `No model yet. Choose one in Settings > AI / LLMs.` with the built-in
+  engine and no model on this computer or in the mesh.
+- `None of your models can read pictures. Send the question without the
+  picture.` when Automatic finds no model for a question with a picture.
+- `AI stopped. It starts again on the next request.` when the AI mesh worker
+  stopped in the middle of a request, and `AI stopped after failing several
+  times. Restart PeerSky to try again.` when it keeps stopping.
+- Otherwise, on the built-in engine, the AI mesh's own message, such as why
+  no device can run the model now.
+
+PeerSky's AI apps also read `window._llmBridge.modelInfo()`: which model
+answers (`model`), whether it takes pictures (`vision`, always false on the
+built-in engine), and on PeerSky's own pages where it runs (`route`). With
+Automatic, `model` is the one a short question gets, and PeerSky's own
+pages also get `elsewhere: true` when other questions may go to models on
+the person's other devices.
 
 ## LLM Memory API
 
-PeerSky includes opt-in local memory so apps can remember prompts and responses across sessions. Memory is **off by default** and never leaves the device unless you explicitly publish it.
-
-### Enable memory
-
-Go to `peersky://settings/llm` and toggle **Enable LLM Memory**. All reads and writes are gated by this flag.
-
-Clearing P2P data (`Settings → P2P data → Reset P2P Data`) also wipes `llm.json`.
+PeerSky keeps a memory of prompts and responses on this computer, in
+`<userData>/llm.json`, so apps can pick a conversation up again. It is on
+for new profiles, and LLM Memory in Settings > AI / LLMs turns it off: then
+nothing is saved and nothing is listed, and `clear` still works. The file
+stays on this computer, though a conversation an app picks up again goes
+with its next prompt, wherever that runs (see Where prompts go). An
+incognito window keeps nothing in it, and Reset P2P Data deletes it.
 
 ### `window.llmMemory`
 
-Available to PeerSky's own pages only: the built-in pages and the apps under `peersky://p2p/`. An app added under `peersky://myapps/` came from somewhere else, so it cannot read or clear the memory, and neither can other pages that get `window.llm`. The main process checks the calling page too (`src/llm-memory.js`).
+Available to PeerSky's own pages only: the built-in pages and the apps under
+`peersky://p2p/`. An app added under `peersky://myapps/` came from somewhere
+else, so it cannot read or clear the memory, and neither can other pages
+that get `window.llm`. The main process checks the calling page too
+(`src/llm/memory.js`).
 
 #### Check if enabled
 
 ```js
-const on = await window.llmMemory?.isEnabled();
+const on = await window.llmMemory?.isEnabled()
 ```
 
 #### Save an entry
 
 ```js
 await window.llmMemory.add({
-  appId:     'my-app',
+  appId: 'my-app',
   sessionId: 'abc123',
-  role:      'user',
-  content:   'Hello!',
-  model:     'qwen2.5-coder:3b',
-  ts:        new Date().toISOString()
-});
+  role: 'user',
+  content: 'Hello!',
+  model: 'qwen3.5-0.8b:q4_0',
+  ts: new Date().toISOString()
+})
 ```
+
+An entry may also carry `meta`, an object kept as it is. AI Chat keeps there
+where each answer ran, by device name.
 
 #### List entries
 
 ```js
-const entries = await window.llmMemory.list({ appId: 'my-app', limit: 50 });
-const thread = await window.llmMemory.list({ sessionId: 'abc123' });
-const hits = await window.llmMemory.list({ search: 'stardust' });
+const entries = await window.llmMemory.list({ appId: 'my-app', limit: 50 })
+const thread = await window.llmMemory.list({ sessionId: 'abc123' })
+const hits = await window.llmMemory.list({ search: 'stardust' })
 ```
 
 #### List sessions (for sidebar / history UI)
 
-Returns one metadata object per unique `sessionId`, sorted newest first.
+Returns one metadata object per unique `sessionId`, newest first.
 
 ```js
-const sessions = await window.llmMemory.listSessions({ appId: 'my-app', limit: 100 });
+const sessions = await window.llmMemory.listSessions({ appId: 'my-app', limit: 100 })
 // Each session: { sessionId, appId, title, ts, model, messageCount }
 ```
 
-The `title` is automatically derived from the first user message in that session.
+The `title` comes from the first user message in that session.
 
 #### Clear memory
 
 ```js
-await window.llmMemory.clear();
-await window.llmMemory.clear({ appId: 'my-app' });
-await window.llmMemory.clear({ sessionId: 'abc123' });
+await window.llmMemory.clear()
+await window.llmMemory.clear({ appId: 'my-app' })
+await window.llmMemory.clear({ sessionId: 'abc123' })
 ```
 
 ### Storage limits
@@ -191,28 +431,74 @@ Listen for selection events:
 
 ```js
 document.querySelector('llm-history').addEventListener('select-session', (e) => {
-  const { sessionId, entries } = e.detail;
-});
+  const { sessionId, entries } = e.detail
+})
 ```
+
+## Where prompts go
+
+- Built in, with the AI mesh off: this computer only.
+- Built in, with the AI mesh on: this computer or another of the person's
+  devices, whichever the mesh picks. The device that runs a request reads
+  it. In a split, the text stays on the head, and the other devices see what
+  the model makes of it along the way.
+- With Use public devices when mine can't on: strangers' devices too, which
+  read what they run.
+- Another server: that server. OpenRouter and other hosted services work
+  under their own policies.
+
+Requests to the local API go the same way. Hugging Face sees the searches
+and downloads made in Get models, and the IP address they come from.
+PeerSky's log never holds prompts or replies.
 
 ## Security and permission
 
-- `window.llm` is exposed to PeerSky's own pages (`peersky://*`), P2P pages (`hyper://`, `ipfs://`, `ipns://`, `hs://`), local files, apps added under `peersky://myapps`, and pages on `localhost` and `agregore.mauve.moe`. Other websites never get it. The Hyperdrive app's Files, Photos and Videos views (`peersky://p2p/hyperdrive/files/`, `photos/`, `videos/` and `viewer/`) do not get it either: they allow no inline scripts, and an inline script is how the preload adds it.
-- PeerSky's own pages use it without asking. Every other page asks first, once per site, in the same prompt as camera or location: anyone can publish a `hyper://` or `ipfs://` page, and with a cloud model every prompt can cost money. The answer shows under **AI** in the site panel by the address bar and on the site settings page, where it can be changed.
-- `isSupported()` never shows the prompt. It says whether AI is on, or `false` on a page that was blocked, so a page can offer AI before asking; the prompt comes with the first `chat` or `complete`. A refused call rejects with an error.
-- The check runs in the main process ([src/llm-access.js](../src/llm-access.js)) against the frame that made the call, so a page cannot get around it from its own scripts.
+- `window.llm` is exposed to PeerSky's own pages (`peersky://*`), P2P pages
+  (`hyper://`, `ipfs://`, `ipns://`, `hs://`), local files, apps added under
+  `peersky://myapps`, and pages on `localhost` and `agregore.mauve.moe`.
+  Other websites never get it. The Hyperdrive app's Files, Photos and Videos
+  views (`peersky://p2p/hyperdrive/files/`, `photos/`, `videos/` and
+  `viewer/`) do not get it either: they allow no inline scripts, and an
+  inline script is how the preload adds it.
+- PeerSky's own pages use it without asking. Every other page asks first,
+  once per site, in the same prompt as camera or location: anyone can
+  publish a `hyper://` or `ipfs://` page, and with a hosted model every
+  prompt can cost money. The answer shows under AI in the site panel by the
+  address bar and on the site settings page, where it can be changed.
+- `isSupported()` never shows the prompt. It says whether AI is on, or
+  `false` on a page that was blocked, so a page can offer AI before asking;
+  the prompt comes with the first `chat` or `complete`. A refused call
+  rejects with an error.
+- The check runs in the main process (`src/llm/access.js`) against the frame
+  that made the call, so a page cannot get around it from its own scripts.
+- A stream belongs to the page that opened it: only that page can read or
+  stop it.
 
-## File reference
+## Implementation
 
-| File | Purpose |
-|------|---------|
-| [src/llm.js](../src/llm.js) | Electron main-process bridge to Ollama/OpenRouter with dialogs & downloads |
-| [src/llm-access.js](../src/llm-access.js) | Decides which pages may use `window.llm`, asking once per site |
-| [src/llm-memory.js](../src/llm-memory.js) | Electron main-process IPC handlers for `llm.json` read/write/prune |
-| [src/pages/unified-preload.js](../src/pages/unified-preload.js) | Exposes `window.llm` and `window.llmMemory` to trusted pages via contextBridge |
-| [src/pages/settings.html](../src/pages/settings.html) | UI for LLM config and memory opt-in toggle |
-| [src/pages/static/js/settings.js](../src/pages/static/js/settings.js) | Renderer logic for saving LLM settings and tracking downloads |
-| [src/pages/p2p/ai-chat/index.html](https://github.com/p2plabsxyz/ai-chat/blob/main/index.html) | AI Chat with ChatGPT-style session sidebar |
-| [src/pages/p2p/p2pmd/ai-generator.js](https://github.com/p2plabsxyz/p2pmd/blob/main/ai-generator.js) | P2PMD AI generator with History button |
-| [src/pages/p2p/peerpad/ai-generator.js](https://github.com/p2plabsxyz/peerpad/blob/main/ai-generator.js) | PeerPad AI generator with History button |
-| [src/pages/p2p/components/llm-history.js](../src/pages/p2p/components/llm-history.js) | Reusable `<llm-history>` web component |
+- `src/llm/index.js`: the main process side of `window.llm`, for the
+  built-in engine and for another server, with Ollama's model pulls and
+  dialog.
+- `src/llm/mesh.js` and `src/llm/mesh-worker.js`: the built-in engine, its
+  models, the local API and the AI mesh ([AI-Mesh.md](AI-Mesh.md)).
+- `src/llm/access.js`: decides which pages may use `window.llm`, asking once
+  per site.
+- `src/llm/memory.js`: the `llm.json` reads, writes and pruning.
+- `src/settings-manager.js`: the `llm` settings, and the move to the
+  built-in engine.
+- `src/pages/unified-preload.js`: `window.llm`, `window.llmMemory`, and
+  `electronAPI.aiMesh` for the settings page.
+- `src/pages/settings.html`, `src/pages/static/js/settings.js` and
+  `src/pages/static/js/ai-mesh-settings.js`: Settings > AI / LLMs.
+- `scripts/fetch-llama.js`, `scripts/beforePack.js` and
+  `scripts/afterPack.js`: llama.cpp in the app.
+- [AI Chat](https://github.com/p2plabsxyz/ai-chat/blob/main/index.html)
+  (`src/pages/p2p/ai-chat`): chat with a session sidebar, and where answers
+  run in its header.
+- [P2PMD's AI generator](https://github.com/p2plabsxyz/p2pmd/blob/main/ai-generator.js)
+  and [PeerPad's](https://github.com/p2plabsxyz/peerpad/blob/main/ai-generator.js),
+  each with a History button.
+- `src/pages/p2p/components/llm-history.js`: the `<llm-history>` component.
+- `test/llm/`: `window.llm` on both engines, who may use it and its memory,
+  the AI mesh worker and its IPC, the settings and their page, and the
+  llama.cpp packaging.

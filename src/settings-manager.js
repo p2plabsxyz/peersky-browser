@@ -16,6 +16,7 @@ import { bumpCacheEpoch } from './protocols/hyperdrive-views.js'
 import { getPagesPath } from './protocols/pages-path.js'
 import { getBrowserSession } from './session.js'
 import { isSearchTemplate } from './utils.js'
+import { AI_MESH_DEFAULTS, mergeAiMesh, validateAiMesh, isUntouchedOldLLM } from './llm/mesh-settings.js'
 
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json')
 const DEBUG_LOG = path.join(os.homedir(), '.peersky', 'debug.log')
@@ -79,12 +80,20 @@ const DEFAULT_SETTINGS = {
   memorySaverExclusions: ['peersky://p2p/*'],
   onboardingCompleted: false,
   llm: {
-    enabled: false,
+    enabled: true,
+    // builtin: PeerSky's own llama.cpp engine and AI mesh. custom: the server
+    // in baseURL, such as Ollama or OpenRouter.
+    provider: 'builtin',
     baseURL: 'http://127.0.0.1:11434/',
     apiKey: 'ollama',
     model: 'qwen2.5-coder:3b',
-    memoryEnabled: false
-  }
+    // The built-in engine's model: an id or alias, empty for the default.
+    builtinModel: '',
+    memoryEnabled: true
+  },
+  // Set once a profile has been moved to the built-in engine (loadSettings).
+  llmBuiltinV1: true,
+  aiMesh: { ...AI_MESH_DEFAULTS }
 }
 
 let isClearingBrowserCache = false
@@ -201,11 +210,15 @@ async function resetP2PData ({ resetIdentities = false } = {}) {
   // Wipe internal P2P User App Registry data and cleanly re-sync it
   await p2pAppRegistry.reset()
 
+  // The AI mesh's keys and meshes go with the P2P identity; downloaded
+  // models stay, they are large and hold nothing about the person.
+  await fs.rm(path.join(USER_DATA, 'ai-mesh', 'state'), { recursive: true, force: true }).catch(() => {})
+
   // Wipe LLM memory file and invalidate in-memory cache
   const llmMemoryFile = path.join(USER_DATA, 'llm.json')
   await fs.rm(llmMemoryFile, { force: true }).catch(() => {})
   try {
-    const llmMem = await import('./llm-memory.js')
+    const llmMem = await import('./llm/memory.js')
     llmMem.resetCache?.()
   } catch {}
 
@@ -665,11 +678,16 @@ class SettingsManager {
           // Only keep the fields we need
           this.settings.llm = {
             enabled: llmSettings.enabled || false,
+            // Saved before the built-in engine existed: the server it named.
+            provider: llmSettings.provider === 'builtin' || llmSettings.provider === 'custom' ? llmSettings.provider : 'custom',
             baseURL: llmSettings.baseURL || DEFAULT_SETTINGS.llm.baseURL,
             apiKey: this.decryptApiKey(llmSettings.apiKey || DEFAULT_SETTINGS.llm.apiKey),
             model: llmSettings.model || DEFAULT_SETTINGS.llm.model,
+            builtinModel: typeof llmSettings.builtinModel === 'string' ? llmSettings.builtinModel.slice(0, 200) : '',
             memoryEnabled: typeof llmSettings.memoryEnabled === 'boolean' ? llmSettings.memoryEnabled : false
           }
+        } else if (key === 'aiMesh') {
+          this.settings.aiMesh = mergeAiMesh(loaded.aiMesh)
         } else {
           this.settings[key] = loaded[key]
         }
@@ -678,12 +696,28 @@ class SettingsManager {
       // Every profile from before v1 has horizontal tabs written down, chosen or
       // not, because the whole settings object is saved. Each moves to the v1
       // layout once; whatever it picks after that is kept.
+      let migrated = false
       if (loaded && loaded.tabLayoutV1 !== true) {
         this.settings.verticalTabs = true
         this.settings.keepTabsExpanded = true
         this.settings.tabLayoutV1 = true
-        await this.saveSettings()
+        migrated = true
       }
+
+      // AI comes on with the built-in engine, memory on, for profiles that
+      // never set it up: their llm is still exactly the old default. Anyone
+      // who chose a server or turned AI on or off keeps that, on 'custom'.
+      if (loaded && loaded.llmBuiltinV1 !== true) {
+        if (!loaded.llm || isUntouchedOldLLM(loaded.llm)) {
+          this.settings.llm = { ...this.settings.llm, enabled: true, provider: 'builtin', memoryEnabled: true }
+        }
+        this.settings.llmBuiltinV1 = true
+        migrated = true
+      }
+      // One write for every move above: a dropped concurrent save (isSaving)
+      // could otherwise lose one of them.
+      if (migrated) await this.saveSettings()
+      if (!this.settings.aiMesh) this.settings.aiMesh = mergeAiMesh(null)
 
       logDebug(`Settings loaded successfully: ${Object.keys(loaded).length} keys`)
       return this.settings
@@ -695,7 +729,7 @@ class SettingsManager {
       }
 
       // Use defaults and create initial file
-      this.settings = { ...DEFAULT_SETTINGS }
+      this.settings = { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm }, aiMesh: { ...DEFAULT_SETTINGS.aiMesh } }
       await this.saveSettings()
       return this.settings
     }
@@ -761,7 +795,6 @@ class SettingsManager {
       memorySaverExclusions: (v) => Array.isArray(v) && v.every(ex => typeof ex === 'string'),
       onboardingCompleted: (v) => typeof v === 'boolean',
       llm: (v) => {
-        // Validate LLM settings object (simplified for Ollama-only)
         if (typeof v !== 'object' || v === null) return false
 
         // Check required fields
@@ -770,9 +803,13 @@ class SettingsManager {
         if (typeof v.apiKey !== 'string') return false
         if (typeof v.model !== 'string') return false
         if (v.memoryEnabled !== undefined && typeof v.memoryEnabled !== 'boolean') return false
+        if (v.provider !== undefined && v.provider !== 'builtin' && v.provider !== 'custom') return false
+        if (v.builtinModel !== undefined && (typeof v.builtinModel !== 'string' || v.builtinModel.length > 200)) return false
 
         return true
-      }
+      },
+      llmBuiltinV1: (v) => typeof v === 'boolean',
+      aiMesh: (v) => validateAiMesh(v)
     }
 
     const validator = validators[key]
@@ -854,6 +891,11 @@ class SettingsManager {
             })
           }
         })
+      } else if (key === 'aiMesh' || key === 'llm') {
+        // A dynamic import: src/llm/mesh.js imports this file.
+        import('./llm/mesh.js')
+          .then((mesh) => mesh.applyAiMeshSettings())
+          .catch((error) => logDebug(`AI mesh settings not applied: ${error.message}`))
       } else if (key === 'customSearchTemplate') {
         windows.forEach((window) => {
           if (window && !window.isDestroyed()) {

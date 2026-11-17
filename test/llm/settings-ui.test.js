@@ -1,0 +1,910 @@
+import { expect } from 'chai'
+import { readFileSync } from 'fs'
+import path from 'path'
+import vm from 'vm'
+import { fileURLToPath } from 'url'
+import { AI_MESH_DEFAULTS as MAIN_DEFAULTS, validateAiMesh } from '../../src/llm/mesh-settings.js'
+import {
+  AI_MESH_DEFAULTS,
+  MEMORY_LIMITS,
+  NUMBER_FIELDS,
+  actionText,
+  apiAddress,
+  apiProblem,
+  applyDownload,
+  buildAiMesh,
+  checkAiMeshValue,
+  cleanError,
+  createAiMeshSettings,
+  describeDevice,
+  deviceStatus,
+  downloadKey,
+  downloadPercent,
+  downloadText,
+  downloadTitle,
+  fitLabel,
+  formatBytes,
+  formatCount,
+  formatLatency,
+  isDownloaded,
+  isMeshCode,
+  meshDevices,
+  meshName,
+  meshSummary,
+  mergeDownloads,
+  modelLabel,
+  modelOptions,
+  modelPlace,
+  normalizeCode,
+  parseNumberField,
+  planText,
+  quantRows
+} from '../../src/pages/static/js/ai-mesh-settings.js'
+
+// Settings > AI / LLMs: the built-in engine's models, its local API and the
+// AI mesh (src/pages/static/js/ai-mesh-settings.js), and the llm fields
+// settings.js saves for it. The page itself is checked in a browser; these
+// are the parts that decide what it shows and what it saves.
+
+const PAGES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages')
+const read = (file) => readFileSync(path.join(PAGES, file), 'utf8')
+const GiB = 1024 ** 3
+
+describe('Settings, AI: what the page saves for the AI mesh', function () {
+  it('starts from the same defaults as the main process', function () {
+    expect(AI_MESH_DEFAULTS).to.deep.equal(MAIN_DEFAULTS)
+    expect(Object.isFrozen(AI_MESH_DEFAULTS)).to.equal(true)
+  })
+
+  // The page refuses what settings-manager.js would refuse, and nothing else,
+  // so a refusal shows next to the field rather than as a failed save.
+  // [field, values to try]
+  const SAMPLES = [
+    ['enabled', [true, false, 'true', 1, null]],
+    ['name', ['', 'Studio', 'Living room PC’s GPU', 'x'.repeat(64), 'x'.repeat(65), 'two\nlines', 'tab\there', 'del\u007f', 42, null]],
+    ['share', [true, false, 'false', 0]],
+    ['shareStage', [true, 'yes', undefined]],
+    ['memoryLimitGB', [0, 4, 128, 4096, -1, 4097, 1.5, '8', NaN, null]],
+    ['pluggedInOnly', [true, false, 1]],
+    ['publicUse', [false, 'true']],
+    ['publicServe', [true, 0]],
+    ['publicTopic', ['', 'peersky', 'my.mesh_1 two-3', 'x'.repeat(64), 'x'.repeat(65), 'a/b', '<b>', 'emoji 🙂', 'a\nb', 7]],
+    ['mode', ['auto', 'delegate', 'pipeline', 'split', 'Auto', '', null]],
+    ['contextLength', [512, 8192, 1048576, 511, 1048577, 8192.5, '8192', Infinity]],
+    ['lambda', [0, 1, 2.5, 100, -0.1, 100.1, NaN, Infinity, '1']],
+    ['alpha', [0, 0.5, 100, -1, 101, NaN]],
+    ['beta', [0, 0.5, 100, -1, 101, Infinity, null]],
+    ['maxLatencyMs', [1, 250, 60000, 0, 60001, -5, NaN, '250']],
+    ['maxStageLatencyMs', [1, 25, 60000, 0, 60001, Infinity]],
+    ['minTrust', [0, 0.5, 1, -0.01, 1.01, NaN, '0']],
+    ['api', [true, false, 'on', 1]],
+    ['apiPort', [1024, 11435, 65535, 1023, 65536, 0, 11435.5, '11435', -1]]
+  ]
+
+  for (const [field, values] of SAMPLES) {
+    it(`checks ${field} as settings-manager.js does`, function () {
+      for (const value of values) {
+        const pageAccepts = checkAiMeshValue(field, value) === null
+        expect(pageAccepts, `${field} = ${JSON.stringify(value)}`).to.equal(validateAiMesh({ [field]: value }))
+      }
+    })
+  }
+
+  it('covers every field, and refuses one it does not know', function () {
+    expect(SAMPLES.map(([field]) => field).sort()).to.deep.equal(Object.keys(MAIN_DEFAULTS).sort())
+    expect(checkAiMeshValue('evil', true)).to.be.a('string')
+    expect(checkAiMeshValue('constructor', {})).to.be.a('string')
+  })
+
+  it('sends the whole object, with the change, and nothing settings-manager.js would refuse', function () {
+    const saved = { ...AI_MESH_DEFAULTS, enabled: true, name: 'Studio' }
+    const next = buildAiMesh(saved, { share: false })
+    expect(next).to.deep.equal({ ...saved, share: false })
+    expect(Object.keys(next)).to.deep.equal(Object.keys(AI_MESH_DEFAULTS))
+    expect(validateAiMesh(next)).to.equal(true)
+    // A field from somewhere else, or a bad value read back, never goes out.
+    const odd = buildAiMesh({ ...saved, evil: 1, contextLength: 'big', __proto__: { polluted: true } }, { apiPort: 11436 })
+    expect(odd).to.not.have.property('evil')
+    expect(odd.contextLength).to.equal(AI_MESH_DEFAULTS.contextLength)
+    expect(odd.apiPort).to.equal(11436)
+    expect(validateAiMesh(odd)).to.equal(true)
+    expect(buildAiMesh(undefined)).to.deep.equal({ ...AI_MESH_DEFAULTS })
+    expect(buildAiMesh(null, { mode: 'pipeline' }).mode).to.equal('pipeline')
+  })
+
+  it('reads typed numbers, and says the range when one does not fit', function () {
+    expect(parseNumberField('contextLength', ' 16384 ')).to.deep.equal({ value: 16384 })
+    expect(parseNumberField('alpha', '0.25')).to.deep.equal({ value: 0.25 })
+    expect(parseNumberField('maxLatencyMs', '1e3')).to.deep.equal({ value: 1000 })
+    expect(parseNumberField('apiPort', '80').error).to.equal('Use a whole number from 1024 to 65535.')
+    expect(parseNumberField('contextLength', '8192.5').error).to.equal('Use a whole number from 512 to 1048576.')
+    expect(parseNumberField('minTrust', '2').error).to.equal('Use a number from 0 to 1.')
+    expect(parseNumberField('lambda', '').error).to.be.a('string')
+    expect(parseNumberField('lambda', 'abc').error).to.be.a('string')
+    expect(parseNumberField('name', '1').error).to.be.a('string')
+    for (const [key, spec] of Object.entries(NUMBER_FIELDS)) {
+      expect(parseNumberField(key, String(spec.min)).value, key).to.equal(spec.min)
+      expect(parseNumberField(key, String(spec.max)).value, key).to.equal(spec.max)
+    }
+  })
+
+  // electronAPI.settings as settings-manager.js answers: get gives the saved
+  // object, set checks it and keeps it. Each set takes a moment, as the IPC
+  // and the file write do.
+  function settingsStore (saved = { ...AI_MESH_DEFAULTS }) {
+    const store = { saved, sets: [], failSets: 0, failGets: 0, getDelay: 0, busy: 0, overlapped: false }
+    store.get = async (key) => {
+      expect(key).to.equal('aiMesh')
+      if (store.getDelay) await new Promise((resolve) => setTimeout(resolve, store.getDelay))
+      if (store.failGets > 0) {
+        store.failGets--
+        throw new Error("Error invoking remote method 'settings-get': Error: boom")
+      }
+      return structuredClone(store.saved)
+    }
+    store.set = async (key, value) => {
+      expect(key).to.equal('aiMesh')
+      if (++store.busy > 1) store.overlapped = true
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      store.busy--
+      store.sets.push(structuredClone(value))
+      if (store.failSets > 0) {
+        store.failSets--
+        throw new Error("Error invoking remote method 'settings-set': Error: boom")
+      }
+      if (!validateAiMesh(value)) throw new Error('Invalid value for aiMesh')
+      store.saved = structuredClone(value)
+      return { success: true }
+    }
+    return store
+  }
+
+  function meshSettingsOn (store) {
+    const shown = []
+    const settings = createAiMeshSettings({ get: store.get, set: store.set, onchange: (value) => shown.push(value) })
+    return { settings, shown }
+  }
+
+  it('reads the saved settings, with defaults for what is missing or bad', async function () {
+    const store = settingsStore({ enabled: true, name: 'Studio', contextLength: 'big', evil: 1 })
+    const { settings, shown } = meshSettingsOn(store)
+    expect(settings.loaded).to.equal(false)
+    expect(settings.value).to.deep.equal({ ...AI_MESH_DEFAULTS })
+    expect(await settings.load()).to.equal(true)
+    expect(settings.loaded).to.equal(true)
+    expect(settings.value).to.deep.equal({ ...AI_MESH_DEFAULTS, enabled: true, name: 'Studio' })
+    expect(shown.at(-1)).to.equal(settings.value)
+  })
+
+  it('shows a change at once and saves the whole object', async function () {
+    const store = settingsStore({ ...AI_MESH_DEFAULTS, enabled: true, name: 'Studio' })
+    const { settings } = meshSettingsOn(store)
+    await settings.load()
+    const saving = settings.save({ share: false })
+    expect(settings.value.share).to.equal(false)
+    await saving
+    expect(store.sets).to.deep.equal([{ ...AI_MESH_DEFAULTS, enabled: true, name: 'Studio', share: false }])
+    expect(store.saved.share).to.equal(false)
+  })
+
+  it('puts a change back when it does not save', async function () {
+    const store = settingsStore()
+    const { settings, shown } = meshSettingsOn(store)
+    await settings.load()
+    store.failSets = 1
+    const saving = settings.save({ share: false })
+    expect(settings.value.share).to.equal(false)
+    let failed = null
+    await saving.catch((err) => { failed = err })
+    expect(failed).to.be.an('error')
+    // The switch shows what is saved, not the change that was refused.
+    expect(settings.value.share).to.equal(true)
+    expect(shown.at(-1).share).to.equal(true)
+    expect(store.saved.share).to.equal(true)
+  })
+
+  it('saves one change after another, and a failed one leaves the later ones', async function () {
+    const store = settingsStore()
+    const { settings } = meshSettingsOn(store)
+    await settings.load()
+    store.failSets = 1
+    const results = await Promise.allSettled([
+      settings.save({ share: false }),
+      settings.save({ name: 'Laptop' }),
+      settings.save({ memoryLimitGB: 8 })
+    ])
+    expect(results.map((r) => r.status)).to.deep.equal(['rejected', 'fulfilled', 'fulfilled'])
+    expect(store.overlapped).to.equal(false)
+    expect(settings.value).to.include({ share: true, name: 'Laptop', memoryLimitGB: 8 })
+    expect(store.saved).to.deep.equal(settings.value)
+  })
+
+  it('keeps the latest choice when a field changes again while it saves', async function () {
+    const store = settingsStore()
+    const { settings, shown } = meshSettingsOn(store)
+    await settings.load()
+    store.failSets = 1
+    const first = settings.save({ memoryLimitGB: 8 })
+    const second = settings.save({ memoryLimitGB: 16 })
+    await Promise.allSettled([first, second])
+    expect(settings.value.memoryLimitGB).to.equal(16)
+    expect(store.saved.memoryLimitGB).to.equal(16)
+    // Never shown going back to 8 or to the old value on the way.
+    expect(shown.map((v) => v.memoryLimitGB)).to.deep.equal([0, 8, 16])
+  })
+
+  it('waits for the saved settings before saving a change made before they are read', async function () {
+    const store = settingsStore({ ...AI_MESH_DEFAULTS, enabled: true, name: 'Saved Name', minTrust: 0.5 })
+    store.getDelay = 20
+    const { settings } = meshSettingsOn(store)
+    const reading = settings.load()
+    const saving = settings.save({ share: false })
+    expect(settings.value.share).to.equal(false)
+    await Promise.all([reading, saving])
+    // On top of what was saved, not of the defaults.
+    expect(store.sets).to.deep.equal([{ ...AI_MESH_DEFAULTS, enabled: true, name: 'Saved Name', minTrust: 0.5, share: false }])
+    expect(settings.value).to.deep.equal(store.saved)
+  })
+
+  it('reads again for a save when the first read failed, and saves nothing it cannot read', async function () {
+    const store = settingsStore({ ...AI_MESH_DEFAULTS, name: 'Saved Name' })
+    store.failGets = 1
+    const errors = []
+    const settings = createAiMeshSettings({ get: store.get, set: store.set, onerror: (err) => errors.push(err) })
+    expect(await settings.load()).to.equal(false)
+    expect(errors).to.have.length(1)
+    await settings.save({ share: false })
+    expect(store.sets).to.deep.equal([{ ...AI_MESH_DEFAULTS, name: 'Saved Name', share: false }])
+
+    const unread = settingsStore()
+    unread.failGets = 2
+    const blind = createAiMeshSettings({ get: unread.get, set: unread.set })
+    let failed = null
+    await blind.save({ enabled: true }).catch((err) => { failed = err })
+    expect(failed?.message).to.equal('The AI mesh settings could not be read.')
+    expect(unread.sets).to.deep.equal([])
+    expect(blind.value.enabled).to.equal(false)
+  })
+
+  it('offers the memory limits the main process takes', function () {
+    expect([...MEMORY_LIMITS]).to.deep.equal([0, 4, 8, 16, 32, 64, 128])
+    for (const gb of MEMORY_LIMITS) expect(validateAiMesh({ memoryLimitGB: gb })).to.equal(true)
+    const options = [...read('settings.html').matchAll(/<select id="ai-memory-limit"[^>]*>([\s\S]*?)<\/select>/g)][0][1]
+    expect([...options.matchAll(/value="(\d+)"/g)].map((m) => Number(m[1]))).to.deep.equal([...MEMORY_LIMITS])
+  })
+})
+
+describe('Settings, AI: words and numbers', function () {
+  it('writes sizes as the P2P data section does', function () {
+    expect(formatBytes(0)).to.equal('0 B')
+    expect(formatBytes(undefined)).to.equal('0 B')
+    expect(formatBytes(NaN)).to.equal('0 B')
+    expect(formatBytes(900)).to.equal('900 B')
+    expect(formatBytes(1536)).to.equal('1.5 KB')
+    expect(formatBytes(563036064)).to.equal('537 MB')
+    expect(formatBytes(1282439264)).to.equal('1.2 GB')
+    expect(formatBytes(4590807392)).to.equal('4.3 GB')
+    expect(formatBytes(64 * GiB)).to.equal('64 GB')
+    // 1023.7 MB would read 1024 MB once rounded.
+    expect(formatBytes(1023.7 * 1024 * 1024)).to.equal('1.0 GB')
+    expect(formatBytes(2 * 1024 * GiB)).to.equal('2.0 TB')
+  })
+
+  it('counts downloads short', function () {
+    expect(formatCount(0)).to.equal('0')
+    expect(formatCount(undefined)).to.equal('0')
+    expect(formatCount(999)).to.equal('999')
+    expect(formatCount(1000)).to.equal('1K')
+    expect(formatCount(1234)).to.equal('1.2K')
+    expect(formatCount(98213)).to.equal('98K')
+    expect(formatCount(1234567)).to.equal('1.2M')
+    expect(formatCount(3e9)).to.equal('3B')
+  })
+
+  it('says how far a device is', function () {
+    expect(formatLatency(undefined)).to.equal('')
+    expect(formatLatency(null)).to.equal('')
+    expect(formatLatency(NaN)).to.equal('')
+    expect(formatLatency(-1)).to.equal('')
+    expect(formatLatency(0.4)).to.equal('Under 1 ms')
+    expect(formatLatency(3.4)).to.equal('3 ms')
+    expect(formatLatency(48.6)).to.equal('49 ms')
+  })
+
+  it('labels where a model fits', function () {
+    expect(fitLabel('local')).to.equal('Fits this computer')
+    expect(fitLabel('mesh')).to.equal('Fits with your mesh')
+    expect(fitLabel('too-big')).to.equal('Too big')
+    expect(fitLabel(undefined)).to.equal('')
+    expect(fitLabel('constructor')).to.equal('')
+    expect(fitLabel('__proto__')).to.equal('')
+  })
+
+  it('shows what went wrong without Electron\'s wrapping', function () {
+    expect(cleanError(new Error("Error invoking remote method 'ai-mesh-join': Error: That is not an AI mesh code"))).to.equal('That is not an AI mesh code')
+    expect(cleanError(new Error("Error invoking remote method 'ai-mesh-models-search': TypeError: fetch failed"))).to.equal('fetch failed')
+    expect(cleanError(new Error('Not enough disk space'))).to.equal('Not enough disk space')
+    expect(cleanError('plain')).to.equal('plain')
+    expect(cleanError(null)).to.equal('Something went wrong.')
+    expect(cleanError(new Error(''))).to.equal('Something went wrong.')
+  })
+
+  it('takes an invite code as the main process does, spaces and all', function () {
+    const code = 'aimesh1' + 'kq3ypj8w1sxo6tbf5dzy7nmgrhe4cu9ax3kt8pqs5w6yh1oj2ne'
+    expect(isMeshCode(code)).to.equal(true)
+    expect(isMeshCode(` ${code.slice(0, 20)}\n${code.slice(20)} `)).to.equal(true)
+    expect(normalizeCode(` ${code.slice(0, 20)}\n${code.slice(20)} `)).to.equal(code)
+    expect(isMeshCode(code.toUpperCase())).to.equal(true)
+    expect(isMeshCode('aimesh1short')).to.equal(false)
+    expect(isMeshCode('peersky-identity:' + code)).to.equal(false)
+    expect(isMeshCode(code + '!')).to.equal(false)
+    expect(isMeshCode(null)).to.equal(false)
+    expect(isMeshCode({})).to.equal(false)
+  })
+})
+
+describe('Settings, AI: models', function () {
+  const local = { id: 'a'.repeat(64), name: 'Qwen3-1.7B-Q4_K_M', alias: 'qwen3-1.7b:q4_k_m', bytes: 1282439264, quant: 'Q4_K_M', local: true, peers: [] }
+  const second = { id: 'b'.repeat(64), name: 'gemma-4-E2B-it-Q4_0', alias: 'gemma-4-e2b-it:q4_0', bytes: 2841481184, quant: 'Q4_0', local: true, peers: [] }
+  const remote = { id: 'c'.repeat(64), name: 'gemma-4-E4B-it-Q4_0', alias: 'gemma-4-e4b-it:q4_0', bytes: 4590807392, local: false, peers: [{ id: 'p1', name: 'Studio', scope: 'private' }] }
+
+  it('lists Automatic, this computer\'s models, then the ones only other devices have', function () {
+    const { options, selected } = modelOptions([remote, local, second], '')
+    expect(options).to.deep.equal([
+      // Model 'auto': the mesh picks one by the question.
+      { value: '', label: 'Automatic (picks a model for each question)' },
+      { value: local.id, label: 'Qwen3-1.7B-Q4_K_M (1.2 GB)' },
+      { value: second.id, label: 'gemma-4-E2B-it-Q4_0 (2.6 GB)' },
+      { value: remote.id, label: 'gemma-4-E4B-it-Q4_0 on Studio' }
+    ])
+    expect(selected).to.equal('')
+    expect(modelOptions([], '').options).to.deep.equal([{ value: '', label: 'Automatic' }])
+    expect(modelOptions(undefined).options).to.deep.equal([{ value: '', label: 'Automatic' }])
+    // With one model, here or on another device, Automatic is that one.
+    expect(modelOptions([remote]).options[0].label).to.equal('Automatic (gemma-4-E4B-it-Q4_0)')
+    expect(modelOptions([local]).options[0].label).to.equal('Automatic (Qwen3-1.7B-Q4_K_M)')
+    expect(modelOptions([local, remote]).options[0].label).to.equal('Automatic (picks a model for each question)')
+  })
+
+  it('selects the chosen model by id or alias, and keeps one that is away', function () {
+    expect(modelOptions([local, remote], remote.id).selected).to.equal(remote.id)
+    expect(modelOptions([local, remote], 'QWEN3-1.7B:Q4_K_M').selected).to.equal(local.id)
+    expect(modelOptions([local, remote], local.name).selected).to.equal(local.id)
+    const away = modelOptions([local], remote.id)
+    expect(away.selected).to.equal(remote.id)
+    expect(away.options.at(-1)).to.deep.equal({ value: remote.id, label: 'Chosen model, not reachable now' })
+    // An alias is a name a person can read.
+    expect(modelOptions([local], 'mistral-7b:q5_k_m').options.at(-1).label).to.equal('mistral-7b:q5_k_m, not reachable now')
+    // With the engine not running nobody knows where it is.
+    expect(modelOptions([], remote.id, { known: false }).options.at(-1)).to.deep.equal({ value: remote.id, label: 'Chosen model' })
+    // Entries without an id are skipped rather than listed blank.
+    expect(modelOptions([{ name: 'x' }, null, local]).options).to.have.length(2)
+  })
+
+  it('names where a model is', function () {
+    expect(modelPlace([{ name: 'Studio', scope: 'private' }])).to.equal('Studio')
+    expect(modelPlace([{ name: 'Studio', scope: 'private' }, { name: 'Laptop', scope: 'private' }, { name: 'Pi', scope: 'private' }])).to.equal('Studio and 2 more')
+    expect(modelPlace([{ name: '', scope: 'public' }])).to.equal('the public mesh')
+    expect(modelPlace([{ name: 'stranger', scope: 'public' }])).to.equal('the public mesh')
+    expect(modelPlace([{ name: '', scope: 'private' }])).to.equal('another device')
+    expect(modelPlace(undefined)).to.equal('another device')
+  })
+
+  it('names a model on one line, whatever it is called', function () {
+    expect(modelLabel(local)).to.equal('Qwen3-1.7B-Q4_K_M')
+    expect(modelLabel({ alias: 'mystery:latest' })).to.equal('mystery:latest')
+    expect(modelLabel({ id: 'f'.repeat(64) })).to.equal('ffffffffffff')
+    expect(modelLabel({ name: 'evil\nname\u0000here' })).to.equal('evil name here')
+    expect(modelLabel(null)).to.equal('Model')
+  })
+
+  it('says where the chosen model runs, or why it cannot', function () {
+    expect(planText(null)).to.equal('')
+    expect(planText({ ok: true, route: { mode: 'delegate', local: true } })).to.equal('Runs on this computer')
+    expect(planText({ ok: true, route: { mode: 'delegate', local: false, executorName: 'Studio' } })).to.equal('Runs on Studio')
+    expect(planText({ ok: true, route: { mode: 'delegate', local: false } })).to.equal('Runs on another device')
+    expect(planText({ ok: true, route: { mode: 'delegate', local: false, public: true, executorName: 'Device 3fa2c1' } })).to.equal('Runs on a stranger\'s computer in the public mesh')
+    expect(planText({ ok: true, route: { mode: 'pipeline', stages: [{}, {}, {}] } })).to.equal('Runs split across 3 devices')
+    expect(planText({ ok: false, reason: 'no-model' })).to.equal('No model yet. Choose Get models to download one.')
+    expect(planText({ ok: false, reason: 'unknown-model' })).to.equal('That model is not on this computer or a connected device now.')
+    expect(planText({ ok: false, reason: 'no-executor' })).to.equal('No connected device can run that model alone.')
+    expect(planText({ ok: false, reason: 'not-enough-memory', need: { total: 40 * GiB } })).to.equal('Your devices do not have the 40 GB this model needs.')
+    expect(planText({ ok: false, reason: 'not-enough-memory' })).to.equal('Your devices do not have enough memory for this model.')
+    expect(planText({ ok: false, reason: 'something-new' })).to.equal('No device can run it now.')
+    // Why nothing can run it, when the mesh can tell.
+    expect(planText({ ok: false, reason: 'not-enough-memory', cause: 'stage-latency', bound: 25 })).to.equal('Your devices answer too slowly to split this model: round trips over 25 ms.')
+    expect(planText({ ok: false, reason: 'no-executor', cause: 'latency', bound: 250 })).to.equal('The devices that have this model are too far away: round trips over 250 ms.')
+    expect(planText({ ok: false, reason: 'not-enough-memory', cause: 'no-lenders' })).to.equal('No other device lends memory to split this model.')
+    expect(planText({ ok: false, reason: 'not-enough-memory', cause: 'no-head' })).to.equal('No device that has this model can split it across devices.')
+    expect(planText({ ok: false, reason: 'not-enough-memory', cause: 'engine' })).to.equal('The devices that lend memory run another version of the AI engine. Update PeerSky on them.')
+    expect(planText({ ok: false, reason: 'not-enough-memory', cause: 'memory', need: { total: 40 * GiB } })).to.equal('Your devices do not have the 40 GB this model needs.')
+  })
+
+  it('says when the model would run from disk, where no device has the memory for it', function () {
+    expect(planText({ ok: true, route: { mode: 'delegate', local: true, storage: true } })).to.equal('Runs on this computer from disk: slow')
+    expect(planText({ ok: true, route: { mode: 'delegate', local: false, executorName: 'Studio', storage: true } })).to.equal('Runs on Studio from disk: slow')
+    expect(planText({ ok: true, route: { mode: 'pipeline', stages: [{}, {}], storage: true } })).to.equal('Runs split across 2 devices from disk: slow')
+    // Only a plan that says so.
+    expect(planText({ ok: true, route: { mode: 'delegate', local: true, storage: 'yes' } })).to.equal('Runs on this computer')
+    // Automatic's plan reads the same: its route also says which model and why.
+    const choice = { model: { id: local.id, name: local.name }, tier: 1, level: 1, reasons: ['short request'] }
+    expect(planText({ ok: true, route: { mode: 'delegate', local: true, choice } })).to.equal('Runs on this computer')
+  })
+
+  it('asks where Automatic would run as chats ask for it, by model \'auto\'', function () {
+    const page = read('static/js/ai-mesh-settings.js')
+    expect(page).to.match(/api\.plan\(\{ model: \$\('llm-builtin-model'\)\?\.value \|\| 'auto' \}\)/)
+  })
+})
+
+describe('Settings, AI: the mesh\'s devices', function () {
+  const studio = {
+    id: 'p1',
+    scope: 'private',
+    name: 'Studio',
+    lan: true,
+    rtt: 3.4,
+    memory: { total: 64 * GiB, free: 40 * GiB, budget: 48 * GiB },
+    models: [{ id: 'x', name: 'gemma-4-E4B-it-Q4_0' }],
+    roles: { delegate: true, stage: true }
+  }
+  const phone = { id: 'p2', scope: 'private', name: 'Pixel 9', lan: false, rtt: 48.6, memory: { total: 12 * GiB, budget: 0 }, models: [], roles: { delegate: false, stage: false } }
+  const stranger = { id: 'p3', scope: 'public', name: '', lan: false, rtt: 120, memory: { total: 8 * GiB }, models: [], roles: { delegate: true } }
+
+  it('says a device is online, and on Wi-Fi when it is on the same network', function () {
+    expect(deviceStatus({ lan: true })).to.equal('Online on Wi-Fi')
+    expect(deviceStatus({ lan: false })).to.equal('Online')
+    expect(deviceStatus(undefined)).to.equal('Online')
+  })
+
+  it('describes each device by name, memory, lending, models and latency', function () {
+    expect(describeDevice(studio)).to.deep.equal({
+      name: 'Studio',
+      details: '64 GB · Lends 48 GB · gemma-4-E4B-it-Q4_0',
+      status: 'Online on Wi-Fi',
+      latency: '3 ms',
+      memory: 64 * GiB,
+      pooled: true
+    })
+    expect(describeDevice(phone)).to.include({ name: 'Pixel 9', details: '12 GB · Not lending · No models', status: 'Online', latency: '49 ms' })
+    const many = describeDevice({ ...studio, models: ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name })) })
+    expect(many.details).to.equal('64 GB · Lends 48 GB · a, b, c and 2 more')
+    // Whatever another device calls itself stays one line of text.
+    expect(describeDevice({ name: 'Evil\n<img src=x>\u0007' }).name).to.equal('Evil <img src=x>')
+    expect(describeDevice({})).to.include({ name: 'Unnamed device', details: 'Not lending · No models', latency: '' })
+  })
+
+  it('lists this computer first, and leaves strangers on the public mesh out', function () {
+    const status = {
+      id: 'me',
+      name: 'MacBook',
+      device: 'Akhileshs MacBook Pro',
+      local: { memory: { total: 48 * GiB } },
+      share: { enabled: true, budget: 36 * GiB },
+      models: [{ id: 'm1', name: 'Qwen3-1.7B-Q4_K_M', local: true }, { id: 'm2', name: 'remote', local: false }],
+      peers: [studio, phone, stranger]
+    }
+    const devices = meshDevices(status)
+    expect(devices.map((d) => d.name)).to.deep.equal(['MacBook', 'Studio', 'Pixel 9'])
+    expect(devices[0]).to.include({ id: 'me', status: 'This computer', latency: '', details: '48 GB · Lends 36 GB · Qwen3-1.7B-Q4_K_M' })
+    expect(meshDevices(status, { name: 'Studio Mac' })[0].name).to.equal('Studio Mac')
+    expect(meshDevices({ ...status, name: '' })[0].name).to.equal('Akhileshs MacBook Pro')
+    expect(meshDevices({})[0].name).to.equal('This computer')
+    // The phone lends nothing, so its memory is not counted.
+    expect(meshSummary(devices)).to.equal('3 devices, 112 GB together')
+    expect(meshSummary(devices.slice(0, 1))).to.equal('Only this computer so far. Add a device to pool them.')
+    expect(meshSummary([])).to.equal('Only this computer so far. Add a device to pool them.')
+  })
+
+  it('names a mesh that has no name', function () {
+    expect(meshName({ name: 'Home' })).to.equal('Home')
+    expect(meshName({ name: '' })).to.equal('Your mesh')
+    expect(meshName({ name: '' }, 1, 2)).to.equal('Mesh 2')
+  })
+})
+
+describe('Settings, AI: the local API', function () {
+  const settings = { ...AI_MESH_DEFAULTS }
+
+  it('gives apps the address with /v1, on the port Settings has', function () {
+    expect(apiAddress(settings)).to.equal('http://127.0.0.1:11435/v1')
+    expect(apiAddress({ ...settings, apiPort: 12000 })).to.equal('http://127.0.0.1:12000/v1')
+    expect(apiAddress(null)).to.equal('http://127.0.0.1:11435/v1')
+    expect(apiAddress({ ...settings, apiPort: 'evil.example:80' })).to.equal('http://127.0.0.1:11435/v1')
+    expect(apiAddress({ ...settings, api: false })).to.equal(null)
+  })
+
+  it('says when the port is taken', function () {
+    expect(apiProblem({ api: { port: 11435, url: null, error: 'port-in-use' } }, settings)).to.equal('Port 11435 is in use. Choose another port.')
+    expect(apiProblem({ api: { port: 11435, url: null, error: 'EACCES' } }, settings)).to.equal('The local API did not start: EACCES')
+    expect(apiProblem({ api: { port: 11435, url: 'http://127.0.0.1:11435', error: null } }, settings)).to.equal(null)
+    expect(apiProblem({ api: { error: 'port-in-use' } }, { ...settings, api: false })).to.equal(null)
+    expect(apiProblem(null, settings)).to.equal(null)
+    // Just after a new port is chosen, the engine may still answer about the
+    // old one.
+    expect(apiProblem({ api: { port: 11435, url: null, error: 'port-in-use' } }, { ...settings, apiPort: 11436 })).to.equal(null)
+    expect(apiProblem({ api: { url: null, error: 'port-in-use' } }, { ...settings, apiPort: 11436 })).to.equal('Port 11436 is in use. Choose another port.')
+  })
+})
+
+describe('Settings, AI: downloads', function () {
+  const repo = 'ggml-org/Qwen3-1.7B-GGUF'
+
+  it('keys a download the same whether the store or the request names its quantization', function () {
+    expect(downloadKey(repo, 'Q4_K_M')).to.equal(downloadKey(repo, 'q4-k-m'))
+    expect(downloadKey(repo, 'Q4_0')).to.not.equal(downloadKey(repo, 'Q8_0'))
+    expect(downloadKey(repo, null)).to.equal(downloadKey(repo, ''))
+    expect(downloadKey(null, 'Q4_0')).to.equal('import')
+  })
+
+  it('follows a download from its first event to done', function () {
+    const empty = new Map()
+    const started = applyDownload(empty, { repo, quant: 'Q4_0', received: 0, total: 0 })
+    expect(empty.size).to.equal(0)
+    expect(started.get(downloadKey(repo, 'Q4_0'))).to.include({ state: 'starting', received: 0, total: 0 })
+    expect(downloadText(started.get(downloadKey(repo, 'Q4_0')))).to.equal('Starting...')
+    const half = applyDownload(started, { repo, quant: 'q4_0', received: 512 * 1024 * 1024, total: GiB, file: 'Qwen3-1.7B-Q4_0.gguf' })
+    const entry = half.get(downloadKey(repo, 'Q4_0'))
+    expect(half.size).to.equal(1)
+    expect(entry).to.include({ state: 'downloading', file: 'Qwen3-1.7B-Q4_0.gguf' })
+    expect(downloadPercent(entry)).to.equal(50)
+    expect(downloadText(entry)).to.equal('512 MB of 1.0 GB')
+    expect(downloadTitle(entry)).to.equal('ggml-org/Qwen3-1.7B-GGUF Q4_0')
+    expect(applyDownload(half, { repo, quant: 'Q4_0', done: true, id: 'a'.repeat(64) }).size).to.equal(0)
+  })
+
+  it('keeps a failed download with its reason, and lets a cancelled one go', function () {
+    const running = applyDownload(new Map(), { repo, quant: 'Q8_0', received: 1, total: 10 })
+    const failed = applyDownload(running, { repo, quant: 'Q8_0', error: { message: 'Not enough disk space', code: 'ERR_NO_SPACE' } })
+    expect(failed.get(downloadKey(repo, 'Q8_0'))).to.include({ state: 'failed', error: 'Not enough disk space' })
+    expect(downloadText(failed.get(downloadKey(repo, 'Q8_0')))).to.equal('Not enough disk space')
+    expect(applyDownload(running, { repo, quant: 'Q8_0', error: { message: 'The download was cancelled', code: 'ERR_CANCELLED' } }).size).to.equal(0)
+    expect(applyDownload(running, { repo, quant: 'Q8_0', error: { code: 'ERR_ABORTED' } }).size).to.equal(0)
+    expect(applyDownload(running, { repo, quant: 'Q8_0', error: {} }).get(downloadKey(repo, 'Q8_0')).error).to.equal('The download failed.')
+    expect(applyDownload(running, null)).to.deep.equal(running)
+  })
+
+  it('shows a file being added under its own name, until it is all read', function () {
+    const adding = applyDownload(new Map(), { repo: null, quant: 'Q5_K_M', received: GiB, total: 2 * GiB, file: '/Users/me/Models/Mistral-7B-Q5_K_M.gguf' })
+    expect(downloadTitle(adding.get('import'))).to.equal('Adding Mistral-7B-Q5_K_M.gguf')
+    expect(downloadTitle({ repo: null, file: 'C:\\Models\\x.gguf' })).to.equal('Adding x.gguf')
+    expect(downloadTitle({ repo: null })).to.equal('Adding a model file')
+    expect(downloadPercent({ received: 5, total: 0 })).to.equal(0)
+    expect(downloadPercent({ received: 20, total: 10 })).to.equal(100)
+    // Adding a file has no done event: the last progress is the end.
+    expect(applyDownload(adding, { repo: null, quant: 'Q5_K_M', received: 2 * GiB, total: 2 * GiB }).size).to.equal(0)
+    // A download's last bytes are not the end: it is checked and named after.
+    const last = applyDownload(new Map(), { repo, quant: 'Q4_0', received: GiB, total: GiB })
+    expect(last.get(downloadKey(repo, 'Q4_0'))).to.include({ state: 'downloading' })
+  })
+
+  it('picks up downloads the engine has that the page has not heard of', function () {
+    const mine = applyDownload(new Map(), { repo, quant: 'Q4_0', received: 700, total: 1000 })
+    const listed = [
+      // Older than the page's own count: the page's stays.
+      { repo, quant: 'Q4_0', received: 500, total: 1000, file: 'a.gguf', files: [] },
+      { repo: 'unsloth/gemma-4-E4B-it-GGUF', quant: 'UD-Q4_K_XL', received: 10, total: 100, file: 'b.gguf', files: [] },
+      { repo: 'ggml-org/gemma-4-E2B-it-GGUF', quant: 'Q8_0', received: 1, total: 2 },
+      { repo: null, quant: 'Q4_0', received: 1, total: 2 },
+      null
+    ]
+    const merged = mergeDownloads(mine, listed, new Set([downloadKey('ggml-org/gemma-4-E2B-it-GGUF', 'Q8_0')]))
+    expect([...merged.keys()]).to.deep.equal([downloadKey(repo, 'Q4_0'), downloadKey('unsloth/gemma-4-E4B-it-GGUF', 'ud-q4-k-xl')])
+    expect(merged.get(downloadKey(repo, 'Q4_0')).received).to.equal(700)
+    expect(merged.get(downloadKey('unsloth/gemma-4-E4B-it-GGUF', 'UD-Q4_K_XL'))).to.include({ state: 'downloading', received: 10, total: 100, file: 'b.gguf' })
+    expect(mine.size).to.equal(1)
+    expect(mergeDownloads(mine, undefined).size).to.equal(1)
+  })
+
+  it('offers each quantization to download, or says why not', function () {
+    const files = {
+      quants: [
+        { quant: 'Q4_0', name: 'Qwen3-1.7B-Q4_0', bytes: 1054867456, shards: 1, complete: true, fit: 'local' },
+        { quant: 'Q4_K_M', name: 'Qwen3-1.7B-Q4_K_M', bytes: 1282439264, shards: 1, complete: true, fit: 'local' },
+        { quant: 'Q8_0', name: 'Qwen3-1.7B-Q8_0', bytes: 1834426016, shards: 1, complete: true, fit: 'mesh' },
+        { quant: 'F32', name: 'Qwen3-1.7B-F32', bytes: 180 * GiB, shards: 4, complete: true, fit: 'too-big' },
+        { quant: 'Q2_K', name: 'Qwen3-1.7B-Q2_K', bytes: 1, shards: 2, complete: false, fit: 'local' },
+        { quant: null, name: 'Qwen3-1.7B-custom', bytes: 2, shards: 1, complete: true, fit: 'local' }
+      ]
+    }
+    const downloads = applyDownload(new Map(), { repo, quant: 'q8_0', received: 1, total: 2 })
+    const rows = quantRows(repo, files, { localNames: new Set(['Qwen3-1.7B-Q4_K_M']), downloads })
+    expect(rows.map((r) => [r.label, r.action])).to.deep.equal([
+      ['Q4_0', 'download'],
+      ['Q4_K_M', 'downloaded'],
+      ['Q8_0', 'downloading'],
+      ['F32', 'download'],
+      ['Q2_K', 'missing'],
+      // Without a quantization name the store cannot pick it among others.
+      ['Qwen3-1.7B-custom', 'unavailable']
+    ])
+    expect(rows[0]).to.include({ quant: 'Q4_0', size: '1006 MB', fit: 'local', fitText: 'Fits this computer', parts: 1 })
+    expect(rows[2]).to.include({ fitText: 'Fits with your mesh' })
+    expect(rows[3]).to.include({ fit: 'too-big', fitText: 'Too big', parts: 4 })
+    // A repo's only model needs no quantization name.
+    expect(quantRows(repo, { quants: [files.quants[5]] })[0].action).to.equal('download')
+    // A failed download can be tried again.
+    const failed = applyDownload(downloads, { repo, quant: 'Q8_0', error: { message: 'no', code: 'ERR_NETWORK' } })
+    expect(quantRows(repo, files, { downloads: failed })[2].action).to.equal('download')
+    expect(quantRows(repo, null)).to.deep.equal([])
+    expect(quantRows(repo, { quants: [{ quant: 'Q4_0', fit: 'constructor' }] })[0]).to.include({ fit: null, fitText: '' })
+    expect(actionText('downloaded')).to.equal('Downloaded')
+    expect(actionText('missing')).to.equal('Missing parts')
+    expect(actionText('download')).to.equal('')
+  })
+
+  it('knows a model is here by its first file\'s checksum, whatever repo it came from', function () {
+    const sha = 'd2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5'
+    const here = { localIds: new Set([sha]), localNames: new Set(['Qwen3-1.7B-Q4_K_M']) }
+    // As modelFiles lists a quantization, and as recommended lists a starter.
+    expect(isDownloaded({ name: 'Qwen3-1.7B-Q4_K_M', files: [{ path: 'Qwen3-1.7B-Q4_K_M.gguf', sha256: sha }] }, here)).to.equal(true)
+    expect(isDownloaded({ name: 'Qwen3 1.7B', sha256: sha.toUpperCase() }, here)).to.equal(true)
+    // The same file name from another repo is another file.
+    expect(isDownloaded({ name: 'Qwen3-1.7B-Q4_K_M', files: [{ sha256: 'e'.repeat(64) }] }, here)).to.equal(false)
+    // A file kept outside LFS has no checksum listed: its name decides.
+    expect(isDownloaded({ name: 'Qwen3-1.7B-Q4_K_M', files: [{ sha256: null }] }, here)).to.equal(true)
+    expect(isDownloaded({ name: 'other', files: [] }, here)).to.equal(false)
+    expect(isDownloaded(null, here)).to.equal(false)
+    const rows = quantRows(repo, { quants: [{ quant: 'Q4_K_M', name: 'x', bytes: 1, complete: true, files: [{ sha256: sha }] }] }, here)
+    expect(rows[0].action).to.equal('downloaded')
+  })
+})
+
+describe('Settings, AI: the page', function () {
+  const html = read('settings.html')
+  const script = read('static/js/ai-mesh-settings.js')
+  const settingsScript = read('static/js/settings.js')
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])
+  const llmSection = html.slice(html.indexOf('<div id="llm-section"'), html.indexOf('<!-- Extensions Section -->'))
+
+  it('has every element the scripts look up, each id once', function () {
+    const used = new Set([...script.matchAll(/\$\('([^']+)'\)/g)].map((m) => m[1]))
+    expect(used.size).to.be.greaterThan(40)
+    for (const id of used) expect(ids, `#${id} is used by ai-mesh-settings.js`).to.include(id)
+    for (const id of ['llm-provider', 'llm-provider-builtin', 'llm-provider-custom', 'llm-provider-hint', 'llm-builtin', 'llm-custom', 'llm-custom-setup', 'llm-builtin-model']) {
+      expect(settingsScript, `settings.js uses #${id}`).to.include(`'${id}'`)
+      expect(ids, `#${id} is used by settings.js`).to.include(id)
+    }
+    const seen = new Set()
+    for (const id of ids) {
+      expect(seen.has(id), `#${id} is on the page twice`).to.equal(false)
+      seen.add(id)
+    }
+  })
+
+  it('loads the AI script as a module after settings.js, whose toast and fields it uses', function () {
+    const settingsAt = html.indexOf('<script src="peersky://static/js/settings.js" defer></script>')
+    const meshAt = html.indexOf('<script src="peersky://static/js/ai-mesh-settings.js" type="module"></script>')
+    expect(settingsAt).to.be.greaterThan(-1)
+    expect(meshAt).to.be.greaterThan(settingsAt)
+  })
+
+  it('puts names, codes and errors in as text only, and never alerts', function () {
+    for (const pattern of [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /document\.write/, /\balert\(/, /\.html\(/]) {
+      expect(script, String(pattern)).to.not.match(pattern)
+    }
+  })
+
+  it('keeps the old fields, with the words the page promises', function () {
+    for (const id of ['llm-enabled', 'llm-config', 'ollama-url', 'api-key', 'ollama-model', 'model-capability', 'llm-memory-enabled', 'llm-setup-section']) {
+      expect(llmSection, id).to.contain(`id="${id}"`)
+    }
+    const words = llmSection.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+    for (const text of [
+      'Enable AI', 'Built in', 'Another server', 'Get models', 'Use a .gguf file',
+      'Use it in VS Code, Continue, Open WebUI or any app that works with Ollama or OpenAI.',
+      'Pool this computer with your other devices', 'Create a mesh', 'Join a mesh',
+      'Lend this computer', 'Memory to lend', 'Only when plugged in', 'Device name',
+      "Requests you send to the public mesh are read by strangers' computers.",
+      "Use public devices when mine can't", 'Run requests for others',
+      'Run mode', 'One device', 'Split across devices', 'Context length', 'Max latency', 'Max split latency', 'Min trust', 'Public mesh name'
+    ]) expect(words, text).to.contain(text)
+    const dialog = html.slice(html.indexOf('<dialog id="ai-invite"'), html.indexOf('</dialog>', html.indexOf('<dialog id="ai-invite"')))
+    expect(dialog).to.contain('Anyone with this code can join your mesh. Share it only with your own devices.')
+    expect(dialog).to.contain('id="ai-invite-qr"')
+    expect(dialog).to.not.match(/aimesh1[a-z0-9]/i)
+  })
+
+  it('keeps a click on the QR from leaving the page, as on Link Device', function () {
+    const css = read('theme/settings.css')
+    expect(css).to.match(/\.aim-qr qr-code \{[^}]*pointer-events: none;/)
+  })
+
+  it('names no em dashes', function () {
+    expect(llmSection).to.not.include('\u2014')
+    expect(script).to.not.include('\u2014')
+  })
+})
+
+// settings.js is a page script: here it runs with just enough of a page for
+// its LLM functions, as test/p2p/p2p-storage.test.js runs its top level.
+describe('Settings, AI: the llm settings settings.js saves', function () {
+  class FakeElement extends EventTarget {
+    constructor (id) {
+      super()
+      this.id = id
+      this.value = ''
+      this.checked = false
+      this.hidden = false
+      this.textContent = ''
+      this.type = 'text'
+      this.tabIndex = 0
+      this.style = {}
+      this.attributes = {}
+    }
+
+    setAttribute (name, value) { this.attributes[name] = String(value) }
+    getAttribute (name) { return this.attributes[name] ?? null }
+    click () { this.dispatchEvent(new Event('click')) }
+    focus () {}
+    blur () {}
+    remove () {}
+    closest () { return null }
+    appendChild () {}
+  }
+
+  const LLM_IDS = [
+    'llm-enabled', 'llm-config', 'ollama-url', 'api-key', 'ollama-model', 'model-capability', 'toggle-api-key-visibility',
+    'llm-memory-enabled', 'llm-provider', 'llm-provider-builtin', 'llm-provider-custom', 'llm-provider-hint',
+    'llm-builtin', 'llm-custom', 'llm-custom-setup', 'llm-builtin-model'
+  ]
+
+  function loadPage ({ saved = { provider: 'builtin', model: 'qwen2.5-coder:3b' } } = {}) {
+    const elements = new Map(LLM_IDS.map((id) => [id, new FakeElement(id)]))
+    const document = new EventTarget()
+    document.getElementById = (id) => elements.get(id) || null
+    document.querySelector = () => null
+    document.querySelectorAll = () => []
+    document.createElement = (tag) => new FakeElement(tag)
+    document.body = new FakeElement('body')
+    document.documentElement = new FakeElement('html')
+    const calls = []
+    const loaded = []
+    const savedEvents = []
+    document.addEventListener('llm-settings-loaded', (event) => loaded.push(event.detail))
+    document.addEventListener('llm-settings-saved', (event) => savedEvents.push(event.detail))
+    const api = {
+      settings: {
+        get: async (key) => (key === 'llm' ? saved : undefined),
+        getAll: async () => ({ llm: saved }),
+        set: async (key, value) => { calls.push(['set', key, value]); return { success: true } }
+      }
+    }
+    const window = {
+      electronAPI: {
+        on () {},
+        settings: api.settings,
+        llm: { updateSettings: async (value) => { calls.push(['updateSettings', value]); return { success: true } } }
+      },
+      _llmBridge: { modelInfo: async () => { calls.push(['modelInfo']); return { model: 'qwen2.5-coder:3b', vision: false } } },
+      addEventListener () {}
+    }
+    const errors = []
+    const quiet = { log () {}, info () {}, warn () {}, error: (...args) => errors.push(args) }
+    const context = { console: quiet, window, document, Event, CustomEvent, setTimeout: () => 0, clearTimeout () {}, __api: api }
+    vm.createContext(context)
+    vm.runInContext(read('static/js/settings.js'), context)
+    vm.runInContext('settingsAPI = __api', context)
+    return { context, elements, calls, loaded, savedEvents, errors }
+  }
+
+  const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)) }
+  const savedLlm = (calls) => calls.filter(([kind, key]) => kind === 'set' && key === 'llm').map(([, , value]) => value)
+
+  it('shows the built-in engine, with its model, when the saved llm says builtin', function () {
+    const { context, elements, loaded } = loadPage()
+    context.populateFormFields({ llm: { enabled: true, provider: 'builtin', baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', builtinModel: 'qwen3-1.7b:q4_k_m', memoryEnabled: true } })
+    expect(elements.get('llm-provider').value).to.equal('builtin')
+    expect(elements.get('llm-builtin-model').value).to.equal('qwen3-1.7b:q4_k_m')
+    expect(elements.get('llm-builtin').hidden).to.equal(false)
+    expect(elements.get('llm-custom').hidden).to.equal(true)
+    expect(elements.get('llm-custom-setup').hidden).to.equal(true)
+    expect(elements.get('llm-provider-builtin').getAttribute('aria-checked')).to.equal('true')
+    expect(elements.get('llm-provider-custom').getAttribute('aria-checked')).to.equal('false')
+    expect(loaded).to.deep.equal([{ enabled: true, provider: 'builtin', builtinModel: 'qwen3-1.7b:q4_k_m' }])
+  })
+
+  it('shows the other server for an llm saved before the built-in engine', function () {
+    const { context, elements, loaded } = loadPage()
+    context.populateFormFields({ llm: { enabled: true, baseURL: 'https://openrouter.ai/api/v1/', apiKey: 'sk-or-1', model: 'x/y' } })
+    expect(elements.get('llm-provider').value).to.equal('custom')
+    expect(elements.get('llm-builtin').hidden).to.equal(true)
+    expect(elements.get('llm-custom').hidden).to.equal(false)
+    expect(elements.get('llm-custom-setup').hidden).to.equal(false)
+    expect(loaded[0]).to.deep.equal({ enabled: true, provider: 'custom', builtinModel: '' })
+  })
+
+  it('saves the engine and the built-in model with the other fields', async function () {
+    const { context, elements, calls, savedEvents, errors } = loadPage()
+    // In the page's order: handlers first, then the settings.
+    context.initializeLLMSettings()
+    context.populateFormFields({ llm: { enabled: true, provider: 'builtin', baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', builtinModel: '', memoryEnabled: true } })
+    await settle()
+    // Opening Settings on the built-in engine does not ask it anything:
+    // the model question would start it.
+    expect(calls.filter(([kind]) => kind === 'modelInfo')).to.have.length(0)
+    expect(savedLlm(calls)).to.have.length(0)
+
+    // ai-mesh-settings.js picks a model through the hidden field.
+    elements.get('llm-builtin-model').value = 'c'.repeat(64)
+    elements.get('llm-builtin-model').dispatchEvent(new Event('change'))
+    await settle()
+    expect(savedLlm(calls).at(-1)).to.deep.equal({
+      enabled: true,
+      provider: 'builtin',
+      baseURL: 'http://127.0.0.1:11434/',
+      apiKey: 'ollama',
+      model: 'qwen2.5-coder:3b',
+      builtinModel: 'c'.repeat(64),
+      memoryEnabled: true
+    })
+    expect(calls.find(([kind]) => kind === 'updateSettings')[1]).to.include({ provider: 'builtin', builtinModel: 'c'.repeat(64) })
+    // ai-mesh-settings.js asks the engine again once they are saved.
+    expect(savedEvents).to.deep.equal([{ enabled: true, provider: 'builtin' }])
+
+    // Another server: the same fields, the model kept for coming back.
+    elements.get('llm-provider-custom').click()
+    await settle()
+    expect(elements.get('llm-custom').hidden).to.equal(false)
+    expect(elements.get('llm-builtin').hidden).to.equal(true)
+    expect(savedLlm(calls).at(-1)).to.include({ provider: 'custom', builtinModel: 'c'.repeat(64), model: 'qwen2.5-coder:3b' })
+    // Its model now says what it takes, as before.
+    expect(calls.filter(([kind]) => kind === 'modelInfo')).to.have.length(1)
+    expect(elements.get('model-capability').textContent).to.equal('Input: text')
+
+    // Clicking the engine already chosen saves nothing.
+    const before = savedLlm(calls).length
+    elements.get('llm-provider-custom').click()
+    await settle()
+    expect(savedLlm(calls)).to.have.length(before)
+    expect(errors).to.deep.equal([])
+  })
+
+  it('still says what the other server\'s model takes when Settings opens on it', async function () {
+    const { context, elements, calls } = loadPage()
+    context.initializeLLMSettings()
+    context.populateFormFields({ llm: { enabled: true, provider: 'custom', baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', builtinModel: '', memoryEnabled: false } })
+    await settle()
+    expect(calls.filter(([kind]) => kind === 'modelInfo')).to.have.length(1)
+    expect(elements.get('model-capability').textContent).to.equal('Input: text')
+    expect(savedLlm(calls)).to.have.length(0)
+  })
+
+  it('checks the other server\'s fields only while it is the engine', async function () {
+    const { context, elements, calls, savedEvents } = loadPage()
+    context.initializeLLMSettings()
+    context.populateFormFields({ llm: { enabled: true, provider: 'custom', baseURL: 'https://openrouter.ai/api/v1/', apiKey: 'ollama', model: 'x/y', builtinModel: '', memoryEnabled: false } })
+    elements.get('api-key').value = ''
+    await settle()
+    // OpenRouter without a key is refused, as before.
+    elements.get('ollama-url').dispatchEvent(new Event('change'))
+    await settle()
+    expect(savedLlm(calls)).to.have.length(0)
+    expect(savedEvents).to.have.length(0)
+    // On the built-in engine it is kept as it is and the choice saves.
+    elements.get('llm-provider-builtin').click()
+    await settle()
+    expect(savedLlm(calls)).to.have.length(1)
+    expect(savedLlm(calls)[0]).to.include({ provider: 'builtin', baseURL: 'https://openrouter.ai/api/v1/' })
+  })
+
+  it('keeps the saved engine when a field changes before the settings load', async function () {
+    const { context, elements, calls } = loadPage({ saved: { provider: 'builtin', builtinModel: 'qwen3-1.7b:q4_k_m', model: 'qwen2.5-coder:3b' } })
+    elements.get('ollama-model').value = 'qwen2.5-coder:3b'
+    context.initializeLLMSettings()
+    elements.get('llm-enabled').checked = true
+    elements.get('llm-enabled').dispatchEvent(new Event('change'))
+    await settle()
+    expect(savedLlm(calls).at(-1)).to.include({ enabled: true, provider: 'builtin', builtinModel: 'qwen3-1.7b:q4_k_m' })
+  })
+
+  it('saves nothing then when the saved engine cannot be read, rather than guess it', async function () {
+    const { context, elements, calls } = loadPage({ saved: null })
+    context.initializeLLMSettings()
+    elements.get('llm-enabled').checked = true
+    elements.get('llm-enabled').dispatchEvent(new Event('change'))
+    await settle()
+    expect(savedLlm(calls)).to.have.length(0)
+    expect(calls.filter(([kind]) => kind === 'updateSettings')).to.have.length(0)
+  })
+})

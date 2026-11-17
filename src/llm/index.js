@@ -1,8 +1,8 @@
 // Handles LLM API with streaming support for chat and completion
-import settingsManager from './settings-manager.js'
+import settingsManager from '../settings-manager.js'
 import { ipcMain, dialog, shell } from 'electron'
 import { Agent, fetch as undiciFetch } from 'undici'
-import { mayUseLLM } from './llm-access.js'
+import { mayUseLLM } from './access.js'
 
 let isInitialized = false
 let initializedModel = null // Track which model we initialized with
@@ -25,6 +25,74 @@ const DEFAULT_MAX_TOKENS = 2048
 
 // What a page hears after it was refused at the prompt or in the site panel.
 export const NOT_ALLOWED = 'AI is blocked on this page. Allow it in the site panel by the address bar.'
+export const NO_MODEL = 'No model yet. Choose one in Settings > AI / LLMs.'
+export const NO_VISION = 'None of your models can read pictures. Send the question without the picture.'
+
+// The built-in engine's model when Settings has Automatic: the mesh picks
+// one for each question, the smallest that is up to it.
+export const AUTO_MODEL = 'auto'
+
+// The built-in engine and AI mesh (src/llm/mesh.js) are loaded on first use: they
+// start a worker process and must not load where only Ollama is used.
+let meshModule = null
+async function aiMesh () {
+  if (!meshModule) meshModule = await import('./mesh.js')
+  return meshModule
+}
+
+export function isBuiltin (settings = settingsManager.settings || {}) {
+  return (settings.llm?.provider || 'custom') === 'builtin'
+}
+
+// PeerSky's own pages, which may learn which of the person's devices answer.
+function isOwnPage (event) {
+  const url = event?.senderFrame?.url || ''
+  return url.startsWith('peersky://') && !url.startsWith('peersky://myapps')
+}
+
+function friendlyMeshError (error) {
+  // Automatic found no model that reads pictures, so none was picked.
+  if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'vision') return new Error(NO_VISION)
+  if (error?.code === 'ERR_NO_ROUTE' && /No model to run/.test(error.message || '')) return new Error(NO_MODEL)
+  return error
+}
+
+// A chat on the built-in engine as an iterator of OpenAI deltas. For
+// PeerSky's own pages the first one also carries where it runs, and one
+// carries `recovered` when the device running the answer stopped and another
+// one carried it on. Other pages get neither: they name the person's devices
+// and carry their public keys, the same on every site.
+// Thinking is off unless the page asks with think: true. Pages written for
+// answer-only models would otherwise wait while a thinking model spends the
+// whole token budget before it answers.
+async function * builtinChatStream ({ messages = [], temperature, maxTokens, stop, think } = {}, signal, withRoute = false) {
+  const settings = settingsManager.settings || {}
+  const { aiMeshChat } = await aiMesh()
+  const body = { messages, temperature: temperature ?? DEFAULT_TEMPERATURE, max_tokens: maxTokens ?? DEFAULT_MAX_TOKENS }
+  body.chat_template_kwargs = { enable_thinking: think === true }
+  if (stop) body.stop = stop
+  const request = { kind: 'chat', model: settings.llm?.builtinModel || AUTO_MODEL, body }
+  try {
+    for await (const { delta, route, recovered } of aiMeshChat(request, { signal })) {
+      if (!withRoute || (!route && !recovered)) yield delta
+      else yield { ...delta, ...(route && { route }), ...(recovered && { recovered }) }
+    }
+  } catch (error) {
+    throw friendlyMeshError(error)
+  }
+}
+
+async function builtinChat (args) {
+  let content = ''
+  let reasoning = ''
+  for await (const delta of builtinChatStream(args)) {
+    if (delta.content) content += delta.content
+    if (delta.reasoning_content) reasoning += delta.reasoning_content
+  }
+  const message = { role: 'assistant', content }
+  if (reasoning) message.reasoning_content = reasoning
+  return message
+}
 
 function isUsingLocalOllama (settings) {
   const baseURL = settings.llm?.baseURL || ''
@@ -114,6 +182,23 @@ ipcMain.handle('llm-model-info', async (event) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return { model: '', vision: false }
   if (!(await mayUseLLM(event))) return { model: '', vision: false }
+  if (isBuiltin(settings)) {
+    try {
+      const { aiMeshPlan } = await aiMesh()
+      // With Automatic, the model a short question would get. Its route
+      // carries `choice`, and `elsewhere` says whether other questions may
+      // go to the person's other devices.
+      const plan = await aiMeshPlan(settings.llm.builtinModel || AUTO_MODEL)
+      const info = { model: plan?.model?.name || '', vision: false }
+      if (isOwnPage(event) && plan?.route) {
+        info.route = plan.route
+        if (plan.elsewhere === true) info.elsewhere = true
+      }
+      return info
+    } catch {
+      return { model: '', vision: false }
+    }
+  }
   const model = settings.llm.model || ''
   const isOllama = settings.llm.apiKey === 'ollama'
   let vision = false
@@ -135,6 +220,7 @@ ipcMain.handle('llm-chat', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
+  if (isBuiltin(settings)) return builtinChat(args)
   return chat(args)
 })
 
@@ -142,6 +228,7 @@ ipcMain.handle('llm-complete', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
+  if (isBuiltin(settings)) return builtinChat({ ...args, messages: [{ role: 'user', content: args?.prompt ?? '' }] })
   return complete(args)
 })
 
@@ -152,6 +239,12 @@ ipcMain.handle('llm-update-settings', async (event, newSettings) => {
     const oldModel = currentSettings.llm?.model
     const oldBaseURL = currentSettings.llm?.baseURL
     const oldApiKey = currentSettings.llm?.apiKey
+    // An older Settings page sends five fields: keep the ones it leaves out.
+    newSettings = {
+      provider: currentSettings.llm?.provider || 'custom',
+      builtinModel: currentSettings.llm?.builtinModel || '',
+      ...newSettings
+    }
     currentSettings.llm = newSettings
     await settingsManager.saveSettings()
 
@@ -169,6 +262,12 @@ ipcMain.handle('llm-update-settings', async (event, newSettings) => {
       isInitialized = false
       initializedModel = null
     }
+
+    import('./mesh.js').then((m) => m.applyAiMeshSettings()).catch(() => {})
+
+    // The built-in engine downloads its models from Settings, not through
+    // Ollama, so there is nothing to pull here.
+    if (newSettings.provider === 'builtin') return { success: true }
 
     // If LLM is enabled, check if we need to download the model
     // Check even if model name didn't change (user might have deleted it with ollama rm)
@@ -295,46 +394,98 @@ ipcMain.handle('llm-test-connection', async (event) => {
   }
 })
 
+// A stream belongs to the page that opened it: only that page can read or
+// stop it, and it stops when that page goes away. Stopping aborts the request
+// at once, where an iterator's return() alone waited for the next token.
+function track (event, iterator, controller) {
+  const id = streamId++
+  const owner = event?.sender
+  const entry = { iterator, controller, owner, release: () => {} }
+  inProgress.set(id, entry)
+  if (owner && typeof owner.once === 'function') {
+    const ondestroyed = () => {
+      if (inProgress.get(id) !== entry) return
+      inProgress.delete(id)
+      entry.release()
+      controller.abort()
+      iterator.return().catch(() => {})
+    }
+    // A page that reloads or goes elsewhere no longer reads its stream; a
+    // link to a place in the same page keeps it.
+    const onnavigate = (event, url, isInPlace, isMainFrame) => {
+      const details = event && typeof event === 'object' && 'isMainFrame' in event
+        ? event
+        : { isMainFrame, isSameDocument: isInPlace }
+      if (details.isMainFrame && !details.isSameDocument) ondestroyed()
+    }
+    owner.once('destroyed', ondestroyed)
+    owner.on?.('did-start-navigation', onnavigate)
+    // Taken off when the stream ends, or a page that chats a lot piles them up.
+    entry.release = () => {
+      owner.removeListener?.('destroyed', ondestroyed)
+      owner.removeListener?.('did-start-navigation', onnavigate)
+    }
+  }
+  return { id }
+}
+
+function streamFor (event, id) {
+  const entry = inProgress.get(id)
+  if (!entry) return null
+  if (entry.owner && event?.sender && entry.owner !== event.sender) return null
+  return entry
+}
+
 ipcMain.handle('llm-chat-stream', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
-  const id = streamId++
-  const iterator = chatStream(args)
-  inProgress.set(id, iterator)
-  return { id }
+  const controller = new AbortController()
+  const iterator = isBuiltin(settings) ? builtinChatStream(args, controller.signal, isOwnPage(event)) : chatStream(args)
+  return track(event, iterator, controller)
 })
 
 ipcMain.handle('llm-complete-stream', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
-  const id = streamId++
-  const iterator = completeStream(args)
-  inProgress.set(id, iterator)
-  return { id }
+  const controller = new AbortController()
+  const iterator = isBuiltin(settings)
+    ? (async function * () {
+        for await (const delta of builtinChatStream({ ...args, messages: [{ role: 'user', content: args?.prompt ?? '' }] }, controller.signal)) {
+          if (delta.content) yield delta.content
+        }
+      })()
+    : completeStream(args)
+  return track(event, iterator, controller)
 })
 
 ipcMain.handle('llm-iterate-next', async (event, args) => {
   const { id } = args
-  if (!inProgress.has(id)) throw new Error('Unknown Iterator')
-  const iterator = inProgress.get(id)
-  const { done, value } = await iterator.next()
-  if (done) inProgress.delete(id)
+  const entry = streamFor(event, id)
+  if (!entry) throw new Error('Unknown Iterator')
+  const { done, value } = await entry.iterator.next()
+  if (done) {
+    inProgress.delete(id)
+    entry.release()
+  }
   return { done, value }
 })
 
 ipcMain.handle('llm-iterate-return', async (event, args) => {
   const { id } = args
-  if (!inProgress.has(id)) return
-  const iterator = inProgress.get(id)
-  await iterator.return()
+  const entry = streamFor(event, id)
+  if (!entry) return
   inProgress.delete(id)
+  entry.release()
+  entry.controller.abort()
+  await entry.iterator.return().catch(() => {})
 })
 
 export async function isSupported () {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return false
+  if (isBuiltin(settings)) return true
 
   // If API key is 'ollama', we treat it as local Ollama service
   if (settings.llm.apiKey === 'ollama') {

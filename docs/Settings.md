@@ -130,14 +130,64 @@ Each section is built using simple HTML blocks styled with internal and theme-pr
 - **When:** at the next start. The handler writes `p2p-reset-pending.json` and restarts PeerSky, and `runPendingP2PReset` deletes the files below before anything opens the stores. Deleted while PeerSky ran, PeerChat wrote its profile and rooms back with the next message.
 - **Default behavior (`resetIdentities: false`):**
   - Clears P2P caches: `ipfs/` (except `libp2p-key`) and everything in `hyper/`
-  - Removes `ensCache.json`, `bt-state.json`, `peersky-ports.json`, `peersky-chat-rooms.json`, `llm.json` and the P2P apps in `myapps/`
+  - Removes `ensCache.json`, `bt-state.json`, `peersky-ports.json`, `peersky-chat-rooms.json`, `llm.json`, the P2P apps in `myapps/`, and `ai-mesh/state/`: the AI mesh's keys, the meshes this computer is in and strangers' trust scores, so it comes back with new keys and in no mesh
   - Keeps the IPFS peer identity, `ipfs/libp2p-key`
   - The Hyper network key goes with `hyper/`: hyper-sdk derives it from the store in `hyper/db` (there has been no `hyper/swarm-keypair.json` for a while), so PeerChat and Hyper start fresh and other people see a new device. A desktop restored from another keeps the key in `peersky-network-keys.json`, which the reset leaves alone. The dialog says so.
 - **Full wipe (`resetIdentities: true`):**
   - Deletes `ipfs/` and `hyper/` whole, the IPFS peer identity included
   - A new IPFS identity is made on next launch
-- **Either way, keeps:** `hyper-private/` with the private drive records and key, so private drives stay, and torrent downloads
+- **Either way, keeps:** `hyper-private/` with the private drive records and key, so private drives stay, torrent downloads, and the AI models in `ai-mesh/models/` with llama.cpp's cache in `ai-mesh/cache/`
 - **Either way, also:** raises the number in `hyperdrive-views.json`, so the Hyperdrive app's Files, Photos and Videos views drop the pictures and details of drives they keep in their page's storage
+
+### AI / LLMs
+
+Settings > AI / LLMs (`peersky://settings/llm`) holds two settings, `llm` and
+`aiMesh`. What each control does is in [LLM.md](LLM.md) and, for the AI mesh,
+[AI-Mesh.md](AI-Mesh.md).
+
+`llm` has `enabled`, `provider` (`builtin` for PeerSky's own engine, `custom`
+for another server), `baseURL`, `apiKey`, `model` (the other server's),
+`builtinModel` (the built-in engine's: a model id or name, empty for
+Automatic) and `memoryEnabled`. A new profile has AI on, built in, with
+memory on. The API key is saved encrypted with safe storage, except
+`ollama`. On load only these fields are kept, and an `llm` saved with no
+`provider` is from before the built-in engine, so it reads as `custom`.
+
+`llmBuiltinV1` is set once a profile has been through the move to the
+built-in engine, whatever came of it, and new profiles start with it. The
+whole settings object is saved on any change, so a profile whose `llm` is
+still exactly the old default (AI off, Ollama with `qwen2.5-coder:3b`,
+memory off), or that has none, never chose anything: it moves to AI on,
+built in, memory on. Any other keeps its values, on `custom`. The move is
+saved in the same write as the tab layout's.
+
+`aiMesh` is flat, and every field is checked on its own (`validateAiMesh` in
+`src/llm/mesh-settings.js`). Settings sends the whole object, and one with an
+unknown or invalid field is refused. On load, a missing or invalid field
+takes its default and an unknown one is dropped (`mergeAiMesh`). The
+defaults:
+
+```js
+{
+  enabled: false, name: '', share: true, shareStage: true, memoryLimitGB: 0,
+  pluggedInOnly: true, publicUse: false, publicServe: false, publicTopic: '',
+  mode: 'auto', contextLength: 8192, lambda: 1, alpha: 0.5, beta: 0.5,
+  maxLatencyMs: 250, maxStageLatencyMs: 25, minTrust: 0,
+  api: true, apiPort: 11435
+}
+```
+
+A change to either reaches the AI mesh worker through `applyAiMeshSettings`
+in `src/llm/mesh.js`, a dynamic import, since that file imports
+`settings-manager.js`. With no worker running, it starts one if one should
+run now; otherwise it passes the change to the running worker.
+
+`settings.js` saves `llm` through `llm-update-settings` and then as any
+setting, and `ai-mesh-settings.js` saves `aiMesh` with `settings.set`. The
+latter draws the built-in engine's models, the local API and the AI mesh
+from `electronAPI.aiMesh`, which the preload gives the settings page alone.
+Its `ai-mesh-*` channels are listed in
+[AI-Mesh.md](AI-Mesh.md#settings-page-ipc).
 
 
 ### Extensions Management

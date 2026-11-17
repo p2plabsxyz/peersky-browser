@@ -258,13 +258,16 @@
         </section>
       </div>
 
-      <!-- LLM Section -->
+      <!-- LLM Section. settings.js saves the llm settings (the engine, the
+           built-in engine's model, another server's fields); ai-mesh-settings.js
+           draws the built-in engine's models, its local API and the AI mesh
+           from src/llm/mesh.js. -->
       <div id="llm-section" class="settings-page">
         <h1 class="section-title">AI / LLMs</h1>
-        
+
         <section class="settings-section">
           <div class="setting-row">
-            <div class="setting-label">Enable LLM API</div>
+            <div class="setting-label">Enable AI</div>
             <div class="setting-control">
               <label class="toggle-label">
                 <input type="checkbox" id="llm-enabled" class="toggle-input">
@@ -273,8 +276,102 @@
             </div>
           </div>
         </section>
-        
+
         <div id="llm-config" style="display: none;">
+          <section class="settings-section">
+            <div class="setting-row">
+              <div class="setting-label">
+                <div>Engine</div>
+                <div class="setting-hint" id="llm-provider-hint"></div>
+              </div>
+              <div class="setting-control aim-fixed">
+                <div class="aim-segmented" role="radiogroup" aria-label="Engine">
+                  <button type="button" role="radio" id="llm-provider-builtin" aria-checked="false" data-label="Built in">Built in</button>
+                  <button type="button" role="radio" id="llm-provider-custom" aria-checked="false" data-label="Another server">Another server</button>
+                </div>
+                <input type="hidden" id="llm-provider" value="">
+              </div>
+            </div>
+          </section>
+
+          <!-- Built in: PeerSky's own llama.cpp engine, here or across the AI mesh -->
+          <div id="llm-builtin" hidden>
+            <section class="settings-section">
+              <div class="setting-row aim-model-row">
+                <div class="setting-label">
+                  <div>Model</div>
+                  <div class="setting-hint" id="ai-model-hint" role="status"></div>
+                </div>
+                <div class="setting-control">
+                  <div class="aim-inline">
+                    <select id="ai-model-select" class="aim-select" aria-label="Model"></select>
+                    <button type="button" id="ai-get-models" class="btn btn-secondary" aria-expanded="false" aria-controls="ai-models-panel">Get models</button>
+                  </div>
+                  <input type="hidden" id="llm-builtin-model" value="">
+                  <p id="ai-engine-error" class="aim-error" role="alert"></p>
+                  <p id="ai-unavailable" class="aim-note" hidden>The built-in engine cannot be set up from this page.</p>
+                </div>
+              </div>
+
+              <div class="setting-row aim-block" id="ai-downloads-row" hidden>
+                <div class="aim-subhead">Downloading</div>
+                <div id="ai-downloads" class="aim-list"></div>
+              </div>
+
+              <!-- Get models: starter models, and a search of Hugging Face -->
+              <div class="setting-row aim-block" id="ai-models-panel" hidden>
+                <div class="aim-subhead">Recommended for this computer</div>
+                <div id="ai-recommended" class="aim-cards"></div>
+                <div class="aim-subhead">Search Hugging Face</div>
+                <form id="ai-search-form" class="aim-inline" role="search">
+                  <input type="search" id="ai-search" class="aim-input" placeholder="Model name, such as qwen or gemma" aria-label="Search Hugging Face" maxlength="100" autocomplete="off" spellcheck="false">
+                  <button type="submit" class="btn btn-secondary">Search</button>
+                </form>
+                <p class="aim-note">Searches and downloads go to Hugging Face.</p>
+                <div id="ai-search-results" class="aim-list"></div>
+                <p id="ai-panel-error" class="aim-error" role="alert"></p>
+              </div>
+
+              <div class="setting-row aim-block">
+                <div class="aim-subhead">On this computer</div>
+                <div id="ai-model-list" class="aim-list"></div>
+                <div class="aim-inline">
+                  <button type="button" id="ai-import" class="btn btn-secondary">Use a .gguf file</button>
+                </div>
+                <p id="ai-models-error" class="aim-error" role="alert"></p>
+              </div>
+            </section>
+
+            <!-- The local API: http://127.0.0.1:<apiPort>, like Ollama's -->
+            <section class="settings-section">
+              <div class="setting-row aim-toggle-row">
+                <div class="setting-label">
+                  <div>Local API</div>
+                  <div class="setting-hint">Use it in VS Code, Continue, Open WebUI or any app that works with Ollama or OpenAI.</div>
+                </div>
+                <div class="setting-control">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="ai-api-enabled" class="toggle-input" aria-label="Local API">
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="setting-row aim-block" id="ai-api-details">
+                <div class="aim-inline">
+                  <span id="ai-api-url" class="aim-address"></span>
+                  <button type="button" id="ai-api-copy" class="btn btn-secondary">Copy</button>
+                  <label class="aim-inline-label" for="ai-api-port">Port</label>
+                  <input type="number" id="ai-api-port" class="aim-input aim-number" min="1024" max="65535" step="1" inputmode="numeric">
+                </div>
+                <p id="ai-api-note" class="aim-note"></p>
+                <p id="ai-api-problem" class="aim-error" role="alert"></p>
+                <p id="ai-api-error" class="aim-error" role="alert"></p>
+              </div>
+            </section>
+          </div>
+
+          <!-- Another server: Ollama, OpenRouter or any server that works with OpenAI -->
+          <div id="llm-custom" hidden>
           <section class="settings-section">
             <div class="setting-row">
               <div class="setting-label">Server URL</div>
@@ -307,7 +404,8 @@
               </div>
             </div>
           </section>
-          
+          </div>
+
           <h1 class="section-title">LLM Memory</h1>
           <section class="settings-section">
             <div class="setting-row" style="align-items:center">
@@ -324,6 +422,7 @@
             </div>
           </section>
 
+          <div id="llm-custom-setup" hidden>
           <h1 class="section-title" id="llm-setup-title">Setup</h1>
           <section class="settings-section" id="llm-setup-section">
             <div class="setting-info">
@@ -332,6 +431,216 @@
               <p>Remove a model: <code>ollama rm qwen2.5-coder:3b</code></p>
               <p>Browse Ollama models at: <a href="https://ollama.com/library" target="_blank">ollama.com/library</a></p>
             </div>
+          </section>
+          </div>
+        </div>
+
+        <!-- The AI mesh. Shown while AI is on, and while the mesh is on with AI
+             off, so a computer still lending to the mesh can be turned off. -->
+        <div id="ai-mesh" hidden>
+          <h1 class="section-title">AI mesh</h1>
+          <section class="settings-section">
+            <div class="setting-row aim-toggle-row">
+              <div class="setting-label">
+                <div>Pool this computer with your other devices</div>
+                <div class="aim-hint" id="ai-mesh-hint">Your devices run models for each other, connected directly. Prompts go only to the devices in your mesh.</div>
+              </div>
+              <div class="setting-control">
+                <label class="toggle-label">
+                  <input type="checkbox" id="ai-mesh-enabled" class="toggle-input" aria-label="Pool this computer with your other devices">
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="setting-row aim-block" id="ai-mesh-body" hidden>
+              <p id="ai-mesh-note" class="aim-note" role="status"></p>
+              <p id="ai-mesh-status-error" class="aim-error" role="alert"></p>
+
+              <div id="ai-mesh-none" hidden>
+                <p class="aim-note">Create a mesh on one device, then join it from the others.</p>
+                <div class="aim-inline">
+                  <button type="button" id="ai-mesh-create" class="btn btn-primary">Create a mesh</button>
+                  <button type="button" id="ai-mesh-join-open" class="btn btn-secondary">Join a mesh</button>
+                </div>
+                <div id="ai-join" class="aim-join" hidden>
+                  <label class="aim-field-label" for="ai-join-code">Code from your other device</label>
+                  <div class="aim-inline">
+                    <input type="text" id="ai-join-code" class="aim-input aim-code-input" placeholder="aimesh1..." autocomplete="off" spellcheck="false">
+                    <button type="button" id="ai-join-paste" class="btn btn-secondary">Paste</button>
+                    <button type="button" id="ai-join-go" class="btn btn-primary">Join</button>
+                    <button type="button" id="ai-join-cancel" class="btn btn-secondary">Cancel</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="ai-mesh-joined" hidden>
+                <p id="ai-mesh-summary" class="aim-summary"></p>
+                <div id="ai-device-list" class="aim-list"></div>
+                <div id="ai-mesh-list" class="aim-list aim-mesh-list"></div>
+              </div>
+
+              <p id="ai-mesh-error" class="aim-error" role="alert"></p>
+            </div>
+          </section>
+
+          <section class="settings-section" id="ai-lending" hidden>
+            <div class="setting-row aim-toggle-row">
+              <div class="setting-label">
+                <div>Lend this computer</div>
+                <div class="aim-hint" id="ai-share-note"></div>
+              </div>
+              <div class="setting-control">
+                <label class="toggle-label">
+                  <input type="checkbox" id="ai-share" class="toggle-input" aria-label="Lend this computer">
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-label"><label for="ai-memory-limit">Memory to lend</label></div>
+              <div class="setting-control">
+                <select id="ai-memory-limit" class="aim-select">
+                  <option value="0">Auto</option>
+                  <option value="4">4 GB</option>
+                  <option value="8">8 GB</option>
+                  <option value="16">16 GB</option>
+                  <option value="32">32 GB</option>
+                  <option value="64">64 GB</option>
+                  <option value="128">128 GB</option>
+                </select>
+              </div>
+            </div>
+            <div class="setting-row aim-toggle-row">
+              <div class="setting-label">
+                <div>Only when plugged in</div>
+                <div class="aim-hint">Laptops stop lending while on battery.</div>
+              </div>
+              <div class="setting-control">
+                <label class="toggle-label">
+                  <input type="checkbox" id="ai-plugged-in" class="toggle-input" aria-label="Only when plugged in">
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+            <div class="setting-row aim-wrap-row">
+              <div class="setting-label">
+                <div><label for="ai-device-name">Device name</label></div>
+                <div class="aim-hint">How this computer shows on your other devices.</div>
+              </div>
+              <div class="setting-control">
+                <input type="text" id="ai-device-name" class="aim-input" maxlength="64" autocomplete="off" spellcheck="false">
+              </div>
+              <p id="ai-lending-error" class="aim-error" role="alert"></p>
+            </div>
+          </section>
+
+          <section class="settings-section" id="ai-public-box" hidden>
+            <details id="ai-public" class="aim-details">
+              <summary>Public mesh</summary>
+              <p class="aim-warning">Requests you send to the public mesh are read by strangers' computers.</p>
+              <div class="setting-row aim-toggle-row">
+                <div class="setting-label">
+                  <div>Use public devices when mine can't</div>
+                  <div class="aim-hint" id="ai-public-note"></div>
+                </div>
+                <div class="setting-control">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="ai-public-use" class="toggle-input" aria-label="Use public devices when mine can't">
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="setting-row aim-toggle-row aim-wrap-row">
+                <div class="setting-label">
+                  <div>Run requests for others</div>
+                  <div class="aim-hint">Strangers' requests run on this computer, with its models.</div>
+                </div>
+                <div class="setting-control">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="ai-public-serve" class="toggle-input" aria-label="Run requests for others">
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+                <p id="ai-public-error" class="aim-error" role="alert"></p>
+              </div>
+            </details>
+          </section>
+
+          <section class="settings-section">
+            <details id="ai-advanced" class="aim-details">
+              <summary>Advanced</summary>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <div><label for="ai-mode">Run mode</label></div>
+                  <div class="aim-hint">Split runs a model too big for one device across several.</div>
+                </div>
+                <div class="setting-control">
+                  <select id="ai-mode" class="aim-select">
+                    <option value="auto">Auto</option>
+                    <option value="delegate">One device</option>
+                    <option value="pipeline">Split across devices</option>
+                  </select>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <div><label for="ai-context-length">Context length</label></div>
+                  <div class="aim-hint">How much text a model keeps in mind, in tokens.</div>
+                </div>
+                <div class="setting-control"><input type="number" id="ai-context-length" class="aim-input aim-number" min="512" max="1048576" step="512" inputmode="numeric"></div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <div><label for="ai-lambda">Weight: communication</label></div>
+                  <div class="aim-hint">How much a slow link counts against a device, 0 to 100.</div>
+                </div>
+                <div class="setting-control"><input type="number" id="ai-lambda" class="aim-input aim-number" min="0" max="100" step="0.1"></div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <div><label for="ai-alpha">Weight: reliability</label></div>
+                  <div class="aim-hint">How much unanswered pings count against a device, 0 to 100.</div>
+                </div>
+                <div class="setting-control"><input type="number" id="ai-alpha" class="aim-input aim-number" min="0" max="100" step="0.1"></div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <div><label for="ai-beta">Weight: trust</label></div>
+                  <div class="aim-hint">How much a little-known device counts against it, 0 to 100.</div>
+                </div>
+                <div class="setting-control"><input type="number" id="ai-beta" class="aim-input aim-number" min="0" max="100" step="0.1"></div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <div><label for="ai-max-latency">Max latency</label></div>
+                  <div class="aim-hint">The slowest link a request may take, in ms.</div>
+                </div>
+                <div class="setting-control"><input type="number" id="ai-max-latency" class="aim-input aim-number" min="1" max="60000" step="1" inputmode="numeric"></div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <div><label for="ai-max-stage-latency">Max split latency</label></div>
+                  <div class="aim-hint">The slowest link between the devices of a split model, in ms.</div>
+                </div>
+                <div class="setting-control"><input type="number" id="ai-max-stage-latency" class="aim-input aim-number" min="1" max="60000" step="1" inputmode="numeric"></div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <div><label for="ai-min-trust">Min trust</label></div>
+                  <div class="aim-hint">The least trusted device allowed, 0 to 1. Your own devices are 1.</div>
+                </div>
+                <div class="setting-control"><input type="number" id="ai-min-trust" class="aim-input aim-number" min="0" max="1" step="0.05"></div>
+              </div>
+              <div class="setting-row aim-wrap-row">
+                <div class="setting-label">
+                  <div><label for="ai-public-topic">Public mesh name</label></div>
+                  <div class="aim-hint">Empty for the default public mesh.</div>
+                </div>
+                <div class="setting-control"><input type="text" id="ai-public-topic" class="aim-input" maxlength="64" autocomplete="off" spellcheck="false"></div>
+                <p id="ai-advanced-error" class="aim-error" role="alert"></p>
+              </div>
+            </details>
           </section>
         </div>
       </div>
@@ -605,10 +914,30 @@
   </div>
 </div>
 
+<!-- AI mesh: Add a device. Laid out as Link Device's dialogs. The code is put
+     in when it opens and cleared when it closes (ai-mesh-settings.js). -->
+<dialog id="ai-invite" class="aim-dialog" aria-labelledby="ai-invite-title">
+  <div class="aim-dialog-head">
+    <div id="ai-invite-title" class="aim-dialog-title">Add a device</div>
+    <button type="button" class="aim-link-btn" id="ai-invite-close">Close</button>
+  </div>
+  <div class="aim-dialog-body" tabindex="-1" autofocus>
+    <p class="aim-note">On the other device, turn on the AI mesh and choose Join a mesh. Scan this code with a phone, or copy it and paste it there.</p>
+    <div class="aim-qr" id="ai-invite-qr"></div>
+    <div class="aim-code" id="ai-invite-code"></div>
+    <div class="aim-inline aim-center">
+      <button type="button" class="btn btn-secondary" id="ai-invite-copy">Copy code</button>
+    </div>
+    <p class="aim-warning">Anyone with this code can join your mesh. Share it only with your own devices.</p>
+    <p class="aim-error" id="ai-invite-error" role="alert"></p>
+  </div>
+</dialog>
+
 <script src="peersky://static/js/tabs.js" type="module"></script>
 <script src="peersky://static/js/pagination.js" type="module"></script>
 <script src="peersky://static/js/archive.js" defer></script>
 <script src="peersky://static/js/settings.js" defer></script>
+<script src="peersky://static/js/ai-mesh-settings.js" type="module"></script>
 <script>
   document.getElementById('history-nav-link').addEventListener('click', async (e) => {
     e.preventDefault();
