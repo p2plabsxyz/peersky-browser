@@ -490,8 +490,11 @@ describe('Hyperdrive views', function () {
       const invoked = []
       const added = []
       const classList = { add () {}, remove () {} }
+      const executed = []
       const document = {
-        readyState: 'complete',
+        // Still parsing, as when a tab's preload runs: window.llm must not
+        // wait for the page's own scripts.
+        readyState: 'loading',
         head: { appendChild: (node) => added.push(node), insertBefore: (node) => added.push(node), firstChild: null },
         body: { classList, style: {}, appendChild: (node) => added.push(node) },
         documentElement: { setAttribute () {}, dataset: {} },
@@ -511,7 +514,11 @@ describe('Hyperdrive views', function () {
           on () {},
           removeListener () {}
         },
-        webUtils: { getPathForFile: () => '' }
+        webUtils: { getPathForFile: () => '' },
+        webFrame: {
+          getZoomFactor: () => 1,
+          executeJavaScript: async (code) => { executed.push(code) }
+        }
       }
       const require = (name) => {
         if (name === 'electron') return electron
@@ -523,7 +530,7 @@ describe('Hyperdrive views', function () {
       run(require, window, document, { versions: { electron: '43' }, platform: 'darwin', env: {} }, { userAgent: 'test' }, quiet)
       // The page's styles come in after a few answers from the main process.
       await new Promise((resolve) => setTimeout(resolve, 10))
-      return { exposed, invoked, scripts: added.filter((node) => node.tagName === 'SCRIPT') }
+      return { exposed, invoked, executed, scripts: added.filter((node) => node.tagName === 'SCRIPT') }
     }
 
     it('hands the views their channels, and adds no script their CSP would refuse', async function () {
@@ -533,8 +540,9 @@ describe('Hyperdrive views', function () {
         'peersky://p2p/hyperdrive/videos',
         'peersky://p2p/hyperdrive/viewer/index.html'
       ]) {
-        const { exposed, invoked, scripts } = await runPreload(href)
+        const { exposed, invoked, executed, scripts } = await runPreload(href)
         expect(scripts, href).to.have.length(0)
+        expect(executed, href).to.have.length(0)
         // The rest of the LLM bridge is there as before.
         expect(exposed._llmBridge, href).to.be.an('object')
         const { hyperdrive } = exposed.electronAPI
@@ -549,7 +557,7 @@ describe('Hyperdrive views', function () {
       }
     })
 
-    it('still adds window.llm everywhere else, the Hyperdrive app itself included', async function () {
+    it('still adds window.llm everywhere else, the Hyperdrive app itself included, before the page\'s scripts run', async function () {
       for (const href of [
         'peersky://p2p/hyperdrive/',
         'peersky://p2p/hyperdrive/index.html',
@@ -557,9 +565,12 @@ describe('Hyperdrive views', function () {
         'peersky://settings/',
         `hyper://${KEY}/hyperdrive/files/`
       ]) {
-        const { scripts } = await runPreload(href)
-        expect(scripts, href).to.have.length(1)
-        expect(scripts[0].textContent, href).to.contain('window.llm = {')
+        // Added while the page is still loading, with no script element a
+        // page's CSP could refuse.
+        const { scripts, executed } = await runPreload(href)
+        expect(scripts, href).to.have.length(0)
+        expect(executed, href).to.have.length(1)
+        expect(executed[0], href).to.contain('window.llm = {')
       }
     })
   })

@@ -438,20 +438,14 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     })();
   `
 
-  // Wait for DOM to be ready before injecting script
-  const attachScript = () => {
-    if (isHyperdriveViews) return
-    if (document.head) {
-      document.head.appendChild(script)
-    } else {
-      console.warn('Unified-preload: cannot inject LLM script, document.head not available')
-    }
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', attachScript)
-  } else {
-    attachScript()
+  // window.llm is there before the page's own scripts run, so an app can
+  // check for it as it loads. executeJavaScript adds no script element, so
+  // the page's Content-Security-Policy does not refuse it. The Hyperdrive
+  // views still get none.
+  if (!isHyperdriveViews) {
+    webFrame.executeJavaScript(script.textContent).catch((error) => {
+      console.warn('Unified-preload: could not add window.llm:', error?.message || error)
+    })
   }
 
   console.log('Unified-preload: LLM API exposed via contextBridge for P2P apps')
@@ -570,20 +564,10 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
       })();
     `
 
-    // Wait for DOM to be ready before injecting script
-    const attachScript = () => {
-      if (document.head) {
-        document.head.appendChild(script)
-      } else {
-        console.warn('Unified-preload: cannot inject LLM script, document.head not available')
-      }
-    }
-
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', attachScript)
-    } else {
-      attachScript()
-    }
+    // There before the page's own scripts run, as above.
+    webFrame.executeJavaScript(script.textContent).catch((error) => {
+      console.warn('Unified-preload: could not add window.llm:', error?.message || error)
+    })
 
     console.log('Unified-preload: LLM API exposed for trusted external page')
   }

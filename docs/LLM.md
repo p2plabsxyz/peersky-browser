@@ -583,8 +583,10 @@ PeerSky's log never holds prompts or replies.
   `peersky://myapps`, and pages on `localhost` and `agregore.mauve.moe`.
   Other websites never get it. The Hyperdrive app's Files, Photos and Videos
   views (`peersky://p2p/hyperdrive/files/`, `photos/`, `videos/` and
-  `viewer/`) do not get it either: they allow no inline scripts, and an
-  inline script is how the preload adds it.
+  `viewer/`) do not get it either.
+- `window.llm` is there before the page's own scripts run, so a page can
+  check for it as it loads, and a page whose Content-Security-Policy allows
+  no inline scripts gets it too.
 - PeerSky's own pages use it without asking. Every other page asks first,
   once per site, in the same prompt as camera or location: anyone can
   publish a `hyper://` or `ipfs://` page, and with a hosted model every
