@@ -221,7 +221,7 @@ export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText
 // thousand tokens a picture) and its answer, at three characters a token.
 // Never more than the search's own limit, never less than enough for the
 // snippets.
-export const MAX_SOURCE_CHARS = 12000
+export const MAX_SOURCE_CHARS = 8000
 export const MIN_SOURCE_CHARS = 1500
 
 export function sourceRoom (messages, { contextTokens = 8192, answerTokens = 2048 } = {}) {

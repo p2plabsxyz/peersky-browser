@@ -326,8 +326,10 @@ sources show under the answer as numbered links with their sites, and each
 show them. When the search is blocked or offline, a note above the answer
 says it is from the model alone.
 
-Only the search words go to DuckDuckGo, and the pages it finds are opened
-from this computer. The question and the answer stay with your own model. A
+The model first decides whether the web helps; a greeting or a chat that
+needs none never leaves. When it does, DuckDuckGo gets the question and a few
+search words the model writes, and the pages it finds are opened from this
+computer. The rest of the chat and the answer stay with your own model. A
 chat started with the ghost button searches too, and still saves nothing. A
 saved answer keeps its sources as a Sources list of links after it: in AI
 Chat, in LLM memory and in an exported PDF.
