@@ -321,18 +321,21 @@ computer (`peersky:ai-chat:web`). With it on, a question goes as a web search
 
 While it searches, the answer shows each step: "Searching the web: " and the
 query, then "Reading 4 pages", then Thinking with the model's name. The
-sources show under the answer as numbered links with their sites, and each
-[n] in the answer links to source n. Nothing is loaded from those sites to
-show them. When the search is blocked or offline, a note above the answer
-says it is from the model alone.
+sources show above the answer as small numbered cards with their sites, as
+soon as the pages are being read, and each [n] in the answer links to source
+n. Nothing is loaded from those sites to show them. When the search is blocked
+or offline, a note above the answer says it is from the model alone.
 
-The model first decides whether the web helps; a greeting or a chat that
-needs none never leaves. When it does, DuckDuckGo gets the question and a few
-search words the model writes, and the pages it finds are opened from this
-computer. The rest of the chat and the answer stay with your own model. A
-chat started with the ghost button searches too, and still saves nothing. A
-saved answer keeps its sources as a Sources list of links after it: in AI
-Chat, in LLM memory and in an exported PDF.
+The model first decides whether the web helps; a greeting or a chat that needs
+none never leaves. When it does, DuckDuckGo gets the question and a few search
+words the model writes, and the pages it finds are opened from this computer.
+The rest of the chat and the answer stay with your own model. With no model to
+answer, nothing is sent. The search and the pages go through the browser's own
+network, so a VPN or proxy extension covers them the way it covers tabs:
+DuckDuckGo and the sites see the VPN's address, and this computer does not
+look up their names itself. A chat started with the ghost button searches too,
+and still saves nothing. A saved answer keeps its sources as a Sources list of
+links after it: in AI Chat, in LLM memory and in an exported PDF.
 
 ## Examples of LLM usage in P2P apps
 

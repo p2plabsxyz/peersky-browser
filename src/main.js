@@ -39,7 +39,7 @@ import p2pAppRegistry from './p2p-app-registry.js'
 import { setWindowManager } from './context-menu.js'
 import { registerNavigationRestore } from './navigation-restore.js'
 import { isBuiltInSearchEngine } from './search-engine.js'
-import './llm/index.js'
+import { configureWebSearch } from './llm/index.js'
 import './llm/memory.js'
 import { setupAutoUpdater, checkForUpdatesNow } from './auto-updater.js'
 import { urlFromArgv, queueLaunchUrl, startDeliveringLaunchUrls } from './launch-url.js'
@@ -487,6 +487,9 @@ app.whenReady().then(async () => {
   setTorrentProxyCredentials((proxy, info) =>
     extensionProxyCredentials(extensionManager.electronChromeExtensions?.api?.webRequest, proxy, info))
   setProxyLogin(logInToVpnProxy)
+  // AI Chat's web search goes the way pages go, through a VPN extension's
+  // proxy, and logs in to it the same way.
+  configureWebSearch({ session: userSession, logIn: logInToVpnProxy })
 
   // Resolves once extensions have loaded, for logging in to a VPN's proxy.
   let markExtensionsLoaded

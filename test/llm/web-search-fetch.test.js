@@ -281,3 +281,55 @@ describe('AI Chat web search: room for the pages', function () {
     expect(answered.at(-1).content.length).to.be.below(2000 + 200)
   })
 })
+
+describe('AI Chat web search: through a VPN extension\'s proxy, as pages go', function () {
+  const proxied = (rule) => ({ resolveProxy: async () => rule })
+
+  it('counts a session as proxy-only when no entry can fall back to a direct connection', async function () {
+    const { onlyThroughProxy } = await load()
+    expect(await onlyThroughProxy(proxied('PROXY 203.0.113.9:443'), 'https://example.com/')).to.equal(true)
+    expect(await onlyThroughProxy(proxied('HTTPS vpn.example.net:443; SOCKS5 203.0.113.9:1080'), 'https://example.com/')).to.equal(true)
+    expect(await onlyThroughProxy(proxied('PROXY 203.0.113.9:443; DIRECT'), 'https://example.com/')).to.equal(false)
+    expect(await onlyThroughProxy(proxied('DIRECT'), 'https://example.com/')).to.equal(false)
+    expect(await onlyThroughProxy({ resolveProxy: async () => { throw new Error('no') } }, 'https://example.com/')).to.equal(false)
+    expect(await onlyThroughProxy(null, 'https://example.com/')).to.equal(false)
+  })
+
+  it('looks no name up on this computer while a proxy connects, and still refuses local addresses and names', async function () {
+    const { makeSearchFetch } = await load()
+    const request = fakeRequest({
+      'https://example.com/a': { redirect: 'https://elsewhere.example.org/b' },
+      'https://elsewhere.example.org/b': { chunks: ['through the proxy'] }
+    })
+    const lookup = fakeLookup()
+    const fetchText = makeSearchFetch({ request, lookup, getSession: () => proxied('PROXY 203.0.113.9:443') })
+    expect((await fetchText('https://example.com/a')).text).to.equal('through the proxy')
+    expect(lookup.asked).to.deep.equal([])
+    for (const url of ['http://localhost/', 'http://192.168.1.1/', 'http://printer.local/', 'https://example.com:8443/']) {
+      let error = null
+      try { await fetchText(url) } catch (err) { error = err }
+      expect(error?.code, url).to.equal('ERR_NOT_PUBLIC')
+    }
+  })
+
+  it('logs in to the proxy once when it asks, then asks for the page again', async function () {
+    const { makeSearchFetch } = await load()
+    let logins = 0
+    let gate = { status: 407, chunks: [] }
+    const routes = { 'https://example.com/p': gate }
+    const request = fakeRequest(routes)
+    const logIn = async () => { logins++; routes['https://example.com/p'] = { chunks: ['in'] }; return true }
+    const fetchText = makeSearchFetch({ request, lookup: fakeLookup(), logIn })
+    const out = await fetchText('https://example.com/p')
+    expect(out).to.include({ status: 200, text: 'in' })
+    expect(logins).to.equal(1)
+    expect(request.made[0].listenerCount('login')).to.equal(1)
+
+    // A login that fails leaves the 407, and nothing loops.
+    gate = { status: 407, chunks: [] }
+    routes['https://example.com/q'] = gate
+    const failing = makeSearchFetch({ request: fakeRequest(routes), lookup: fakeLookup(), logIn: async () => { logins++; return false } })
+    expect((await failing('https://example.com/q')).status).to.equal(407)
+    expect(logins).to.equal(2)
+  })
+})

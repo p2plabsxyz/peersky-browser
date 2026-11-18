@@ -40,8 +40,28 @@ export async function resolvesPublic (hostname, { lookup = dnsLookup } = {}) {
 }
 
 // A public web page this device may open: the address and what it resolves to.
-async function allowed (url, lookup) {
+// Whether the session sends a page only through a proxy, as a VPN extension
+// sets it: the proxy looks the name up, in its own network, so a lookup
+// here would only tell this computer's DNS which sites the AI reads. A
+// proxy list that may fall back to a direct connection does not count.
+export async function onlyThroughProxy (session, url) {
+  let rule
+  try {
+    rule = await session?.resolveProxy?.(url)
+  } catch {
+    return false
+  }
+  if (typeof rule !== 'string' || !rule.trim()) return false
+  const entries = rule.split(';').map((e) => e.trim()).filter(Boolean)
+  return entries.length > 0 && entries.every((e) => !/^DIRECT$/i.test(e))
+}
+
+// A public web page this device may open: the address, and what the name
+// resolves to unless only a proxy connects to it. Local addresses and names
+// are refused either way, by the address alone.
+async function allowed (url, lookup, session) {
   if (!isPublicHttpUrl(url)) return false
+  if (await onlyThroughProxy(session, url)) return true
   return resolvesPublic(new URL(url).hostname, { lookup })
 }
 
@@ -81,17 +101,31 @@ function stopped (signal) {
 }
 
 // fetchText for the SDK's webSearch: resolves with { status, url, type, text }.
-// request, getSession and lookup are for tests.
+// getSession is the browser's session, whose proxy (a VPN extension's) pages
+// go through too. logIn logs the browser's own requests in to that proxy,
+// as for the updater and torrent files: a page that met the proxy's login
+// (407) is asked again once after it. request and lookup are for tests.
 export function makeSearchFetch ({
   request = (options) => net.request(options),
   getSession = () => electronSession.defaultSession,
+  logIn = null,
   lookup = dnsLookup,
   locale = appLocale(),
   maxBytes = MAX_PAGE_BYTES
 } = {}) {
-  return async function fetchText (url, { method = 'GET', headers = {}, body, signal } = {}) {
+  const once = makeOneFetch({ request, getSession, lookup, locale, maxBytes })
+  return async function fetchText (url, options = {}) {
+    const res = await once(url, options)
+    if (res.status === 407 && typeof logIn === 'function' && !options.signal?.aborted && await logIn()) return once(url, options)
+    return res
+  }
+}
+
+function makeOneFetch ({ request, getSession, lookup, locale, maxBytes }) {
+  return async function fetchOnce (url, { method = 'GET', headers = {}, body, signal } = {}) {
     const first = String(url)
-    if (!(await allowed(first, lookup))) throw new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC')
+    const session = getSession()
+    if (!(await allowed(first, lookup, session))) throw new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC')
     if (signal?.aborted) throw stopped(signal)
     return new Promise((resolve, reject) => {
       let current = first
@@ -102,7 +136,7 @@ export function makeSearchFetch ({
       const req = request({
         method,
         url: first,
-        session: getSession(),
+        session,
         useSessionCookies: false,
         credentials: 'omit',
         redirect: 'manual',
@@ -135,13 +169,16 @@ export function makeSearchFetch ({
         } catch {
           return fail(new SearchFetchError('Bad redirect', 'ERR_NOT_PUBLIC'))
         }
-        allowed(next, lookup).then((ok) => {
+        allowed(next, lookup, session).then((ok) => {
           if (settled) return
           if (!ok) return fail(new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC'))
           current = next
           try { req.followRedirect() } catch (err) { fail(err) }
         }, fail)
       })
+      // A proxy that asks for a login gets none here: the request ends with
+      // 407, and fetchText logs the browser in and asks again.
+      req.on('login', (authInfo, callback) => callback())
       req.on('response', (res) => {
         const type = header(res.headers, 'content-type')
         // Only text is read: anything else ends here, unread.

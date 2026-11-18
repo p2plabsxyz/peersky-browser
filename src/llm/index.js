@@ -561,10 +561,33 @@ ipcMain.handle('llm-chat-stream', async (event, args) => {
 // PeerSky open web pages for it.
 let searchModule = null
 let searchFetch = null
+let searchNetwork = {}
+// The browser's session and its login to a VPN extension's proxy, from
+// main.js: searches go the way the person's pages go.
+export function configureWebSearch ({ session = null, logIn = null } = {}) {
+  searchNetwork = { session, logIn }
+  searchFetch = null
+}
 async function webSearchFor () {
   if (!searchModule) searchModule = await import('./search.js')
-  if (!searchFetch) searchFetch = searchModule.makeSearchFetch()
+  if (!searchFetch) {
+    const { session, logIn } = searchNetwork
+    searchFetch = searchModule.makeSearchFetch({ ...(session ? { getSession: () => session } : {}), logIn })
+  }
   return { searchAndAnswer: searchModule.searchAndAnswer, sourceRoom: searchModule.sourceRoom, fetchText: searchFetch }
+}
+
+// Whether no device, this one or a connected one, has a model to run. A
+// plan that fails for another reason, or cannot be made, leaves it to the
+// chat.
+async function noModelToRun (model) {
+  try {
+    const { aiMeshPlan } = await aiMesh()
+    const plan = await aiMeshPlan(model)
+    return plan?.ok === false && plan.reason === 'no-model' && !plan.cause
+  } catch {
+    return false
+  }
 }
 
 ipcMain.handle('llm-search-stream', async (event, args) => {
@@ -576,6 +599,9 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   const controller = new AbortController()
   const builtin = isBuiltin(settings)
   const model = builtin ? modelFor(event, args, settings) : undefined
+  // With no model to answer, nothing goes to DuckDuckGo: the chat stops
+  // here with what it would say after the search.
+  if (builtin && await noModelToRun(model)) return Promise.reject(new Error(NO_MODEL))
   // The queries: a short reply, with thinking off.
   const chatOnce = async (messages, { maxTokens, temperature, signal } = {}) => {
     if (!builtin) {

@@ -75,7 +75,7 @@ function fakeMesh () {
 
 async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
   const handlers = {}
-  const search = { calls: [], queries: [] }
+  const search = { calls: [], queries: [], network: [] }
   const env = { settings: { llm: { enabled: true, provider: 'builtin', builtinModel: '', baseURL: 'http://127.0.0.1:9/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: true, ...llm } } }
   // .p keeps the mocks for later: src/llm/index.js imports ./mesh.js on first use.
   const module = await esmock.strict.p('../../src/llm/index.js', {
@@ -101,7 +101,7 @@ async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
     // The web search's own steps are tested in web-search-fetch.test.js;
     // here it asks for queries once and answers with what it was given.
     '../../src/llm/search.js': {
-      makeSearchFetch: () => async () => { throw new Error('no network in this test') },
+      makeSearchFetch: (options) => { search.network.push(options); return async () => { throw new Error('no network in this test') } },
       sourceRoom: () => 4321,
       searchAndAnswer: async function * ({ messages, chatOnce, answer, signal, maxChars }) {
         search.calls.push({ messages, signal, maxChars })
@@ -283,6 +283,36 @@ describe('window.llm on the built-in engine', function () {
     // The answer: the same model, with the sources in the chat.
     expect(mesh.chats[1].request.model).to.equal('b'.repeat(64))
     expect(mesh.chats[1].request.body.messages[0]).to.deep.equal({ role: 'system', content: 'sources' })
+  })
+
+  it('searches the way pages go: the browser\'s session, and its login to a VPN extension\'s proxy', async function () {
+    const { handlers, module, search } = await loadLLM()
+    const logIn = async () => true
+    module.configureWebSearch({ session: 'browser-session', logIn })
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-search-stream'](own, { messages })
+    await readAll(handlers, own, id)
+    expect(search.network).to.have.length(1)
+    expect(search.network[0].getSession()).to.equal('browser-session')
+    expect(search.network[0].logIn).to.equal(logIn)
+  })
+
+  it('sends nothing to the web when no device has a model to answer', async function () {
+    const { handlers, mesh, search } = await loadLLM()
+    mesh.plan = { ok: false, reason: 'no-model', cause: null, model: null }
+    const own = pageEvent(OWN)
+    expect((await rejection(handlers['llm-search-stream'](own, { messages }))).message).to.equal('No model yet. Choose one in Settings > AI / LLMs.')
+    expect(search.calls).to.have.length(0)
+    expect(mesh.chats).to.have.length(0)
+    expect(mesh.plans).to.deep.equal(['auto'])
+
+    // Another reason, or no plan at all, leaves it to the chat.
+    for (const plan of [{ ok: false, reason: 'not-enough-memory', cause: null }, { ok: false, reason: 'no-model', cause: 'no-vision' }, new Error('AI did not answer in time')]) {
+      mesh.plan = plan
+      const { id } = await handlers['llm-search-stream'](own, { messages })
+      await readAll(handlers, own, id)
+    }
+    expect(search.calls).to.have.length(3)
   })
 
   it('lists the models for the model menu in PeerSky\'s own apps, this computer\'s first, and none to other pages', async function () {

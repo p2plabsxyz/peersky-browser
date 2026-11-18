@@ -1,6 +1,6 @@
 # PeerSky Privacy Policy
 
-Last updated: November 3, 2026
+Last updated: November 18, 2026
 
 PeerSky is a web and peer-to-peer browser for macOS, Windows and Linux. There
 are no accounts, no analytics and no servers of ours, so there is nowhere for us
@@ -142,8 +142,10 @@ AI is on from the start. PeerSky's built-in engine runs the model on your
 computer, and while the AI mesh is off, what you ask and what it answers stay
 on your computer. Finding and downloading a model in Settings, AI / LLMs goes
 to Hugging Face, which sees what you search for, look at and download, and
-your IP address. Settings also asks Hugging Face once, for each model you
-downloaded from it, whether that model has a file to read pictures.
+your IP address, also with a VPN or proxy extension on, since these requests
+come from PeerSky's AI engine and not from a tab. Settings also asks Hugging
+Face once, for each model you downloaded from it, whether that model has a
+file to read pictures.
 
 The AI mesh is off until you turn it on. With it on, your prompts can run on
 your other devices in the mesh instead of this computer, and their prompts can
@@ -175,14 +177,15 @@ programs on your computer, and websites cannot use it. It asks for no key, so
 any program on your computer can use it, other accounts on a shared computer
 included. You can turn it off in Settings, AI / LLMs.
 
-Web search in AI Chat is on until you turn it off with the globe button.
-Your model first decides whether a question needs the web. Greetings and
-chats that need none stay on your computer. When one does, PeerSky sends
-DuckDuckGo the question and a few search words your model writes, and
-DuckDuckGo sees them and your IP address. PeerSky then opens the pages it
-finds from your computer, as a visit would, without your cookies, so those
-sites see your IP address too. The rest of the chat and the answer stay with
-your model.
+Web search in AI Chat is on until you turn it off with the globe button. Your
+model first decides whether a question needs the web. Greetings and chats that
+need none stay on your computer. When one does, PeerSky sends DuckDuckGo the
+question and a few search words your model writes, and DuckDuckGo sees them
+and your IP address. PeerSky then opens the pages it finds from your computer,
+as a visit would, without your cookies, so those sites see your IP address
+too. A VPN or proxy extension covers the search and those pages the way it
+covers your tabs, so they see the VPN's address instead. The rest of the chat
+and the answer stay with your model. With no model to answer, nothing is sent.
 
 If you choose Another server, what you ask goes to that server: to Ollama on
 your computer, or to a cloud service such as OpenRouter under its own policy.
