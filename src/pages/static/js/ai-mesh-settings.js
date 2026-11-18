@@ -639,6 +639,7 @@ function start () {
   let panelSignature = ''
   let filesRequest = 0
   let searchRequest = 0
+  let searchTimer = null
   let recommendedRequest = 0
   let publicOpened = false
 
@@ -1136,6 +1137,14 @@ function start () {
           } else {
             const rows = quantRows(r.repo, files.data, here)
             if (!rows.length) body.append(el('div', { class: 'aim-empty', text: 'This repository has no GGUF model files.' }))
+            else {
+              body.append(el('div', { class: 'aim-quant aim-quant-head' },
+                el('span', { text: 'Compression type' }),
+                el('span', { text: 'Model size' }),
+                el('span'),
+                el('span')
+              ))
+            }
             for (const row of rows) {
               body.append(el('div', { class: 'aim-quant' },
                 el('span', { class: 'aim-quant-name', text: row.label }),
@@ -1359,6 +1368,15 @@ function start () {
     renderPanel()
   }
 
+  function clearSearch () {
+    clearTimeout(searchTimer)
+    searchRequest++
+    const input = $('ai-search')
+    if (input) input.value = ''
+    state.search = null
+    state.files = new Map()
+  }
+
   async function toggleRepo (repo) {
     const files = state.files.get(repo)
     if (files?.open) {
@@ -1393,6 +1411,9 @@ function start () {
     if (fit === 'mesh' && !window.confirm('This model is too big for this computer alone. It runs split across your devices, which is slower, and each device needs enough free memory for its part. Download it anyway?')) return
     setText('ai-panel-error', '')
     state.downloads = applyDownload(state.downloads, { repo, quant, received: 0, total: 0 })
+    // The search has done its job: it clears and its lists close, ready for
+    // the next model without reloading the page.
+    clearSearch()
     renderDownloads()
     renderPanel()
     showDownload()
@@ -1679,7 +1700,6 @@ function start () {
 
   $('ai-model-select').addEventListener('change', (event) => chooseModel(event.target.value))
   $('ai-get-models').addEventListener('click', () => openPanel(!state.panelOpen))
-  let searchTimer = null
   $('ai-search-form').addEventListener('submit', (event) => {
     event.preventDefault()
     clearTimeout(searchTimer)

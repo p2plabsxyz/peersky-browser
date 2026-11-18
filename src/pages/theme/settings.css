@@ -1520,6 +1520,15 @@ html[data-theme="light"] .archive-hash {
   font-size: 0.84rem;
 }
 
+/* Column titles over a model's quantizations. */
+.aim-quant-head {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--settings-border);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--settings-text-secondary);
+}
+
 /* Each row is a grid of its own: a set last column keeps them in line. */
 .aim-quant > :last-child {
   justify-self: end;
