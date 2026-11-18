@@ -51,6 +51,7 @@ import { openUrlInPeerskyTab } from './services/open-url-in-browser-tab.js'
 import * as WebStoreService from './services/webstore.js'
 import { sendToWindows } from './services/broadcast.js'
 import { createPendingTabs } from './services/pending-tabs.js'
+import { keepExtensionProxy, forgetExtensionProxy, settleExtensionProxy } from './services/proxy-settings.js'
 import { createLogger } from '../logger.js'
 
 // Window for collapsing a burst of browser-action updates into one broadcast.
@@ -447,7 +448,13 @@ class ExtensionManager {
 
           closeSidePanel: async (details) => {
             await SidePanelService.closeSidePanel(this, details)
-          }
+          },
+
+          // Chrome runs an extension's user scripts only once the person
+          // turns on its "Allow User Scripts" switch. PeerSky has no such
+          // switch, so a user script manager such as Tampermonkey keeps
+          // working as it did before the extension host's 2.0.
+          isUserScriptsAllowed: () => true
         })
         log.info('ExtensionManager: ElectronChromeExtensions initialized')
         // this is a patch fix for the tabs.query to work properly
@@ -489,6 +496,14 @@ class ExtensionManager {
         this.electronChromeExtensions = null
       }
 
+      // A VPN extension's proxy from before the restart is its own again
+      // before it runs, and every change it makes is saved (proxy-settings.js).
+      // Shutting down unloads every extension, which is no reason to forget it.
+      if (this.electronChromeExtensions) {
+        await keepExtensionProxy(this.electronChromeExtensions, this.app.getPath('userData'), { log, closing: () => this._closing === true })
+          .catch((error) => log.warn('ExtensionManager: Could not restore the extension proxy:', error?.message || error))
+      }
+
       // Initialize validator with policy
       try {
         this.policy = await loadPolicy(this.app)
@@ -514,6 +529,13 @@ class ExtensionManager {
 
       // Load enabled extensions
       await this._loadExtensionsIntoElectron()
+
+      // A saved proxy whose extension is gone is forgotten, and one whose
+      // extension is turned off comes off the session.
+      await settleExtensionProxy(this.session, this.app.getPath('userData'), {
+        installed: (id) => !!this._findBySessionId(id),
+        enabled: (id) => this._findBySessionId(id)?.enabled !== false
+      }).catch((error) => log.warn('ExtensionManager: Could not settle the extension proxy:', error?.message || error))
 
       // Attach navigation guards for extension popups so external URLs open in tabs
       try { installPopupGuards(this) } catch (guardErr) { log.warn('[ExtensionManager] Failed to install popup navigation guards:', guardErr) }
@@ -549,6 +571,7 @@ class ExtensionManager {
       if (!ext?.id) return
       if (this.session && ext.electronId) {
         try { await this.session.removeExtension(ext.electronId) } catch (_) { }
+        await this._forgetExtensionSettings(ext.electronId)
       }
       const extPath = path.join(this.extensionsBaseDir, ext.id)
       await fs.rm(extPath, { recursive: true, force: true })
@@ -616,6 +639,18 @@ class ExtensionManager {
             if (changed) await this._writeRegistry()
             continue
           }
+          // A new bundled version takes the old one's folder, so it stays the
+          // same extension, with its storage (services/preinstalled-update.js).
+          // The old version's worker goes first, or it would run on.
+          await this._clearExtensionWorker(existing)
+          if (await this._updatePreinstalledInPlace(existing, entry, sourcePath, sourceStat)) continue
+          // Should the move fail, as it can on a full disk or a folder another
+          // program holds, the old version stays as it was, with its ID and
+          // data, and the update is tried again at the next start. Imported
+          // again it would be another extension, with none of its settings:
+          // uBlock's own filters and trusted sites gone. Only an old version
+          // whose files are gone is imported again.
+          if (await fs.stat(existing.installedPath).then(() => true, () => false)) continue
           await removePreinstalledRecord(existing)
         } else if (entry.id && this.loadedExtensions.has(entry.id)) {
           continue
@@ -852,6 +887,40 @@ class ExtensionManager {
   }
 
   /**
+   * The installed extension with this id in the session, or null.
+   *
+   * @param {string} electronId - The extension's id in the session
+   */
+  _findBySessionId (electronId) {
+    for (const ext of this.loadedExtensions.values()) {
+      if (ext.electronId === electronId || ext.id === electronId) return ext
+    }
+    return null
+  }
+
+  /**
+   * What a removed extension set is forgotten, as in Chrome: its proxy,
+   * privacy and content settings in the extension host, and the proxy saved
+   * here. Turning an extension off or on needs nothing: the host takes its
+   * settings off while it is unloaded and puts them back when it loads.
+   *
+   * @param {string} electronId - The extension's id in the session
+   */
+  async _forgetExtensionSettings (electronId) {
+    if (!electronId) return
+    try {
+      await this.electronChromeExtensions?.clearExtensionSettings?.(electronId)
+    } catch (error) {
+      log.warn('ExtensionManager: Could not clear the extension\'s settings:', error?.message || error)
+    }
+    try {
+      await forgetExtensionProxy(this.app.getPath('userData'), electronId)
+    } catch (error) {
+      log.warn('ExtensionManager: Could not forget the extension\'s proxy:', error?.message || error)
+    }
+  }
+
+  /**
    * List all installed extensions
    *
    * @returns {Promise<Array>} Array of extension metadata
@@ -1053,6 +1122,7 @@ class ExtensionManager {
           try {
             log.info(`ExtensionManager: Unloading extension from Electron: ${extension.displayName || extension.name}`)
             await this.session.removeExtension(extension.electronId)
+            await this._forgetExtensionSettings(extension.electronId)
           } catch (error) {
             log.error('ExtensionManager: Failed to unload extension from Electron:', error)
           }
@@ -1219,6 +1289,7 @@ class ExtensionManager {
   async shutdown () {
     try {
       log.info('ExtensionManager: Shutting down extension system...')
+      this._closing = true
 
       if (this.isInitialized) {
         // Save final registry
@@ -1424,6 +1495,48 @@ class ExtensionManager {
    * Prepare extension from directory (secured)
    */
   async _prepareFromDirectory (dirPath) { return (await import('./services/installers/directory.js')).prepareFromDirectory(this, dirPath) }
+
+  /**
+   * Put a new bundled version of a preinstalled extension in the installed
+   * one's folder, keeping its record, its Electron ID and so its storage.
+   * Runs before extensions are loaded. False when it could not.
+   */
+  async _updatePreinstalledInPlace (existing, entry, sourcePath, sourceStat) {
+    const { prepareUpdate, moveIntoPlace } = await import('./services/preinstalled-update.js')
+    let staged = null
+    try {
+      staged = await prepareUpdate(this, sourcePath, { directory: sourceStat.isDirectory() })
+      const updated = await moveIntoPlace(existing, staged.fresh)
+      if (entry.version) updated.preinstallVersion = entry.version
+      updated.preinstalledEntry = preinstalledEntryKey(entry)
+      if (entry.name) updated.displayName = entry.name
+      this.loadedExtensions.set(existing.id, updated)
+      await this._writeRegistry()
+      log.info('ExtensionManager: Preinstalled extension updated in place:', updated.displayName || updated.name, updated.version)
+      return true
+    } catch (err) {
+      log.warn('ExtensionManager: Could not update a preinstalled extension in place:', existing?.displayName || existing?.id, err.message || err)
+      return false
+    } finally {
+      await staged?.cleanup()
+    }
+  }
+
+  /**
+   * An extension's background worker stays registered under its ID, and an
+   * extension updated under the same ID went on running its old code. Its
+   * registration goes before the extension loads again, so the new version's
+   * worker is registered as it loads, as Chrome does on an update. Its storage
+   * stays.
+   */
+  async _clearExtensionWorker (ext) {
+    if (!ext?.electronId || typeof this.session?.clearStorageData !== 'function') return
+    try {
+      await this.session.clearStorageData({ origin: `chrome-extension://${ext.electronId}`, storages: ['serviceworkers'] })
+    } catch (error) {
+      log.warn('ExtensionManager: Could not clear the old worker of', ext.displayName || ext.id, error?.message || error)
+    }
+  }
 
   /**
    * Prepare extension from ZIP/CRX archive

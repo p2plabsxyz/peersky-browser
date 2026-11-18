@@ -8,9 +8,9 @@ Peersky includes a section of static apps served from the `peersky://p2p/` names
 
 Static apps work especially well with P2P protocols: they can be **served locally**, cached by peers, and stay available even when your origin server is offline. Publishing a bundle of HTML/CSS/JS to Hyper or IPFS gives you:
 
-- **Offline / flaky-network resilience** – once content is seeded, peers can load it without a central server.
-- **Versioned, content-addressed builds** – immutable URLs for each deploy, easy rollbacks and integrity checks.
-- **Low/zero infra** – no origin to maintain; distribution happens over the P2P network.
+- **Offline / flaky-network resilience**: once content is seeded, peers can load it without a central server.
+- **Versioned, content-addressed builds**: immutable URLs for each deploy, easy rollbacks and integrity checks.
+- **Low/zero infra**: no origin to maintain; distribution happens over the P2P network.
 
 ### Publish to Hyper
 
@@ -43,7 +43,7 @@ async function publishToHyper(file) {
 The Hyperdrive app asks for a visibility before creating an upload:
 
 - **Public** uploads use PeerSky's normal networked Hyper runtime. Their discovery keys are announced, their contents can replicate to peers, and their `hyper://` URLs can be shared.
-- **Private** uploads use a separate runtime over the same Hyper network, with block-level encryption applied from a per-profile 32-byte `encryptionKey`. They are announced and replicated (`autoJoin: true`, `doReplicate: true`) exactly like public drives, so their contents move between your devices. `hyper://` URLs are keyed and decrypt correctly only where that key is available — in the profile that created them and on devices that have adopted the key via an identity transfer. Setting `PEERSKY_PRIVATE_DEVICE_ONLY=1` restores the old device-only behavior (isolated runtime, no discovery or replication).
+- **Private** uploads use a separate runtime over the same Hyper network, with block-level encryption applied from a per-profile 32-byte `encryptionKey`. They are announced and replicated (`autoJoin: true`, `doReplicate: true`) exactly like public drives, so their contents move between your devices. `hyper://` URLs are keyed and decrypt correctly only where that key is available: in the profile that created them and on devices that have adopted the key via an identity transfer. Setting `PEERSKY_PRIVATE_DEVICE_ONLY=1` restores the old device-only behavior (isolated runtime, no discovery or replication).
 
 Each upload name selects its own Hyperdrive, so sharing one public upload does not expose unrelated uploads. Private upload metadata is kept in a separate local registry and is never added to the shared Hyper cache.
 
@@ -60,6 +60,10 @@ A profile's private uploads also show up on the person's other devices, and thei
 On the local network with hyperdht-mdns 2, a connection's key is made up for that network and says nothing about which device is on the other end. Each device first proves its own network key inside the channel with `identityGate`, and only to a device that holds the same private key; that proven key is the one the list of devices goes by. A sync channel the other device opens before this side's proof is done is held until it is, as protomux would otherwise refuse it.
 
 A phone's drive is added to the private drives as `Private files from your phone`, read-only, the way Link Device adds it, and every file in it is copied here as it arrives, so it opens with the phone asleep. The copying waits while the phone says it is on a cellular connection. The Hyperdrive app lists the files under **From your devices** (`device-sync-list`, answered for `peersky://p2p/hyperdrive/` alone). A new private drive made here is announced to the devices online at once. The private store now starts with Hyper when the profile has a private key, so a phone is met without anything private being opened first. The phone's docs, `docs/hyper.md`, have the frames, the limits and what happens at the edges.
+
+What another device adds shows as **New** in the Hyperdrive app and as a count on Hyperdrive in the home page's bar, until the app shows it from a tab in front. Each listed file or folder keeps the time this desktop first saw it written (`addedAt` in `device-sync.json`), and the file keeps when the app last showed the list (`seenAt`). A listing also keeps how long the drive was (`version`): an item at that place or later in the drive was written since, so an older file that only comes into a listing cut short at 100 is not new. What a device has when it is first met is not new, and every file in a drive a known device starts listing later is. The app asks `device-sync-seen`, answered for `peersky://p2p/hyperdrive/` alone and only while its tab is the one shown in an open window (`src/tab-on-screen.js`): Electron gives a tab's page the visibility of its window, so a page behind another tab still reads "visible".
+
+The bar's other counts come from the same place (`src/p2p-app-badges.js`, `p2p-app-badges`, answered for `peersky://home` alone): PeerChat's unread messages, where a muted chat counts only mentions, as on the phone, and AI Chat's answers that finished while its tab was not in front, until it is in front again. The home page reads them every 5 seconds while it is in view, and when it comes back into view.
 
 #### Your own private uploads
 
@@ -81,7 +85,7 @@ flowchart TD
     H --> I[Decrypts where the key is available]
 ```
 
-Private uploads are excluded from normal backups by default. Identity transfers include them by default because they move data to another user-owned device. Both controls are explicit: if private uploads are excluded, Link Device shows how many will be left behind. The same page lists the private uploads currently stored on the device. The transfer ships the drive's encryption key file (`private-drive-key.json`) beside the synced store; on arrival the receiving device adopts the drive into that keyed, synced corestore, so the same encrypted drive can be opened and written on both sides. The key file is what binds a received drive to a device — without it the drive's blocks remain encrypted no matter how far they replicate.
+Private uploads are excluded from normal backups by default. Identity transfers include them by default because they move data to another user-owned device. Both controls are explicit: if private uploads are excluded, Link Device shows how many will be left behind. The same page lists the private uploads currently stored on the device. The transfer carries the private store (`hyper-private/`), its list (`privateHyperdrives.json`) and the key file (`private-drive-key.json`). On arrival, each drive a receiving desktop did not have before is marked read-only there (`private-drive-owners.json`, `adoptRestoredPrivateDriveCopies` in `src/backup/backup-manager.js`): it opens with the key, and a write to it gets a 403. A phone adopts them read-only too. So only the device that made a drive writes to it. A Hyperdrive has a single writer. If two devices wrote to the same one, each would add its own blocks under the same key, their copies would split, and Hypercore closes the drive when the two meet. Letting several devices write to the same drive needs multi-writer drives built on [Autobase](https://github.com/holepunchto/autobase), which we want to add later. The key file is what binds a received drive to a device: without it the drive's blocks remain encrypted no matter how far they replicate.
 
 #### Folders open in Files, Photos or Videos
 

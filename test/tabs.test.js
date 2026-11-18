@@ -4,6 +4,7 @@
 import { expect } from 'chai'
 import { readFile } from 'fs/promises'
 import { EventEmitter } from 'events'
+import vm from 'vm'
 import esmock from 'esmock'
 import sinon from 'sinon'
 
@@ -233,6 +234,34 @@ describe('the tab hover card', function () {
     expect(card).to.contain('window.innerWidth - cardRect.width - margin')
     expect(card).to.contain('window.innerHeight - cardRect.height - margin')
   })
+
+  // A tab that slid under a pointer resting on the list, as tabs opened or
+  // closed above it, got mouseenter and brought its card up with nobody
+  // pointing at it.
+  it('comes up for a pointer moving over the tab, once per visit', function () {
+    expect(card).to.contain("tabElement.addEventListener('mousemove', showHoverCard)")
+    expect(card).to.not.contain("addEventListener('mouseenter', showHoverCard)")
+    expect(card).to.contain('if (hoverTimeout || hoverCard) return')
+    expect(card).to.contain("tabElement.addEventListener('mouseleave', hideHoverCard)")
+  })
+
+  // A pointer that went from a tab straight into the page never left the tab
+  // as far as the window could tell, so the card came up over the page while
+  // the person typed in it.
+  it('goes, or never comes, once the pointer is in a page', function () {
+    const listen = tabBar.slice(tabBar.indexOf('listenForPagePointer () {'), tabBar.indexOf('async initMemorySaver'))
+    expect(listen).to.contain("ipcRenderer.on('page-pointer', this._pagePointerListener)")
+    expect(listen).to.contain('this._hideHoverCard()')
+    expect(card).to.contain('this._hideHoverCard = hideHoverCard')
+    expect(tabBar).to.contain("ipcRenderer.removeListener('page-pointer', this._pagePointerListener)")
+
+    const notice = main.slice(main.indexOf('function attachWebviewPointerNotice'), main.indexOf('globalProtocol.registerSchemesAsPrivileged'))
+    expect(notice).to.contain("wc.getType() !== 'webview'")
+    expect(notice).to.contain("wc.on('before-mouse-event'")
+    expect(notice).to.contain("host.send('page-pointer')")
+    expect(notice).to.contain('now - toldAt < 250')
+    expect(main).to.contain('attachWebviewPointerNotice(wc)')
+  })
 })
 
 // Switching between horizontal and vertical tabs rebuilt the webviews, which
@@ -439,6 +468,25 @@ describe('a loading tab in the vertical strip', function () {
   })
 })
 
+// The new tab button sat in the scrolling list and stuck to its bottom, so a
+// long list scrolled behind it and a tab opened at the end was out of sight.
+describe('the new tab button in the vertical strip', function () {
+  it('sits under the list, not in it', function () {
+    expect(vertical).to.contain('this.tabContainer.after(this.addButton)')
+    expect(verticalCss).to.not.match(/\.add-tab-button[^{]*\{[^}]*position:\s*sticky/)
+  })
+
+  it('follows the last tab, as the list is only as tall as its tabs', function () {
+    const list = verticalCss.slice(verticalCss.indexOf('.tabbar.vertical-tabs .tab-container {'))
+    expect(list.slice(0, list.indexOf('}'))).to.contain('flex: 0 1 auto')
+  })
+
+  it('leaves the selected tab in sight', function () {
+    const start = vertical.indexOf('  selectTab (')
+    expect(vertical.slice(start, vertical.indexOf('\n  }\n', start))).to.contain('this.revealTab(tabId)')
+  })
+})
+
 // A video or sound opened straight has no title of its own, and the tab kept the
 // last page's: a hyper:// video opened in a new tab said "Home".
 describe('a page with no title of its own', function () {
@@ -567,11 +615,11 @@ describe('a page with no icon of its own', function () {
 // A link opened in a new tab went to the end of the strip, far from the page
 // it came from. Other browsers put it right after that tab.
 describe('a link opened in a new tab', function () {
-  const start = tabBar.indexOf('  addTabFromLink (url, openerWebContentsId = null) {')
+  const start = tabBar.indexOf('  addTabFromLink (url, openerWebContentsId = null')
   const end = tabBar.indexOf('\n  findTabByWebContentsId (')
-  const body = tabBar.slice(tabBar.indexOf('{', start) + 1, tabBar.lastIndexOf('}', end))
+  const method = tabBar.slice(start, tabBar.lastIndexOf('}', end) + 1).trim()
   // eslint-disable-next-line no-new-func
-  const addTabFromLink = new Function('url', 'openerWebContentsId', body)
+  const addTabFromLink = new Function(`return function ${method}`)()
 
   function strip (ids, { active = ids[0], pinned = [], groups = {} } = {}) {
     let counter = 0
@@ -583,6 +631,12 @@ describe('a link opened in a new tab', function () {
       tabGroupAssignments: new Map(Object.entries(groups)),
       webviews: new Map(),
       addTab () {
+        const id = `new-${++counter}`
+        this.tabs.push({ id })
+        this.activeTabId = id
+        return id
+      },
+      addBackgroundTab () {
         const id = `new-${++counter}`
         this.tabs.push({ id })
         return id
@@ -597,7 +651,7 @@ describe('a link opened in a new tab', function () {
       updateGroupedTabsUI () {},
       saveTabsState () {}
     }
-    const open = (url = 'https://example.com/') => addTabFromLink.call(bar, url, null)
+    const open = (url = 'https://example.com/', options) => addTabFromLink.call(bar, url, null, options)
     const order = () => bar.tabs.map((t) => t.id)
     return { bar, open, order }
   }
@@ -622,6 +676,14 @@ describe('a link opened in a new tab', function () {
     expect(bar.tabGroupAssignments.get(id)).to.equal('trip')
   })
 
+  it('opened behind the page, goes in the same place and leaves the page in front', function () {
+    const { bar, open, order } = strip(['a', 'b'], { active: 'a' })
+    open('https://example.com/', { background: true })
+    open('https://example.com/', { background: true })
+    expect(order()).to.deep.equal(['a', 'new-1', 'new-2', 'b'])
+    expect(bar.activeTabId).to.equal('a')
+  })
+
   it('is what the link menu and a page opening a tab use', function () {
     expect(tabBar).to.contain('this.addTabFromLink(e.url,')
   })
@@ -640,5 +702,70 @@ describe('the tab and group menus', function () {
       expect(body, name).to.contain('document.body.appendChild(menu)\n    this.keepInWindow(menu)')
     }
     expect(tabBar).to.contain('menu.style.top = `$' + '{Math.max(0, window.innerHeight - rect.height - 10)}px`')
+  })
+})
+
+// After a page changed its title, the window still said "New Tab - Peersky
+// Browser": it listened on the webview container, and <webview> events do not
+// bubble.
+describe('the window title', function () {
+  const methodSource = (name, next) => {
+    const start = tabBar.indexOf(`  ${name} (`)
+    const end = tabBar.indexOf(`\n  ${next} (`, start)
+    return tabBar.slice(start, tabBar.lastIndexOf('}', end) + 1).trim()
+  }
+
+  function strip ({ incognito = false } = {}) {
+    const document = { title: 'New Tab - Peersky Browser', getElementById: () => null }
+    const context = vm.createContext({ document })
+    const updateTab = vm.runInContext(`(function ${methodSource('updateTab', 'getActiveTab')})`, context)
+    const windowTitleFor = vm.runInContext(`(function ${methodSource('windowTitleFor', 'hasTab')})`, context)
+    const bar = {
+      tabs: [{ id: 'a', title: 'New Tab' }, { id: 'b', title: 'Other' }],
+      activeTabId: 'a',
+      isIncognito: incognito,
+      windowTitleFor,
+      _getProtocol: () => 'https:',
+      _updateP2PIndicator () {},
+      saveTabsState () {}
+    }
+    return { document, update: (tabId, change) => updateTab.call(bar, tabId, change) }
+  }
+
+  it('follows the title of the tab in front as its page changes it', function () {
+    const { document, update } = strip()
+    update('a', { title: 'Second Title' })
+    expect(document.title).to.equal('Second Title - Peersky Browser')
+  })
+
+  it('is left alone by a tab behind it', function () {
+    const { document, update } = strip()
+    update('b', { title: 'Loaded behind' })
+    update('a', { url: 'https://example.com/' })
+    expect(document.title).to.equal('New Tab - Peersky Browser')
+  })
+
+  it('says Peersky Incognito in an incognito window', function () {
+    const { document, update } = strip({ incognito: true })
+    update('a', { title: 'Private page' })
+    expect(document.title).to.equal('Private page - Peersky Incognito')
+  })
+
+  it('is set by the tab strip, which hears the page, and not by a listener that never fired', function () {
+    expect(tabBar).to.contain('if (tabId === this.activeTabId) document.title = this.windowTitleFor(title)')
+    expect(renderer).to.not.contain("webviewContainer.addEventListener('page-title-updated'")
+  })
+})
+
+// Open Link in New Tab brought the tab to the front, where Chrome leaves it
+// behind the page, as a middle click does.
+describe("the context menu's Open Link in New Tab", function () {
+  it('opens the link in a tab behind the page', async function () {
+    const source = await readFile(new URL('../src/context-menu.js', import.meta.url), 'utf8')
+    const start = source.indexOf("label: 'Open Link in New Tab'")
+    const item = source.slice(start, source.indexOf("label: 'Open Link in New Window'", start))
+    const calls = item.match(/addTabFromLink\(url, .*\);/g)
+    expect(calls).to.have.length(2)
+    for (const call of calls) expect(call).to.contain('{ background: true }')
   })
 })

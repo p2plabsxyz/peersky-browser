@@ -135,7 +135,9 @@ describe('loading settings with the built-in engine', function () {
       session: { defaultSession: {} },
       safeStorage: { isEncryptionAvailable: () => false },
       dialog: {},
-      webContents: { getAllWebContents: () => [] }
+      webContents: { getAllWebContents: () => [] },
+      // Settings sets the window's light or dark scheme from the theme.
+      nativeTheme: { themeSource: 'system' }
     }
     // The file as it is on disk: what was last written, else what was saved.
     // The manager loads once on its own and again when a test asks.

@@ -1,4 +1,4 @@
-import { app, session, protocol as globalProtocol, ipcMain, BrowserWindow, Menu, webContents, shell, safeStorage, dialog } from 'electron' // eslint-disable-line no-unused-vars
+import { app, session, protocol as globalProtocol, ipcMain, BrowserWindow, Menu, webContents, shell, safeStorage, dialog, net } from 'electron' // eslint-disable-line no-unused-vars
 import { createLogger } from './logger.js'
 import fs from 'fs/promises'
 import path from 'path'
@@ -7,18 +7,29 @@ import crypto from 'crypto'
 import { createHandler as createBrowserHandler } from './protocols/peersky-protocol.js'
 import { createHandler as createBrowserThemeHandler } from './protocols/theme-handler.js'
 import { createHandler as createIPFSHandler, warmupIPFS, suspendIPFS } from './protocols/ipfs-handler.js'
-import { createHandler as createHyperHandler, warmupHyper, suspendHyper } from './protocols/hyper-handler.js'
+import { createHandler as createHyperHandler, warmupHyper, suspendHyper, getPeerChatRooms } from './protocols/hyper-handler.js'
 import { createHandler as createHSHandler, MAX_DOCUMENT_SIZE } from './protocols/hs-handler.js'
 import { createHandler as createWeb3Handler } from './protocols/web3-handler.js'
 import { createHandler as createFileHandler } from './protocols/file-handler.js'
 import { attachTrackpadZoom, handlePinchZoom } from './trackpad-zoom.js'
+import { setupTabDialogs } from './tab-dialogs.js'
+import { setupHttpAuth, noteSignInChallenge } from './http-auth.js'
+import { setupPageDialogs } from './page-dialogs.js'
+import { reservedTabShortcut, tabBarCall } from './tab-shortcuts.js'
 import { followHistoryRedirect } from './history-address.js'
+import { stepTabHistory } from './history-nav.js'
+import { watchLeaving, registerTabClosing } from './leave-site.js'
+import { darkenRawTextPages } from './raw-text-pages.js'
+import { noteUnplayableSound } from './media-sound-notes.js'
 import { applyPasswordStore, choosePasswordStore } from './linux-keyring.js'
 import { sealFilesAtRest } from './backup/sealed-file.js'
 import { PRIVATE_DRIVE_KEY_FILE } from './backup/private-drive-key.js'
 import { PRIVATE_HYPERDRIVE_REGISTRY_FILE } from './protocols/private-hyperdrive-registry.js'
 import { DEVICE_SYNC_FILE } from './protocols/device-sync-state.js'
-import { createHandler as createBittorrentHandler, setupBittorrentIpc, shutdownBittorrent, warmupBittorrent } from './protocols/bittorrent-handler.js'
+import { createHandler as createBittorrentHandler, setupBittorrentIpc, shutdownBittorrent, warmupBittorrent, setTorrentProxies, setTorrentProxyCredentials, setProxyLogin } from './protocols/bittorrent-handler.js'
+import { watchExtensionProxy, extensionProxyCredentials } from './protocols/bt/vpn-watch.js'
+import { restoreSavedProxy, logInToProxy } from './extensions/services/proxy-settings.js'
+import { chromeLikeUserAgent } from './user-agent.js'
 import { ipfsOptions, hyperOptions } from './protocols/config.js'
 import { gateRequest, stampVetted, requireVetted, frameUrlOf } from './protocols/request-gate.js'
 import { createMenuTemplate } from './actions.js'
@@ -39,14 +50,16 @@ import extensionManager from './extensions/index.js'
 import { setupExtensionIpcHandlers } from './extensions/extensions-ipc.js'
 import { BLOCKED_SCHEME, BLOCKED_SCHEME_PRIVILEGES, answerBlockedCall, blockedCallHandler } from './extensions/blocked-requests.js'
 import { getBrowserSession, getIncognitoSession, INCOGNITO_PARTITION, usePersist } from './session.js'
-import { setupIncognitoPermissionHandler, setupPermissionHandler, requestSitePermission, permissionOriginFromUrl } from './permissions.js'
+import { setupIncognitoPermissionHandler, setupPermissionHandler, requestSitePermission, permissionOriginFromUrl, savedAnswerFor } from './permissions.js'
 import { setupSiteInfoIpc } from './site-info-ipc.js'
+import { setErrorPageKey } from './utils.js'
 import { startPeerChatPresence } from './peerchat-presence.js'
 import { setupAiMeshIpc, warmupAiMesh, shutdownAiMesh } from './llm/mesh.js'
 import { setupDevToolsDock } from './devtools-dock.js'
 import { setupP2pmdPdfExportIpc } from './pages/p2p/p2pmd/pdf-export-ipc.js'
 import { setupBackupIpc } from './backup/ipc.js'
 import { setupDeviceSyncIpc } from './protocols/device-sync-ipc.js'
+import { setupAppBadgesIpc } from './p2p-app-badges.js'
 import { setupHyperdriveViewsIpc } from './protocols/hyperdrive-views-ipc.js'
 import { assertCaller } from './backup/ipc-caller.js'
 import backupManager from './backup/backup-manager.js'
@@ -60,6 +73,10 @@ const log = createLogger('main')
 // around a busy site with the preinstalled MV3 extensions is enough. Electron
 // 44 fixes it (electron/electron#53144); until then, prefetch gets no spare.
 app.commandLine.appendSwitch('enable-features', 'PrefetchUseContentRefactor:start_spare_renderer/false')
+
+// Chrome's user agent, with PeerSky inside the platform part (user-agent.js):
+// sites read Electron's added tokens as an unknown browser.
+app.userAgentFallback = chromeLikeUserAgent(app.userAgentFallback, app.getVersion())
 
 // On a Linux desktop Electron does not know, the system keyring chosen at an
 // earlier start (linux-keyring.js). Set before the app is ready, or it is not
@@ -134,10 +151,22 @@ app.on('browser-window-created', (event, win) => {
 
 handlePinchZoom(ipcMain)
 
+// A site's sign-in, and a page's alert(), confirm() and prompt(), come up
+// over its tab (http-auth.js, page-dialogs.js), drawn by the window that
+// holds the tab (tab-dialogs.js).
+setupTabDialogs()
+setupHttpAuth()
+setupPageDialogs()
+
 app.on('web-contents-created', (event, wc) => {
   const wcId = wc.id
   attachTrackpadZoom(wc)
-  if (wc.getType() === 'webview') followHistoryRedirect(wc)
+  if (wc.getType() === 'webview') {
+    followHistoryRedirect(wc)
+    darkenRawTextPages(wc)
+    noteUnplayableSound(wc)
+    watchLeaving(wc)
+  }
   wc.on('did-navigate', (e, url) => {
     if (url.startsWith('peersky://downloads')) {
       trustedUIWebContents.add(wcId)
@@ -152,39 +181,51 @@ app.on('web-contents-created', (event, wc) => {
 
 const webviewTabShortcutNavAttached = new WeakSet()
 
+// Chrome's tab shortcuts a page never keeps, such as Cmd+Shift+T and
+// Ctrl+Tab, are taken from it before it has them (tab-shortcuts.js). Escape
+// stops a page still loading, and the page has the key too.
 function attachWebviewTabShortcutNav (wc) {
   if (!wc || wc.isDestroyed()) return
   if (typeof wc.getType !== 'function' || wc.getType() !== 'webview') return
   if (webviewTabShortcutNavAttached.has(wc)) return
   webviewTabShortcutNavAttached.add(wc)
 
-  const runOnShell = (next) => {
+  const runOnShell = (script) => {
     const win = BrowserWindow.fromWebContents(wc)
     if (!win || win.isDestroyed()) return
     const shellWc = win.webContents
     if (shellWc.isDestroyed()) return
-    const script = next
-      ? '(()=>{try{const t=document.querySelector(\'#tabbar\');if(!t||!t.tabs||t.tabs.length<2)return;const i=t.tabs.findIndex(x=>x.id===t.activeTabId);if(i<0)return;t.selectTab(t.tabs[(i+1)%t.tabs.length].id);}catch(e){console.error(e);}})()'
-      : '(()=>{try{const t=document.querySelector(\'#tabbar\');if(!t||!t.tabs||t.tabs.length<2)return;const i=t.tabs.findIndex(x=>x.id===t.activeTabId);if(i<0)return;t.selectTab(t.tabs[(i-1+t.tabs.length)%t.tabs.length].id);}catch(e){console.error(e);}})()'
     shellWc.executeJavaScript(script).catch(() => {})
   }
 
   wc.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown') return
-
-    const isMac = process.platform === 'darwin'
-    let goNext = null
-    if (isMac) {
-      if (input.meta && input.alt && (input.key === 'ArrowRight' || input.key === 'ArrowLeft')) {
-        goNext = input.key === 'ArrowRight'
-      }
-    } else if (input.control && input.key === 'Tab') {
-      goNext = !input.shift
-    }
-
-    if (goNext === null) return
+    const shortcut = reservedTabShortcut(input)
+    if (!shortcut) return
     event.preventDefault()
-    runOnShell(goNext)
+    runOnShell(tabBarCall(shortcut.method, ...shortcut.args))
+  })
+}
+
+// A page is a process of its own, so the window's tabs never see a pointer
+// that goes from a tab straight into it: the tab's card came up over the page
+// a few seconds later. The window is told when the pointer is in a page, at
+// most four times a second.
+const webviewPointerNoticeAttached = new WeakSet()
+
+function attachWebviewPointerNotice (wc) {
+  if (!wc || wc.isDestroyed()) return
+  if (typeof wc.getType !== 'function' || wc.getType() !== 'webview') return
+  if (webviewPointerNoticeAttached.has(wc)) return
+  webviewPointerNoticeAttached.add(wc)
+
+  let toldAt = 0
+  wc.on('before-mouse-event', (_event, mouse) => {
+    if (mouse.type !== 'mouseMove' && mouse.type !== 'mouseEnter') return
+    const now = Date.now()
+    if (now - toldAt < 250) return
+    toldAt = now
+    const host = wc.hostWebContents
+    if (host && !host.isDestroyed()) host.send('page-pointer')
   })
 }
 
@@ -436,9 +477,64 @@ app.whenReady().then(async () => {
   p2pAppRegistry.setupIpc({ checkForAppUpdate: checkForUpdatesNow })
   installExtensionWebRequestBridge(userSession)
   setupBittorrentIpc()
+  // Torrents follow a VPN extension's proxy, as pages do, and get its login
+  // from the extension the way the browser does. Set up before extensions
+  // load, so the first proxy a VPN sets is seen.
+  const extensionProxy = watchExtensionProxy(userSession, (proxies) => {
+    setTorrentProxies(proxies)
+    if (proxies.length) logInToVpnProxy()
+  })
+  setTorrentProxyCredentials((proxy, info) =>
+    extensionProxyCredentials(extensionManager.electronChromeExtensions?.api?.webRequest, proxy, info))
+  setProxyLogin(logInToVpnProxy)
+
+  // Resolves once extensions have loaded, for logging in to a VPN's proxy.
+  let markExtensionsLoaded
+  const extensionsLoaded = new Promise((resolve) => { markExtensionsLoaded = resolve })
+
+  // The browser's own fetches (the updater's, a torrent file's) cannot answer
+  // a VPN proxy's login the way pages do. Once one request has, theirs go
+  // through (extensions/services/proxy-settings.js). Tried again a few times:
+  // the extension may not listen for logins the moment it loads.
+  let loggingIn = null
+  function logInToVpnProxy () {
+    loggingIn = loggingIn || (async () => {
+      await extensionsLoaded
+      for (const delay of [0, 1000, 1000, 2000, 2000, 4000, 8000, 15000]) {
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+        if (!(await extensionProxy.current()).length) return false
+        const loggedIn = await logInToProxy({
+          request: (options) => net.request({ ...options, session: userSession }),
+          credentialsFor: async (authInfo) => {
+            // The extension's login goes to its own proxy only.
+            const host = String(authInfo.host || '').toLowerCase().replace(/^\[|\]$/g, '')
+            const proxies = await extensionProxy.current()
+            if (!proxies.some((p) => p.host === host && p.port === authInfo.port)) return null
+            return extensionProxyCredentials(extensionManager.electronChromeExtensions?.api?.webRequest,
+              { host, port: authInfo.port }, { realm: authInfo.realm, target: { host: 'github.com', port: 443 } })
+          }
+        })
+        if (loggedIn) {
+          log.info('[vpn] the browser\'s own requests are logged in to the VPN extension\'s proxy')
+          return true
+        }
+      }
+      log.warn('[vpn] could not log in to the VPN extension\'s proxy: the browser\'s own requests may fail until a page does')
+      return false
+    })().finally(() => { loggingIn = null })
+    return loggingIn
+  }
+  // The proxy a VPN extension had set before the restart is back before any
+  // window opens, and torrents know it, so no tab or torrent connects without
+  // it in the meantime (extensions/services/proxy-settings.js).
+  await restoreSavedProxy(userSession, app.getPath('userData'))
+    .then((saved) => saved && extensionProxy.check())
+    .catch((error) => log.warn('[startup] could not restore the VPN extension\'s proxy:', error?.message || error))
   setupBackupIpc({ getTabs: () => windowManager.getTabs() })
   setupDeviceSyncIpc()
   setupHyperdriveViewsIpc()
+  // The counts on the apps in the home page's bar.
+  setupAppBadgesIpc({ userDataDir: app.getPath('userData'), peerChatRooms: getPeerChatRooms })
   setupSiteInfoIpc(userSession)
   setupDevToolsDock()
   // People in a PeerChat room see a yellow dot while you are away.
@@ -530,6 +626,7 @@ app.whenReady().then(async () => {
   // Global webview partition alignment and security hardening
   app.on('web-contents-created', (_e, wc) => {
     attachWebviewTabShortcutNav(wc)
+    attachWebviewPointerNotice(wc)
     wc.on('will-attach-webview', (_event, webPreferences, params) => {
       // Pages in an incognito window get the in-memory session. Electron reads
       // the partition from webPreferences, which it fills in before this event.
@@ -559,6 +656,7 @@ app.whenReady().then(async () => {
   const extensionsReady = extensionsInitializing
     .then(() => log.info(`Extension system initialized in ${Date.now() - bootStartedAt}ms`))
     .catch((error) => log.error('Failed to initialize extension system:', error))
+  extensionsReady.then(markExtensionsLoaded)
 
   // Check for --new-window argument (from Windows taskbar jump list)
   const hasNewWindowArg = process.argv.includes('--new-window')
@@ -960,6 +1058,11 @@ function installRequestGate (session, options) {
     const stamped = stampVetted(details)
     callback(stamped ? { requestHeaders: stamped } : {}) // eslint-disable-line n/no-callback-literal
   })
+  // What a sign-in is for, before Electron asks for it (http-auth.js).
+  session.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, (details, callback) => {
+    noteSignInChallenge(details)
+    callback({}) // eslint-disable-line n/no-callback-literal
+  })
 }
 
 function installExtensionWebRequestBridge (session) {
@@ -1064,6 +1167,8 @@ function installExtensionWebRequestBridge (session) {
     { urls: ['<all_urls>'] },
     async (details, callback) => {
       const url = details?.url || ''
+      // What a sign-in is for, loopback included (http-auth.js).
+      noteSignInChallenge(details)
       if (!shouldForwardToExtensions(url)) {
         callback({}) // eslint-disable-line n/no-callback-literal
         return
@@ -1155,6 +1260,16 @@ app.on('activate', () => {
   if (windowManager.all.length === 0) {
     windowManager.open({ isMainWindow: true })
   }
+})
+
+// The key on this run's own error pages (failedAddressOf in utils.js), for
+// the browser window only: never a tab's page, which could then make one.
+const errorPageKey = crypto.randomBytes(24).toString('hex')
+setErrorPageKey(errorPageKey)
+ipcMain.on('error-page-key', (event) => {
+  let shell = false
+  try { shell = event.sender.getType() === 'window' && event.sender.getURL().startsWith('file:') } catch {}
+  event.returnValue = shell ? errorPageKey : null
 })
 
 ipcMain.on('remove-all-tempIcon', () => {
@@ -1424,6 +1539,43 @@ ipcMain.on('get-tab-navigation', (event, webContentsId) => {
 })
 
 registerNavigationRestore()
+registerTabClosing()
+
+// A mouse's back or forward button over a page, which the page in a tab hands
+// on when it did not use the press (pages/unified-preload.js). Only a tab's own
+// page can ask, and only for that tab.
+ipcMain.on('peersky-mouse-history', (event, step) => {
+  const tab = event.sender
+  if (!tab || tab.isDestroyed() || tab.getType() !== 'webview') return
+  if (event.senderFrame?.parent) return
+  stepTabHistory(tab, step)
+})
+
+// Escape stops a tab's page while it is still loading, when the page did not
+// use the key itself, as to close its own dialog (pages/unified-preload.js).
+// Stopping before the page had the key cut such a page's loads short. Only a
+// tab's own page can ask, and only for that tab.
+ipcMain.on('peersky-stop-loading', (event) => {
+  const tab = event.sender
+  if (!tab || tab.isDestroyed() || tab.getType() !== 'webview') return
+  if (event.senderFrame?.parent) return
+  if (tab.isLoadingMainFrame()) tab.stop()
+})
+
+// Where Electron tells a page's navigator.permissions.query() or
+// Notification.permission "denied": the answer saved for its site, which the
+// page reads instead (pages/unified-preload.js). The preload runs in a page's
+// top frame only.
+ipcMain.on('page-permission-answer', (event, name) => {
+  let answer = null
+  try {
+    const frame = event.senderFrame
+    if (frame && !frame.parent && typeof name === 'string') {
+      answer = savedAnswerFor(frame.url, name, { incognito: event.sender.session === getIncognitoSession() })
+    }
+  } catch {}
+  event.returnValue = answer
+})
 
 ipcMain.on('group-action', (_event, data) => {
   log.info('Group action received:', data)
