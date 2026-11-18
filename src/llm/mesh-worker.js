@@ -13,7 +13,7 @@ import { createNodeMesh, createHttpServer, pickProjector, projectorNeed } from '
 const CALLS = new Set([
   'status', 'create', 'join', 'invite', 'leave', 'setPublic', 'configure', 'setNetwork',
   'searchModels', 'modelFiles', 'recommended', 'download', 'cancelDownload', 'removeModel',
-  'importModel', 'plan', 'projector', 'addProjector'
+  'importModel', 'plan', 'projector', 'addProjector', 'models'
 ])
 
 let node = null
@@ -144,6 +144,7 @@ async function call (method, args = []) {
   const { mesh, store, hf } = node
   switch (method) {
     case 'status': return status()
+    case 'models': return chatModels(mesh)
     case 'create': return mesh.create(args[0] || '')
     case 'join': return mesh.join(args[0], args[1] || '')
     case 'invite': return { code: mesh.invite(args[0]) }
@@ -244,6 +245,23 @@ async function call (method, args = []) {
     }
   }
   throw new Error(`Unknown call ${method}`)
+}
+
+// The models a chat may pick, for the model menu in PeerSky's own apps:
+// this device's and the person's other devices', and strangers' only while
+// this device is in the public mesh (their adverts arrive only then).
+function chatModels (mesh) {
+  return mesh.models()
+    .filter((m) => m && typeof m.id === 'string' && m.id)
+    .map((m) => ({
+      id: m.id,
+      name: m.name || '',
+      alias: m.alias || '',
+      bytes: m.bytes || 0,
+      local: m.local === true,
+      vision: m.vision === true,
+      peers: Array.isArray(m.peers) ? m.peers.map((p) => ({ name: p?.name || '', scope: p?.scope === 'private' ? 'private' : 'public' })) : []
+    }))
 }
 
 // Whether one of the models on this device or the person's other devices

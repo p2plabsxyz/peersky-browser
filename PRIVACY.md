@@ -175,6 +175,13 @@ programs on your computer, and websites cannot use it. It asks for no key, so
 any program on your computer can use it, other accounts on a shared computer
 included. You can turn it off in Settings, AI / LLMs.
 
+Web search in AI Chat is on until you turn it off with the globe button.
+When a question needs the web, your model writes a few search words and
+PeerSky sends only those to DuckDuckGo, which sees them and your IP address.
+PeerSky then opens the pages it finds from your computer, as a visit would,
+without your cookies, so those sites see your IP address too. Your question,
+the chat and the answer stay with your model.
+
 If you choose Another server, what you ask goes to that server: to Ollama on
 your computer, or to a cloud service such as OpenRouter under its own policy.
 An API key you enter is stored on your computer, encrypted with your system's

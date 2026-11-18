@@ -97,8 +97,10 @@ failed then sits out of new plans for a minute, twice as long each time it
 fails again, up to ten minutes, unless no other device can run the
 request. Its next good answer ends that, and a device that is only busy
 does not count as failed. On another device, a request stops after two
-minutes without a first token, and after ten minutes in all. Stop in an
-app stops it on whichever device runs it.
+minutes without a first token, and after half an hour in all for
+PeerSky's own pages (ten minutes for other apps); a device that stops
+writing is caught much sooner. Stop in an app stops it on whichever device
+runs it.
 
 The AI Chat app's header names the model and where it runs: on this
 computer, on Studio (AI mesh), split across 3 devices, or on the public
@@ -191,7 +193,9 @@ These show while the mesh is on.
   asked: on a Mac, memory pressure in Activity Monitor yellow or red; on
   Linux, programs waiting for memory, or little free; on Windows, little
   free. A graphics card's free memory is measured again then, in case a
-  game or another program took it.
+  game or another program took it. Short of memory, it also loads no model
+  to answer another device, which then asks elsewhere; a model it runs
+  already still answers.
 - A model that reads pictures says so to the other devices, and a question
   with a picture goes to one of them, counting its picture file's memory.
 - Only when plugged in, off by default, stops lending while a laptop runs on
@@ -206,7 +210,12 @@ These show while the mesh is on.
 running requests for others but stops lending memory to their splits.
 
 This computer runs at most two requests for other devices at once, and a
-device that finds it busy goes elsewhere.
+device that finds it busy goes elsewhere. The requests one model runs share
+its context: a request starts when it fits beside the ones running, and
+otherwise waits its turn, so two long ones no longer fail together.
+
+Answers stream back one small piece at a time, encrypted. Each piece is
+padded, so its size on the network does not show how long each word is.
 
 ## Splitting a model
 

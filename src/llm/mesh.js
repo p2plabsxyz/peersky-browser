@@ -346,6 +346,11 @@ export async function * aiMeshChat (request, { signal } = {}) {
   }
 }
 
+// The models a chat may pick, for llm-models.
+export async function aiMeshModels () {
+  return call('models')
+}
+
 // Which model a chat would use and where it would run, for llm-model-info.
 export async function aiMeshPlan (model) {
   return call('plan', { model: model || undefined })

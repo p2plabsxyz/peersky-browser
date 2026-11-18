@@ -260,11 +260,77 @@ none. Every AI Chat answer is asked to be short, a few sentences or a short
 list of steps, and to say so when the docs do not cover the question. Other
 pages that use `window.llm` get neither (`src/llm/help.js`).
 
-AI Chat offers to attach a picture when the model reads pictures. It sends
-PNG and JPEG pictures up to 2 MB as they are, and draws any other picture,
-such as a WebP, which llama.cpp cannot read, or a larger one, again as a
-JPEG at most 1,568 pixels on its longer side, so it also fits a request to
-another device.
+AI Chat takes any number of files at once, from the paperclip, dropped on
+the page or pasted:
+
+- Pictures go to models that read pictures. PNG and JPEG pictures up to 2 MB
+  go as they are; any other picture the browser opens (WebP, AVIF, GIF, BMP,
+  ICO, SVG), or a larger one, is drawn again as a JPEG at most 1,568 pixels
+  on its longer side, smaller when many share the model's context.
+- PDFs give their text to every model. Models that read pictures also get up
+  to 8 pages as pictures: pages with little text, such as scans, and pages
+  with pictures or drawings. AI Chat reads them with PDF.js 6.5
+  (`vendor/pdfjs`), with scripts and XFA forms off.
+- Text files go in with their names: any file that is UTF-8 or UTF-16 text,
+  whatever its name, and Windows-1252 for names text files have, such as
+  `.csv`.
+- Word, Excel and PowerPoint files and their OpenDocument kin (`.docx`,
+  `.xlsx`, `.pptx`, `.odt`, `.ods`, `.odp`) give their text. Their ZIP parts
+  are unpacked with every size checked as it unpacks, at most 32 MB a part
+  and 96 MB a file, so a small file cannot unpack into gigabytes. A file
+  saved with a password is not read.
+- Anything else, such as audio, video, archives and programs, is named above
+  the message box as not supported.
+
+Each file is read up to 64 MB, and the message box holds at most 4 million
+characters of text and 64 MB of pictures. When a question goes, its files
+fit what the model reads at once (`contextTokens` below), the smallest
+first, and a long text file is cut to the room left. A question that may go
+to another device stays under the 4 MB such a request may carry. The files
+that did not fit are named under the question.
+
+The model menu at the bottom left of the message box lists Automatic, then
+each model with where it is, and marks the ones that read pictures. AI Chat
+keeps the choice in localStorage (`peersky:model:ai-chat`) and sends it with
+each request as `model`. When that model is on none of the person's devices,
+Automatic answers and the page says so. With another server than the
+built-in engine, the menu is only that server's model by name. While an
+answer comes, the model and where it runs show next to Thinking.
+
+A message sent while an answer comes starts the answer over when the model
+has not begun writing it, so one answer covers both. Once it writes, the
+message waits, marked Queued, and gets the next answer. Stop ends the answer
+and leaves waiting messages unanswered.
+
+The ghost button at the top starts a chat that is not saved, in the page or
+in LLM memory, and for which memory is not read.
+
+## Web search
+
+AI Chat can answer from the web. The globe by the message box turns it on
+and off. It is on unless turned off, and AI Chat keeps the choice on this
+computer (`peersky:ai-chat:web`). With it on, a question goes as a web search
+(`window._llmBridge.searchStream`, which only AI Chat may use):
+
+1. The model writes up to three short search queries, or none when the web
+   would not help, such as for a greeting, writing or math. Then it just
+   answers.
+2. DuckDuckGo finds pages for the queries. PeerSky opens the first four,
+   without cookies, and only public web pages.
+3. The model answers from what they say, and cites them as [1], [2].
+
+While it searches, the answer shows each step: "Searching the web: " and the
+query, then "Reading 4 pages", then Thinking with the model's name. The
+sources show under the answer as numbered links with their sites, and each
+[n] in the answer links to source n. Nothing is loaded from those sites to
+show them. When the search is blocked or offline, a note above the answer
+says it is from the model alone.
+
+Only the search words go to DuckDuckGo, and the pages it finds are opened
+from this computer. The question and the answer stay with your own model. A
+chat started with the ghost button searches too, and still saves nothing. A
+saved answer keeps its sources as a Sources list of links after it: in AI
+Chat, in LLM memory and in an exported PDF.
 
 ## Examples of LLM usage in P2P apps
 
@@ -374,6 +440,14 @@ A call rejects with a message a page can show:
 - `AI stopped. It starts again on the next request.` when the AI mesh worker
   stopped in the middle of a request, and `AI stopped after failing several
   times. Restart PeerSky to try again.` when it keeps stopping.
+- `The device running this model left. Get a model on this computer in
+  Settings > AI / LLMs, or try again when it is back.` when the device
+  running an answer went away, before or after its first words, and no other
+  device has the model to carry it on (the AI mesh's `ERR_PEER_GONE` or
+  `ERR_NOT_CONNECTED`).
+- `This chat is more than the model can read at once. Start a new chat, or
+  send fewer or shorter files.` when the conversation is longer than the
+  model's context.
 - Otherwise, on the built-in engine, the AI mesh's own message, such as why
   no device can run the model now.
 
@@ -384,7 +458,8 @@ this computer or the person's other devices does), and on PeerSky's own
 pages where it runs (`route`). With
 Automatic, `model` is the one a short question gets, and PeerSky's own
 pages also get `elsewhere: true` when other questions may go to models on
-the person's other devices.
+the person's other devices. PeerSky's own pages also hear how many tokens
+the model reads at once (`contextTokens`: the context length in Settings).
 
 ## LLM Memory API
 
@@ -542,8 +617,8 @@ PeerSky's log never holds prompts or replies.
 - `scripts/fetch-llama.js`, `scripts/beforePack.js` and
   `scripts/afterPack.js`: llama.cpp in the app.
 - [AI Chat](https://github.com/p2plabsxyz/ai-chat/blob/main/index.html)
-  (`src/pages/p2p/ai-chat`): chat with a session sidebar, and where answers
-  run in its header.
+  (`src/pages/p2p/ai-chat`): chat with a session sidebar, files and a model
+  menu.
 - [P2PMD's AI generator](https://github.com/p2plabsxyz/p2pmd/blob/main/ai-generator.js)
   and [PeerPad's](https://github.com/p2plabsxyz/peerpad/blob/main/ai-generator.js),
   each with a History button.

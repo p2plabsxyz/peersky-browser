@@ -53,6 +53,14 @@ function fakeMesh () {
       if (mesh.error) throw mesh.error
       return { finish_reason: 'stop', route: ROUTE }
     },
+    list: [
+      { id: 'b'.repeat(64), name: 'Gemma 4 26B', alias: '', bytes: 14e9, local: false, vision: true, peers: [{ name: 'Studio', scope: 'private' }] },
+      { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B', alias: '', bytes: 5e8, local: true, vision: false, peers: [] },
+      { id: 'c'.repeat(64), name: 'gpt-oss 20B', alias: '', bytes: 12e9, local: false, vision: false, peers: [{ name: 'Rack', scope: 'public' }] }
+    ],
+    async aiMeshModels () {
+      return mesh.list
+    },
     async aiMeshPlan (model) {
       mesh.plans.push(model)
       if (mesh.plan instanceof Error) throw mesh.plan
@@ -67,6 +75,7 @@ function fakeMesh () {
 
 async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
   const handlers = {}
+  const search = { calls: [], queries: [] }
   const env = { settings: { llm: { enabled: true, provider: 'builtin', builtinModel: '', baseURL: 'http://127.0.0.1:9/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: true, ...llm } } }
   // .p keeps the mocks for later: src/llm/index.js imports ./mesh.js on first use.
   const module = await esmock.strict.p('../../src/llm/index.js', {
@@ -86,11 +95,24 @@ async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
     '../../src/llm/mesh.js': {
       aiMeshChat: mesh.aiMeshChat,
       aiMeshPlan: mesh.aiMeshPlan,
+      aiMeshModels: mesh.aiMeshModels,
       applyAiMeshSettings: mesh.applyAiMeshSettings
+    },
+    // The web search's own steps are tested in web-search-fetch.test.js;
+    // here it asks for queries once and answers with what it was given.
+    '../../src/llm/search.js': {
+      makeSearchFetch: () => async () => { throw new Error('no network in this test') },
+      sourceRoom: () => 4321,
+      searchAndAnswer: async function * ({ messages, chatOnce, answer, signal, maxChars }) {
+        search.calls.push({ messages, signal, maxChars })
+        search.queries.push(await chatOnce([{ role: 'user', content: 'queries for: ' + messages.at(-1).content }], { maxTokens: 96, temperature: 0.1, signal }))
+        yield { search: { step: 'done', searched: true, sources: [{ n: 1, title: 'A page', url: 'https://example.com/' }] } }
+        yield * answer([{ role: 'system', content: 'sources' }, ...messages])
+      }
     }
   })
   loaded.push(module)
-  return { handlers, mesh, env, module }
+  return { handlers, mesh, env, module, search }
 }
 
 const loaded = []
@@ -138,10 +160,12 @@ describe('window.llm on the built-in engine', function () {
       reasoning_content: 'Thinking.'
     })
     // Automatic, as Settings starts: the mesh picks a model for the question.
+    // A long answer on another device gets the SDK's longest deadline.
     expect(mesh.chats[0].request).to.deep.equal({
       kind: 'chat',
       model: 'auto',
-      body: { messages, temperature: 0.7, max_tokens: 2048, chat_template_kwargs: { enable_thinking: false } }
+      body: { messages, temperature: 0.7, max_tokens: 2048, chat_template_kwargs: { enable_thinking: false } },
+      timeout: 30 * 60_000
     })
 
     mesh.chunks = [{ delta: {}, route: ROUTE }, { delta: { content: 'Once' } }]
@@ -152,7 +176,8 @@ describe('window.llm on the built-in engine', function () {
     expect(mesh.chats[1].request).to.deep.equal({
       kind: 'chat',
       model: 'auto',
-      body: { messages: [{ role: 'user', content: 'Tell a story' }], temperature: 0.2, max_tokens: 64, chat_template_kwargs: { enable_thinking: false }, stop: ['\n'] }
+      body: { messages: [{ role: 'user', content: 'Tell a story' }], temperature: 0.2, max_tokens: 64, chat_template_kwargs: { enable_thinking: false }, stop: ['\n'] },
+      timeout: 30 * 60_000
     })
   })
 
@@ -234,10 +259,85 @@ describe('window.llm on the built-in engine', function () {
     expect(mesh.chats[0].request.body.messages).to.deep.equal([{ role: 'user', content: 'Say hi' }])
   })
 
+  it('searches the web for AI Chat only, with the model it picked, thinking off for the queries', async function () {
+    const { handlers, mesh, search } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
+    for (const url of [SITE, 'peersky://p2p/p2pmd/', 'peersky://settings/llm', 'peersky://myapps/ai-chat/']) {
+      expect((await rejection(handlers['llm-search-stream'](pageEvent(url), { messages }))).message, url).to.equal('AI is blocked on this page. Allow it in the site panel by the address bar.')
+    }
+    expect(search.calls).to.have.length(0)
+    expect(mesh.chats).to.have.length(0)
+
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-search-stream'](own, { messages, model: 'b'.repeat(64) })
+    const values = await readAll(handlers, own, id)
+    expect(values[0]).to.deep.equal({ search: { step: 'done', searched: true, sources: [{ n: 1, title: 'A page', url: 'https://example.com/' }] } })
+    // The answer streams as a chat does, its route first for PeerSky's page.
+    expect(values.slice(1)).to.deep.equal([{ route: ROUTE }, { reasoning_content: 'Thinking.' }, { content: 'Hi' }, { content: ' there' }])
+    // Queries: the model AI Chat picked, thinking off, a short reply.
+    expect(mesh.chats[0].request.model).to.equal('b'.repeat(64))
+    expect(mesh.chats[0].request.body.chat_template_kwargs).to.deep.equal({ enable_thinking: false })
+    expect(mesh.chats[0].request.body.max_tokens).to.equal(96)
+    expect(search.queries).to.deep.equal(['Hi there'])
+    // The pages get the room the chat leaves.
+    expect(search.calls[0].maxChars).to.equal(4321)
+    // The answer: the same model, with the sources in the chat.
+    expect(mesh.chats[1].request.model).to.equal('b'.repeat(64))
+    expect(mesh.chats[1].request.body.messages[0]).to.deep.equal({ role: 'system', content: 'sources' })
+  })
+
+  it('lists the models for the model menu in PeerSky\'s own apps, this computer\'s first, and none to other pages', async function () {
+    const { handlers, env } = await loadLLM({ llm: { builtinModel: 'b'.repeat(64) } })
+    const out = await handlers['llm-models'](pageEvent(OWN))
+    expect(out.builtin).to.equal(true)
+    expect(out.selected).to.equal('b'.repeat(64))
+    expect(out.models.map((m) => [m.name, m.where, m.local, m.vision])).to.deep.equal([
+      ['Qwen3.5 0.8B', 'This computer', true, false],
+      ['Gemma 4 26B', 'Studio', false, true],
+      ['gpt-oss 20B', 'the public mesh', false, false]
+    ])
+    for (const url of [SITE, 'peersky://myapps/notes/', 'file:///tmp/a.html']) {
+      expect(await handlers['llm-models'](pageEvent(url)), url).to.deep.equal({ builtin: true, selected: '', models: [] })
+    }
+    env.settings.llm.builtinModel = 'auto'
+    expect((await handlers['llm-models'](pageEvent(OWN))).selected).to.equal('')
+    env.settings.llm.enabled = false
+    expect((await handlers['llm-models'](pageEvent(OWN))).models).to.deep.equal([])
+  })
+
+  it('with another server, lists only the model chosen in Settings', async function () {
+    const { handlers } = await loadLLM({ llm: { provider: 'custom', model: 'qwen2.5-coder:3b' } })
+    expect(await handlers['llm-models'](pageEvent(OWN))).to.deep.equal({
+      builtin: false,
+      selected: 'qwen2.5-coder:3b',
+      models: [{ id: 'qwen2.5-coder:3b', name: 'qwen2.5-coder:3b', where: '', local: false, vision: false }]
+    })
+  })
+
+  it('runs a chat on the model PeerSky\'s own apps pick, and other pages on the one in Settings', async function () {
+    const { handlers, mesh } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
+    const own = pageEvent(OWN)
+    const picked = await handlers['llm-chat-stream'](own, { messages, model: 'b'.repeat(64) })
+    await readAll(handlers, own, picked.id)
+    const auto = await handlers['llm-chat-stream'](own, { messages, model: '' })
+    await readAll(handlers, own, auto.id)
+    const site = pageEvent(SITE)
+    const other = await handlers['llm-chat-stream'](site, { messages, model: 'b'.repeat(64) })
+    await readAll(handlers, site, other.id)
+    const tooLong = await handlers['llm-chat-stream'](own, { messages, model: 'x'.repeat(201) })
+    await readAll(handlers, own, tooLong.id)
+    await handlers['llm-chat'](own, { messages, model: 'c'.repeat(64) })
+    await handlers['llm-complete'](own, { prompt: 'hi', model: 'c'.repeat(64) })
+    expect(mesh.chats.map((c) => c.request.model)).to.deep.equal(['b'.repeat(64), 'auto', 'qwen3.5-0.8b', 'qwen3.5-0.8b', 'c'.repeat(64), 'c'.repeat(64)])
+
+    await handlers['llm-model-info'](own, { model: 'b'.repeat(64) })
+    await handlers['llm-model-info'](site, { model: 'b'.repeat(64) })
+    expect(mesh.plans.slice(-2)).to.deep.equal(['b'.repeat(64), 'qwen3.5-0.8b'])
+  })
+
   it('names the model that would answer, and only PeerSky\'s own pages hear where it runs', async function () {
     const { handlers, mesh, env } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
-    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route: ROUTE })
-    expect(await handlers['llm-model-info'](pageEvent('peersky://settings/llm'))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route: ROUTE })
+    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route: ROUTE, contextTokens: 8192 })
+    expect(await handlers['llm-model-info'](pageEvent('peersky://settings/llm'))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route: ROUTE, contextTokens: 8192 })
     for (const url of [SITE, 'peersky://myapps/notes/']) {
       expect(await handlers['llm-model-info'](pageEvent(url)), url).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false })
     }
@@ -259,21 +359,21 @@ describe('window.llm on the built-in engine', function () {
     const choice = { model: { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B' }, tier: 1, level: 1, reasons: ['short request'] }
     const route = { ...ROUTE, local: true, choice }
     mesh.plan = { ok: true, model: { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B' }, route, elsewhere: true }
-    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route, elsewhere: true })
+    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route, elsewhere: true, contextTokens: 8192 })
     for (const url of [SITE, 'peersky://myapps/notes/']) {
       expect(await handlers['llm-model-info'](pageEvent(url)), url).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false })
     }
     expect(mesh.plans).to.deep.equal(['auto', 'auto', 'auto'])
     // Every model it may pick is on this computer.
     mesh.plan = { ...mesh.plan, elsewhere: false }
-    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route })
+    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false, route, contextTokens: 8192 })
   })
 
   it('tells AI Chat a picture may go along only when the model reads pictures', async function () {
     const { handlers, mesh } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
     expect((await handlers['llm-model-info'](pageEvent(OWN))).vision).to.equal(false)
     mesh.plan = { ...mesh.plan, vision: true }
-    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: true, route: ROUTE })
+    expect(await handlers['llm-model-info'](pageEvent(OWN))).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: true, route: ROUTE, contextTokens: 8192 })
     // Only true counts.
     mesh.plan = { ...mesh.plan, vision: 'yes' }
     expect((await handlers['llm-model-info'](pageEvent(OWN))).vision).to.equal(false)
@@ -390,6 +490,51 @@ describe('window.llm on the built-in engine', function () {
     expect(mesh.chats[1].signal.aborted).to.equal(false)
     older.sender.emit('did-start-navigation', {}, 'peersky://settings/', false, true)
     expect(mesh.chats[1].signal.aborted).to.equal(true)
+  })
+
+  it('says plainly when the device running the answer left and none can carry it on', async function () {
+    const mesh = fakeMesh()
+    mesh.chunks = [{ delta: {}, route: ROUTE }, { delta: { content: '1, 2, 3,' } }]
+    // What the SDK throws when that device quits PeerSky or leaves the mesh,
+    // before or after its first words (reproduced with two meshes).
+    mesh.error = Object.assign(new Error('The other device went away'), { code: 'ERR_PEER_GONE' })
+    const { handlers, module } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-chat-stream'](own, { messages })
+    expect((await handlers['llm-iterate-next'](own, { id })).value).to.deep.equal({ route: ROUTE })
+    expect((await handlers['llm-iterate-next'](own, { id })).value).to.deep.equal({ content: '1, 2, 3,' })
+    expect((await rejection(handlers['llm-iterate-next'](own, { id }))).message).to.equal(module.DEVICE_LEFT)
+    expect(module.DEVICE_LEFT).to.equal('The device running this model left. Get a model on this computer in Settings > AI / LLMs, or try again when it is back.')
+
+    // It left between the plan and the request.
+    mesh.chunks = []
+    mesh.error = Object.assign(new Error('That device is not connected'), { code: 'ERR_NOT_CONNECTED' })
+    expect((await rejection(handlers['llm-chat'](own, { messages }))).message).to.equal(module.DEVICE_LEFT)
+    // Other pages hear the same words.
+    expect((await rejection(handlers['llm-chat'](pageEvent(SITE), { messages }))).message).to.equal(module.DEVICE_LEFT)
+  })
+
+  it('maps the SDK errors it knows, and keeps the rest as they are', function () {
+    return loadLLM().then(({ module }) => {
+      const err = (code, message = 'x', extra = {}) => Object.assign(new Error(message), { code, ...extra })
+      expect(module.friendlyMeshError(err('ERR_PEER_GONE', 'A device in the pipeline went away')).message).to.equal(module.DEVICE_LEFT)
+      expect(module.friendlyMeshError(err('ERR_CONTEXT', 'the request exceeds the available context size, try increasing it')).message).to.equal(module.TOO_LONG)
+      const other = err('ERR_TOO_LARGE', 'The request is too large to send to another device')
+      expect(module.friendlyMeshError(other)).to.equal(other)
+      const aborted = err('ERR_ABORTED', 'Stopped')
+      expect(module.friendlyMeshError(aborted)).to.equal(aborted)
+    })
+  })
+
+  it('tells PeerSky\'s own pages how much the model reads at once', async function () {
+    const { handlers, env } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
+    env.settings.aiMesh = { contextLength: 32768 }
+    expect((await handlers['llm-model-info'](pageEvent(OWN))).contextTokens).to.equal(32768)
+    // Other pages are not told.
+    expect(await handlers['llm-model-info'](pageEvent(SITE))).to.not.have.property('contextTokens')
+    // A setting that is not a size falls back to the default.
+    env.settings.aiMesh = { contextLength: 'big' }
+    expect((await handlers['llm-model-info'](pageEvent(OWN))).contextTokens).to.equal(8192)
   })
 
   it('tells the person to choose a model when there is none anywhere', async function () {

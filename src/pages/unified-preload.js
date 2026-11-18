@@ -120,6 +120,14 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     return localId
   }
 
+  // AI Chat's web search: the main process refuses it for every other page.
+  async function searchStream (args) {
+    const { id } = await ipcRenderer.invoke('llm-search-stream', args)
+    const localId = iteratorId++
+    iteratorMaps.set(localId, id)
+    return localId
+  }
+
   async function iteratorNext (localId) {
     const id = iteratorMaps.get(localId)
     if (!id) throw new Error('Unknown iterator ID')
@@ -137,7 +145,9 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
   // We need to inject a script to create the complex object structure
   contextBridge.exposeInMainWorld('_llmBridge', {
     isSupported: () => ipcRenderer.invoke('llm-supported'),
-    modelInfo: () => ipcRenderer.invoke('llm-model-info'),
+    modelInfo: (args) => ipcRenderer.invoke('llm-model-info', args && typeof args.model === 'string' ? { model: args.model } : undefined),
+    models: () => ipcRenderer.invoke('llm-models'),
+    searchStream,
     chat: (args) => ipcRenderer.invoke('llm-chat', args),
     complete: (args) => ipcRenderer.invoke('llm-complete', args),
     chatStream,

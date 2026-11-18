@@ -314,6 +314,18 @@ describe('the AI mesh worker', function () {
     expect((await w.call('plan', { model: 'qwen3.5-0.8b' })).value.vision).to.equal(false)
   })
 
+  it('lists the models a chat may pick, with where they are and no device keys', async function () {
+    const w = await startWorker()
+    await w.start(config(w.dir))
+    expect(await w.call('models')).to.deep.equal({
+      value: [
+        { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B', alias: '', bytes: 0, local: true, vision: false, peers: [] },
+        { id: 'e'.repeat(64), name: 'Qwen3 8B', alias: '', bytes: 0, local: false, vision: true, peers: [{ name: 'Studio', scope: 'private' }] },
+        { id: 'f'.repeat(64), name: 'Qwen3 32B', alias: '', bytes: 0, local: false, vision: true, peers: [{ name: '', scope: 'public' }] }
+      ]
+    })
+  })
+
   it('says how well each quantization runs here, or that it needs the mesh, or neither', async function () {
     const w = await startWorker()
     await w.start(config(w.dir))

@@ -30,6 +30,14 @@ export const NOT_ALLOWED = 'AI is blocked on this page. Allow it in the site pan
 export const NO_MODEL = 'No model yet. Choose one in Settings > AI / LLMs.'
 export const NO_VISION = 'None of your models can read pictures. Send the question without the picture.'
 export const NO_VISION_MODEL = 'This model cannot read pictures. Choose one that can in Settings, or send the question without the picture.'
+export const DEVICE_LEFT = 'The device running this model left. Get a model on this computer in Settings > AI / LLMs, or try again when it is back.'
+export const TOO_LONG = 'This chat is more than the model can read at once. Start a new chat, or send fewer or shorter files.'
+
+// How long one answer may take on another device. The SDK's default is ten
+// minutes for the whole answer, however steadily it streams, which cut off
+// long ones such as a page's CSS on a slow model. A device that stops
+// writing is still caught much sooner by the mesh's stall check.
+export const REQUEST_TIMEOUT = 30 * 60_000
 
 // The built-in engine's model when Settings has Automatic: the mesh picks
 // one for each question, the smallest that is up to it.
@@ -53,6 +61,17 @@ function isOwnPage (event) {
   return url.startsWith('peersky://') && !url.startsWith('peersky://myapps')
 }
 
+// The built-in model a request runs on. PeerSky's own apps may pick one in
+// their model menu; every other page gets the one chosen in Settings.
+// '' and 'auto' are Automatic.
+export function modelFor (event, args, settings = settingsManager.settings || {}) {
+  const saved = settings.llm?.builtinModel || AUTO_MODEL
+  if (!isOwnPage(event)) return saved
+  const asked = args?.model
+  if (typeof asked !== 'string' || asked.length > 200) return saved
+  return asked === '' ? AUTO_MODEL : asked
+}
+
 // AI Chat, PeerSky's own chat app. Its questions about PeerSky are answered
 // from PeerSky's docs (src/llm/help.js). No other page gets them.
 function isAiChat (event) {
@@ -63,10 +82,17 @@ function isAiChat (event) {
 // short answers, and the docs that match a question about PeerSky. The docs
 // fit in what the model's context leaves after the conversation. Other pages,
 // and anything that goes wrong here, get the chat as the page sent it.
+// The tokens a model reads at once: the built-in engine's context in
+// Settings, and 8192 for another server, whose own we do not know.
+function contextTokensOf (settings) {
+  const length = settings.aiMesh?.contextLength
+  return isBuiltin(settings) && Number.isInteger(length) && length >= 512 ? length : 8192
+}
+
 async function withHelpFor (event, args, settings) {
   if (!isAiChat(event) || !Array.isArray(args?.messages)) return args
   try {
-    const contextTokens = isBuiltin(settings) ? (settings.aiMesh?.contextLength || 8192) : 8192
+    const contextTokens = contextTokensOf(settings)
     const messages = await withPeerskyHelp(args.messages, { contextTokens, answerTokens: args.maxTokens ?? DEFAULT_MAX_TOKENS })
     return { ...args, messages }
   } catch {
@@ -74,12 +100,19 @@ async function withHelpFor (event, args, settings) {
   }
 }
 
-function friendlyMeshError (error) {
+export function friendlyMeshError (error) {
   // Automatic found no model that reads pictures, so none was picked.
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'vision') return new Error(NO_VISION)
   // The model chosen in Settings does not read pictures.
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'no-vision') return new Error(NO_VISION_MODEL)
   if (error?.code === 'ERR_NO_ROUTE' && /No model to run/.test(error.message || '')) return new Error(NO_MODEL)
+  // The device running the answer went away, before or after its first
+  // words, and no other device has the model to carry it on. The SDK says
+  // "The other device went away" (ERR_PEER_GONE), or "That device is not
+  // connected" when it left between the plan and the request.
+  if (error?.code === 'ERR_PEER_GONE' || error?.code === 'ERR_NOT_CONNECTED') return new Error(DEVICE_LEFT)
+  // llama.cpp's own words ask to raise the context, which only Settings can.
+  if (error?.code === 'ERR_CONTEXT') return new Error(TOO_LONG)
   return error
 }
 
@@ -91,13 +124,13 @@ function friendlyMeshError (error) {
 // Thinking is off unless the page asks with think: true. Pages written for
 // answer-only models would otherwise wait while a thinking model spends the
 // whole token budget before it answers.
-async function * builtinChatStream ({ messages = [], temperature, maxTokens, stop, think } = {}, signal, withRoute = false) {
+async function * builtinChatStream ({ messages = [], temperature, maxTokens, stop, think, model } = {}, signal, withRoute = false) {
   const settings = settingsManager.settings || {}
   const { aiMeshChat } = await aiMesh()
   const body = { messages, temperature: temperature ?? DEFAULT_TEMPERATURE, max_tokens: maxTokens ?? DEFAULT_MAX_TOKENS }
   body.chat_template_kwargs = { enable_thinking: think === true }
   if (stop) body.stop = stop
-  const request = { kind: 'chat', model: settings.llm?.builtinModel || AUTO_MODEL, body }
+  const request = { kind: 'chat', model: typeof model === 'string' && model ? model : (settings.llm?.builtinModel || AUTO_MODEL), body, timeout: REQUEST_TIMEOUT }
   try {
     for await (const { delta, route, recovered } of aiMeshChat(request, { signal })) {
       if (!withRoute || (!route && !recovered)) yield delta
@@ -204,7 +237,49 @@ ipcMain.handle('llm-supported', async (event) => {
   return isSupported()
 })
 
-ipcMain.handle('llm-model-info', async (event) => {
+// The models PeerSky's own apps list in their model menu: Automatic, this
+// computer's, then the ones on the person's other devices (and the public
+// mesh's while this computer is in it). Each says where it is. Other pages
+// get none: the list names the person's devices. With another server than
+// the built-in engine, the one model chosen in Settings.
+ipcMain.handle('llm-models', async (event) => {
+  const settings = settingsManager.settings || {}
+  const none = { builtin: isBuiltin(settings), selected: '', models: [] }
+  if (!settings.llm?.enabled || !isOwnPage(event)) return none
+  if (!(await mayUseLLM(event, { ask: false }))) return none
+  if (!isBuiltin(settings)) {
+    const model = typeof settings.llm.model === 'string' ? settings.llm.model.slice(0, 200) : ''
+    return { builtin: false, selected: model, models: model ? [{ id: model, name: model, where: '', local: false, vision: false }] : [] }
+  }
+  try {
+    const { aiMeshModels } = await aiMesh()
+    const list = await aiMeshModels()
+    const models = (Array.isArray(list) ? list : []).map((m) => ({
+      id: m.id,
+      name: String(m.alias || m.name || 'Model').slice(0, 200),
+      where: m.local ? 'This computer' : modelPlace(m.peers),
+      local: m.local === true,
+      vision: m.vision === true,
+      bytes: Number.isFinite(m.bytes) ? m.bytes : 0
+    }))
+    models.sort((a, b) => (b.local - a.local))
+    const saved = settings.llm.builtinModel || ''
+    return { builtin: true, selected: saved === AUTO_MODEL ? '' : saved, models }
+  } catch {
+    return none
+  }
+})
+
+// Where a model on other devices is: "Studio", "Studio and 2 more", "the
+// public mesh". Settings words it the same (ai-mesh-settings.js modelPlace).
+function modelPlace (peers) {
+  const list = Array.isArray(peers) ? peers.filter(Boolean) : []
+  const named = list.filter((p) => p.scope === 'private' && typeof p.name === 'string' && p.name.trim()).map((p) => p.name.trim().slice(0, 64))
+  if (named.length === 0) return list.some((p) => p.scope === 'public') ? 'the public mesh' : 'another device'
+  return named.length === 1 ? named[0] : `${named[0]} and ${named.length - 1} more`
+}
+
+ipcMain.handle('llm-model-info', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return { model: '', vision: false }
   if (!(await mayUseLLM(event))) return { model: '', vision: false }
@@ -213,14 +288,18 @@ ipcMain.handle('llm-model-info', async (event) => {
       const { aiMeshPlan } = await aiMesh()
       // With Automatic, the model a short question would get. Its route
       // carries `choice`, and `elsewhere` says whether other questions may
-      // go to the person's other devices.
-      const plan = await aiMeshPlan(settings.llm.builtinModel || AUTO_MODEL)
+      // go to the person's other devices. PeerSky's own apps may ask about
+      // the model picked in their menu.
+      const plan = await aiMeshPlan(modelFor(event, args, settings))
       // Whether a chat may carry images: the chosen model reads them, or
       // with Automatic, one of the person's models does.
       const info = { model: plan?.model?.name || '', vision: plan?.vision === true }
       if (isOwnPage(event) && plan?.route) {
         info.route = plan.route
         if (plan.elsewhere === true) info.elsewhere = true
+        // How much the model reads at once, so AI Chat can tell which
+        // files fit.
+        info.contextTokens = contextTokensOf(settings)
       }
       return info
     } catch {
@@ -249,7 +328,7 @@ ipcMain.handle('llm-chat', async (event, args) => {
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
   args = await withHelpFor(event, args, settings)
-  if (isBuiltin(settings)) return builtinChat(args)
+  if (isBuiltin(settings)) return builtinChat({ ...args, model: modelFor(event, args, settings) })
   return chat(args)
 })
 
@@ -257,7 +336,7 @@ ipcMain.handle('llm-complete', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
-  if (isBuiltin(settings)) return builtinChat({ ...args, messages: [{ role: 'user', content: args?.prompt ?? '' }] })
+  if (isBuiltin(settings)) return builtinChat({ ...args, model: modelFor(event, args, settings), messages: [{ role: 'user', content: args?.prompt ?? '' }] })
   return complete(args)
 })
 
@@ -471,7 +550,54 @@ ipcMain.handle('llm-chat-stream', async (event, args) => {
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
   args = await withHelpFor(event, args, settings)
   const controller = new AbortController()
-  const iterator = isBuiltin(settings) ? builtinChatStream(args, controller.signal, isOwnPage(event)) : chatStream(args, controller.signal)
+  const iterator = isBuiltin(settings) ? builtinChatStream({ ...args, model: modelFor(event, args, settings) }, controller.signal, isOwnPage(event)) : chatStream(args, controller.signal)
+  return track(event, iterator, controller)
+})
+
+// AI Chat's web search: the model writes search queries, DuckDuckGo finds
+// pages, PeerSky reads them, and the answer streams with numbered sources
+// (src/llm/search.js). Its values are { search: { step, ... } } while it
+// searches, then the answer's deltas. AI Chat only: no other page can have
+// PeerSky open web pages for it.
+let searchModule = null
+let searchFetch = null
+async function webSearchFor () {
+  if (!searchModule) searchModule = await import('./search.js')
+  if (!searchFetch) searchFetch = searchModule.makeSearchFetch()
+  return { searchAndAnswer: searchModule.searchAndAnswer, sourceRoom: searchModule.sourceRoom, fetchText: searchFetch }
+}
+
+ipcMain.handle('llm-search-stream', async (event, args) => {
+  const settings = settingsManager.settings || {}
+  if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
+  if (!isAiChat(event)) return Promise.reject(new Error(NOT_ALLOWED))
+  if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
+  args = await withHelpFor(event, args, settings)
+  const controller = new AbortController()
+  const builtin = isBuiltin(settings)
+  const model = builtin ? modelFor(event, args, settings) : undefined
+  // The queries: a short reply, with thinking off.
+  const chatOnce = async (messages, { maxTokens, temperature, signal } = {}) => {
+    if (!builtin) {
+      const message = await chat({ messages, maxTokens, temperature })
+      return typeof message?.content === 'string' ? message.content : ''
+    }
+    let text = ''
+    for await (const delta of builtinChatStream({ messages, maxTokens, temperature, model, think: false }, signal)) {
+      if (delta.content) text += delta.content
+    }
+    return text
+  }
+  const answer = (messages) => builtin
+    ? builtinChatStream({ ...args, messages, model }, controller.signal, true)
+    : chatStream({ ...args, messages }, controller.signal)
+  const { searchAndAnswer, sourceRoom, fetchText } = await webSearchFor()
+  const messages = Array.isArray(args?.messages) ? args.messages : []
+  // The pages get what the context leaves after the chat, the docs added for
+  // it and the answer.
+  const contextTokens = builtin ? (settings.aiMesh?.contextLength || 8192) : 8192
+  const maxChars = sourceRoom(messages, { contextTokens, answerTokens: args?.maxTokens ?? DEFAULT_MAX_TOKENS })
+  const iterator = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars })
   return track(event, iterator, controller)
 })
 
@@ -482,7 +608,7 @@ ipcMain.handle('llm-complete-stream', async (event, args) => {
   const controller = new AbortController()
   const iterator = isBuiltin(settings)
     ? (async function * () {
-        for await (const delta of builtinChatStream({ ...args, messages: [{ role: 'user', content: args?.prompt ?? '' }] }, controller.signal)) {
+        for await (const delta of builtinChatStream({ ...args, model: modelFor(event, args, settings), messages: [{ role: 'user', content: args?.prompt ?? '' }] }, controller.signal)) {
           if (delta.content) yield delta.content
         }
       })()
