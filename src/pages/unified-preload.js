@@ -917,6 +917,24 @@ try {
         onUpdate: (callback) => createEventListener('ai-mesh-update', callback),
         onDownload: (callback) => createEventListener('ai-mesh-download', callback)
       },
+      // Picture models (src/llm/image/ipc.js) and voice models
+      // (src/llm/voice/ipc.js), made and run on this computer.
+      aiImages: {
+        status: () => ipcRenderer.invoke('ai-image-status'),
+        download: (id) => ipcRenderer.invoke('ai-image-models-download', id),
+        cancel: (id) => ipcRenderer.invoke('ai-image-models-cancel', id),
+        remove: (id) => ipcRenderer.invoke('ai-image-models-remove', id),
+        onDownload: (callback) => createEventListener('ai-image-download', callback)
+      },
+      voice: {
+        status: () => ipcRenderer.invoke('voice-status'),
+        voices: () => ipcRenderer.invoke('voice-voices'),
+        download: (pack) => ipcRenderer.invoke('voice-download', pack),
+        cancel: (pack) => ipcRenderer.invoke('voice-download-cancel', pack),
+        remove: (pack) => ipcRenderer.invoke('voice-remove', pack),
+        sample: (voice) => ipcRenderer.invoke('voice-sample', { voice }),
+        onDownload: (callback) => createEventListener('voice-download-progress', callback)
+      },
       onCheckBuiltInEngine: (template) => ipcRenderer.invoke('check-built-in-engine', template),
       on: (channel, listener) => {
         const validChannels = ['reload-ui-after-cache'] // whitelist

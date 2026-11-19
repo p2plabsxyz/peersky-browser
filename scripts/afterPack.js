@@ -12,6 +12,8 @@
  *    fail the build instead of shipping it. The same goes for llama.cpp in
  *    Resources/llama: without it, or built for another arch, the built-in AI
  *    cannot run, and the app cannot fetch it into its own Resources later.
+ *    stable-diffusion.cpp in Resources/sd and the voice engines' native
+ *    packages are checked the same way.
  */
 import { execSync } from 'node:child_process'
 import path from 'node:path'
@@ -20,6 +22,9 @@ import {
   ARCH_NAMES, scopedVariant, findDataChannelCopies, hasLocalBinary
 } from './beforePack.js'
 import { llamaPlatform, loadLlamaSdk } from './fetch-llama.js'
+import { SD_ASSETS } from '../src/llm/image/catalog.js'
+import { findSd, sdPlatform } from '../src/llm/image/binaries.js'
+import { nativePackages, voiceSupport } from '../src/llm/voice/catalog.js'
 
 // The first bytes of a file, enough for any of the headers below.
 function head (file, size = 64 * 1024) {
@@ -129,6 +134,53 @@ export default async function afterPack (context) {
   }
 
   await checkLlama(resources, platform, ARCH_NAMES[context.arch])
+  await checkSd(resources, platform, ARCH_NAMES[context.arch])
+  checkVoiceNatives(root, platform, ARCH_NAMES[context.arch])
+}
+
+// stable-diffusion.cpp for pictures, from extraResources: sd-cli where the
+// app looks for it (src/llm/image/ipc.js sdDir), built for this arch. A
+// target with no build has an empty folder.
+export async function checkSd (resources, platform, arch) {
+  const system = sdPlatform(platform)
+  const target = `${system}-${arch || 'universal'}`
+  const dir = path.join(resources, 'sd')
+  const arches = arch ? [arch] : system === 'darwin' ? ['x64', 'arm64'] : []
+  if (!arches.length || !arches.every((a) => SD_ASSETS[`${system}-${a}`])) {
+    console.log(`[afterPack] no stable-diffusion.cpp for ${target}, pictures will not be made there`)
+    return
+  }
+  const found = fs.existsSync(dir) ? await findSd(dir, { platform: system }) : null
+  if (!found) {
+    throw new Error(`[afterPack] stable-diffusion.cpp is not in the packed app, pictures would not be made on ${target}. Check the vendor/sd extraResources entry for this platform in package.json, and that the beforePack hook is wired up.`)
+  }
+  if (system !== 'win32' && process.platform !== 'win32' && !(fs.statSync(found.cli).mode & 0o111)) {
+    throw new Error(`[afterPack] ${found.cli} is not executable`)
+  }
+  let checked = 0
+  for (const file of filesIn(dir)) {
+    if (path.basename(file) !== path.basename(found.cli) && binaryArch(file) === null) continue
+    for (const a of arches) assertArch(file, a, `stable-diffusion.cpp ${path.basename(file)}`)
+    checked++
+  }
+  console.log(`[afterPack] ✓ Resources/sd carries stable-diffusion.cpp for ${target} (${checked} programs and libraries)`)
+}
+
+// The voice engines load <package>/*.node for this computer: each must be in
+// the packed app, built for this arch.
+export function checkVoiceNatives (root, platform, arch) {
+  const system = platform === 'mas' ? 'darwin' : platform
+  if (!arch || !voiceSupport({ platform: system, arch, release: '99' }).ok) {
+    console.log(`[afterPack] no voice engines for ${system}-${arch || 'universal'}, voice will not run there`)
+    return
+  }
+  for (const name of nativePackages(system, arch)) {
+    const dir = path.join(root, 'node_modules', ...name.split('/'))
+    const natives = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.node')) : []
+    if (natives.length === 0) throw new Error(`[afterPack] ${name} is not in the packed app, voice would not run on ${system}-${arch}. Is the beforePack hook wired up?`)
+    for (const f of natives) assertArch(path.join(dir, f), arch, name)
+    console.log(`[afterPack] ✓ ${name} carries the ${system}-${arch} voice engine`)
+  }
 }
 
 const LLAMA_PROGRAMS = ['llama-server', 'ggml-rpc-server']

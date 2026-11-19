@@ -765,7 +765,8 @@ describe('Settings, AI: the llm settings settings.js saves', function () {
   const LLM_IDS = [
     'llm-enabled', 'llm-config', 'ollama-url', 'api-key', 'ollama-model', 'model-capability', 'toggle-api-key-visibility',
     'llm-memory-enabled', 'llm-provider', 'llm-provider-builtin', 'llm-provider-custom', 'llm-provider-hint',
-    'llm-builtin', 'llm-custom', 'llm-custom-setup', 'llm-builtin-model'
+    'llm-builtin', 'llm-custom', 'llm-custom-setup', 'llm-builtin-model',
+    'llm-image-model', 'llm-stt-model', 'llm-voice'
   ]
 
   function loadPage ({ saved = { provider: 'builtin', model: 'qwen2.5-coder:3b' } } = {}) {
@@ -855,7 +856,10 @@ describe('Settings, AI: the llm settings settings.js saves', function () {
       apiKey: 'ollama',
       model: 'qwen2.5-coder:3b',
       builtinModel: 'c'.repeat(64),
-      memoryEnabled: true
+      memoryEnabled: true,
+      imageModel: '',
+      sttModel: '',
+      voice: ''
     })
     expect(calls.find(([kind]) => kind === 'updateSettings')[1]).to.include({ provider: 'builtin', builtinModel: 'c'.repeat(64) })
     // ai-mesh-settings.js asks the engine again once they are saved.
@@ -915,6 +919,58 @@ describe('Settings, AI: the llm settings settings.js saves', function () {
     elements.get('llm-enabled').dispatchEvent(new Event('change'))
     await settle()
     expect(savedLlm(calls).at(-1)).to.include({ enabled: true, provider: 'builtin', builtinModel: 'qwen3-1.7b:q4_k_m' })
+  })
+
+  it('loads and saves the picture model, speech to text model and voice with the rest', async function () {
+    const { context, elements, calls, errors } = loadPage()
+    context.initializeLLMSettings()
+    context.populateFormFields({ llm: { enabled: true, provider: 'builtin', baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', builtinModel: '', memoryEnabled: true, imageModel: 'sdxs-512', sttModel: 'whisper-small', voice: 'kokoro-en:af_heart' } })
+    expect(elements.get('llm-image-model').value).to.equal('sdxs-512')
+    expect(elements.get('llm-stt-model').value).to.equal('whisper-small')
+    expect(elements.get('llm-voice').value).to.equal('kokoro-en:af_heart')
+    await settle()
+    expect(savedLlm(calls)).to.have.length(0)
+    // ai-media-settings.js sets a hidden field and says it changed.
+    elements.get('llm-voice').value = 'supertonic-3:M2'
+    elements.get('llm-voice').dispatchEvent(new Event('change'))
+    await settle()
+    expect(savedLlm(calls).at(-1)).to.include({ provider: 'builtin', imageModel: 'sdxs-512', sttModel: 'whisper-small', voice: 'supertonic-3:M2' })
+    expect(errors).to.deep.equal([])
+  })
+
+  it('saves two choices made at once one after the other, so the second keeps the first', async function () {
+    const { context, elements, calls } = loadPage()
+    context.initializeLLMSettings()
+    context.populateFormFields({ llm: { enabled: true, provider: 'builtin', baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', builtinModel: '', memoryEnabled: true } })
+    await settle()
+    // The main process answers the first save last, as a slow disk would.
+    let first = true
+    context.window.electronAPI.llm.updateSettings = async (value) => {
+      calls.push(['updateSettings', value])
+      if (first) {
+        first = false
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      }
+      return { success: true }
+    }
+    elements.get('llm-stt-model').value = 'whisper-turbo'
+    elements.get('llm-stt-model').dispatchEvent(new Event('change'))
+    elements.get('llm-image-model').value = 'sdxs-512'
+    elements.get('llm-image-model').dispatchEvent(new Event('change'))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    await settle()
+    const saves = savedLlm(calls)
+    expect(saves).to.have.length(2)
+    expect(saves.at(-1)).to.include({ sttModel: 'whisper-turbo', imageModel: 'sdxs-512' })
+  })
+
+  it('keeps the saved choices when a field changes before the settings load', async function () {
+    const { context, elements, calls } = loadPage({ saved: { provider: 'builtin', builtinModel: '', model: 'qwen2.5-coder:3b', imageModel: 'z-image-turbo', voice: 'supertonic-3:F2' } })
+    context.initializeLLMSettings()
+    elements.get('llm-enabled').checked = true
+    elements.get('llm-enabled').dispatchEvent(new Event('change'))
+    await settle()
+    expect(savedLlm(calls).at(-1)).to.include({ imageModel: 'z-image-turbo', sttModel: '', voice: 'supertonic-3:F2' })
   })
 
   it('saves nothing then when the saved engine cannot be read, rather than guess it', async function () {

@@ -12,16 +12,24 @@
  * pack them like anything else. Extra variants are harmless, the loader picks
  * by process.arch.
  *
+ * The voice engines (sherpa-onnx-node and @fugood/whisper.node) ship their
+ * native code the same way, as per-arch packages, so a Mac build gets both
+ * arches of each here too.
+ *
  * llama.cpp, which runs the built-in AI, is fetched here too: the target's
  * build goes in vendor/llama/<platform>-<arch>, which extraResources copies
  * into Resources/llama. A packaged app cannot download it later, its own
- * Resources folder is read-only and signed.
+ * Resources folder is read-only and signed. stable-diffusion.cpp, which
+ * makes pictures, goes the same way: vendor/sd/<platform>-<arch> into
+ * Resources/sd.
  */
 import { execSync } from 'node:child_process'
 import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
 import { fetchLlama, llamaPlatform } from './fetch-llama.js'
+import { fetchSd, sdPlatform } from '../src/llm/image/binaries.js'
+import { nativePackages } from '../src/llm/voice/catalog.js'
 
 export const ARCH_NAMES = { 0: 'ia32', 1: 'x64', 2: 'armv7l', 3: 'arm64' }
 
@@ -74,6 +82,49 @@ export function installScopedVariant (modPath, variant) {
   }
 }
 
+// An npm package put straight into node_modules/<name>, as npm would for a
+// matching computer. A copy of that version already there is kept.
+export function installPackage (projectDir, name, version, run = execSync) {
+  const destDir = path.join(projectDir, 'node_modules', ...name.split('/'))
+  const destPkg = path.join(destDir, 'package.json')
+  if (fs.existsSync(destPkg) && JSON.parse(fs.readFileSync(destPkg, 'utf8')).version === version) {
+    return 'already present'
+  }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'peersky-prebuild-'))
+  try {
+    run(`npm pack ${name}@${version} --pack-destination "${tmp}"`, { stdio: 'pipe', timeout: 120000 })
+    const tarball = fs.readdirSync(tmp).find(f => f.endsWith('.tgz'))
+    if (!tarball) throw new Error('npm pack produced no tarball')
+    fs.rmSync(destDir, { recursive: true, force: true })
+    fs.mkdirSync(destDir, { recursive: true })
+    run(`tar -xzf "${path.join(tmp, tarball)}" -C "${destDir}" --strip-components=1`, { stdio: 'pipe', timeout: 60000 })
+    return `installed ${version}`
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+}
+
+// The voice engines' native packages for each arch, at the versions their
+// main packages pin. Only a Mac build packs an arch it was not installed on.
+export function installVoiceNatives (projectDir, platform, arches, install = installPackage) {
+  const pins = {}
+  for (const main of ['sherpa-onnx-node', '@fugood/whisper.node']) {
+    const file = path.join(projectDir, 'node_modules', ...main.split('/'), 'package.json')
+    if (!fs.existsSync(file)) throw new Error(`[beforePack] ${main} is not installed, voice would not run`)
+    Object.assign(pins, JSON.parse(fs.readFileSync(file, 'utf8')).optionalDependencies || {})
+  }
+  for (const arch of arches) {
+    for (const name of nativePackages(platform, arch)) {
+      if (!pins[name]) throw new Error(`[beforePack] no version of ${name} is pinned, voice would not run on ${platform}-${arch}`)
+      try {
+        console.log(`[beforePack] ${name} ${install(projectDir, name, pins[name])}`)
+      } catch (err) {
+        throw new Error(`[beforePack] ${name} could not be installed, voice would not run on ${platform}-${arch}: ${err.message}`)
+      }
+    }
+  }
+}
+
 export default async function beforePack (context) {
   const platform = context.electronPlatformName
   const arch = ARCH_NAMES[context.arch] || 'x64'
@@ -95,7 +146,23 @@ export default async function beforePack (context) {
     }
   }
 
+  if (platform === 'darwin' || platform === 'mas') installVoiceNatives(projectDir, 'darwin', ['x64', 'arm64'])
+
   await fetchLlamaFor(platform, ARCH_NAMES[context.arch], projectDir)
+  await fetchSdFor(platform, ARCH_NAMES[context.arch], projectDir)
+}
+
+// As fetchLlamaFor, for stable-diffusion.cpp. A target with no build gets an
+// empty vendor/sd folder, so extraResources finds one, and the app says
+// there that pictures cannot be made.
+export async function fetchSdFor (platform, arch, projectDir, fetch = fetchSd) {
+  if (!arch) return
+  const target = `${sdPlatform(platform)}-${arch}`
+  try {
+    await fetch({ platform, arch, root: projectDir, log: (line) => console.log(`[beforePack] ${line}`) })
+  } catch (err) {
+    throw new Error(`[beforePack] stable-diffusion.cpp for ${target} could not be fetched, pictures would not be made: ${err.message}`)
+  }
 }
 
 // Only the arch being packed: each arch has a folder of its own, and

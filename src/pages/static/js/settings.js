@@ -10,6 +10,14 @@ let settingsAPI
 let eventCleanupFunctions = []
 let navigationInProgress = false
 
+// Hidden fields that hold llm settings chosen in ai-media-settings.js: the
+// picture model, the speech to text model and the voice.
+const LLM_MEDIA_FIELDS = [
+  ['llm-image-model', 'imageModel'],
+  ['llm-stt-model', 'sttModel'],
+  ['llm-voice', 'voice']
+]
+
 // Memory Saver State
 let memoryExclusionsList = []
 function renderExclusionList () {
@@ -956,6 +964,12 @@ function populateFormFields (settings) {
     if (builtinModel) {
       builtinModel.value = typeof settings.llm.builtinModel === 'string' ? settings.llm.builtinModel : ''
     }
+    // The picture model, speech to text model and voice: ai-media-settings.js
+    // shows them and sets these fields when one is chosen.
+    for (const [id, key] of LLM_MEDIA_FIELDS) {
+      const input = document.getElementById(id)
+      if (input) input.value = typeof settings.llm[key] === 'string' ? settings.llm[key] : ''
+    }
 
     // ai-mesh-settings.js draws the built-in engine and the AI mesh from these.
     document.dispatchEvent(new CustomEvent('llm-settings-loaded', {
@@ -1537,6 +1551,8 @@ function setLLMProvider (provider) {
 
 // Initialize LLM settings handlers
 function initializeLLMSettings () {
+  // One llm save at a time (saveLLMSettings below).
+  let llmSaving = Promise.resolve()
   const llmEnabled = document.getElementById('llm-enabled')
   const llmConfig = document.getElementById('llm-config')
 
@@ -1568,6 +1584,7 @@ function initializeLLMSettings () {
   // ai-mesh-settings.js sets the model when one is picked from its list.
   providerInput?.addEventListener('change', () => saveLLMSettings())
   document.getElementById('llm-builtin-model')?.addEventListener('change', () => saveLLMSettings())
+  for (const [id] of LLM_MEDIA_FIELDS) document.getElementById(id)?.addEventListener('change', () => saveLLMSettings())
 
   // Settings loaded: the other server's model says what it takes as input.
   document.addEventListener('llm-settings-loaded', () => updateModelCapability())
@@ -1709,9 +1726,18 @@ function initializeLLMSettings () {
     })
   }
 
+  // Saves run one after another, each reading the fields when its turn
+  // comes: two at once could each send the whole llm object, and the one
+  // that read the fields first could land last and undo the other.
+  function saveLLMSettings () {
+    const run = llmSaving.then(() => saveLLMSettingsNow())
+    llmSaving = run.catch(() => {})
+    return run
+  }
+
   // Helper function to save LLM settings: the built-in engine, or another
   // server such as Ollama or OpenRouter
-  async function saveLLMSettings () {
+  async function saveLLMSettingsNow () {
     const llmEnabled = document.getElementById('llm-enabled')
     const ollamaModelInput = document.getElementById('ollama-model')
     const apiKeyInput = document.getElementById('api-key')
@@ -1724,6 +1750,8 @@ function initializeLLMSettings () {
 
     let provider = document.getElementById('llm-provider')?.value
     let builtinModel = document.getElementById('llm-builtin-model')?.value || ''
+    const media = {}
+    for (const [id, key] of LLM_MEDIA_FIELDS) media[key] = document.getElementById(id)?.value || ''
     if (provider !== 'builtin' && provider !== 'custom') {
       // Changed before the settings loaded: keep the saved engine and model,
       // which the whole llm object saved below would otherwise drop.
@@ -1735,6 +1763,7 @@ function initializeLLMSettings () {
       }
       provider = saved.provider === 'builtin' ? 'builtin' : 'custom'
       builtinModel = typeof saved.builtinModel === 'string' ? saved.builtinModel : ''
+      for (const [, key] of LLM_MEDIA_FIELDS) media[key] = typeof saved[key] === 'string' ? saved[key] : ''
     }
 
     // The other server's fields are checked only while it is the engine; on
@@ -1764,7 +1793,8 @@ function initializeLLMSettings () {
       apiKey: apiKeyValue,
       model: ollamaModelValue,
       builtinModel: builtinModel.slice(0, 200),
-      memoryEnabled: llmMemoryEnabledInput?.checked || false
+      memoryEnabled: llmMemoryEnabledInput?.checked || false,
+      ...media
     }
 
     console.log('Saving LLM settings with model:', settings.model)

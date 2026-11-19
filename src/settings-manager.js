@@ -18,6 +18,8 @@ import { getPagesPath } from './protocols/pages-path.js'
 import { getBrowserSession } from './session.js'
 import { isSearchTemplate } from './utils.js'
 import { AI_MESH_DEFAULTS, mergeAiMesh, validateAiMesh } from './llm/mesh-settings.js'
+import { isImageChoice } from './llm/image/catalog.js'
+import { isSttChoice, isVoiceChoice } from './llm/voice/catalog.js'
 
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json')
 const DEBUG_LOG = path.join(os.homedir(), '.peersky', 'debug.log')
@@ -98,6 +100,17 @@ const DEFAULT_SETTINGS = {
 }
 
 let isClearingBrowserCache = false
+
+// The picture model, speech to text model and voice chosen in Settings > AI
+// / LLMs, kept only when they are ones PeerSky offers. Left out, PeerSky
+// picks (src/llm/image/ipc.js, src/llm/voice/ipc.js).
+export function mediaChoices (llm) {
+  const out = {}
+  if (isImageChoice(llm?.imageModel)) out.imageModel = llm.imageModel
+  if (isSttChoice(llm?.sttModel)) out.sttModel = llm.sttModel
+  if (isVoiceChoice(llm?.voice)) out.voice = llm.voice
+  return out
+}
 
 // What a website's prefers-color-scheme says under each theme, as Chrome's own
 // light or dark mode decides it for every site: the light themes light, the
@@ -733,7 +746,8 @@ class SettingsManager {
             apiKey: this.decryptApiKey(llmSettings.apiKey || DEFAULT_SETTINGS.llm.apiKey),
             model: llmSettings.model || DEFAULT_SETTINGS.llm.model,
             builtinModel: typeof llmSettings.builtinModel === 'string' ? llmSettings.builtinModel.slice(0, 200) : '',
-            memoryEnabled: typeof llmSettings.memoryEnabled === 'boolean' ? llmSettings.memoryEnabled : false
+            memoryEnabled: typeof llmSettings.memoryEnabled === 'boolean' ? llmSettings.memoryEnabled : false,
+            ...mediaChoices(llmSettings)
           }
         } else if (key === 'aiMesh') {
           this.settings.aiMesh = mergeAiMesh(loaded.aiMesh)
@@ -856,6 +870,10 @@ class SettingsManager {
         if (v.memoryEnabled !== undefined && typeof v.memoryEnabled !== 'boolean') return false
         if (v.provider !== undefined && v.provider !== 'builtin' && v.provider !== 'custom') return false
         if (v.builtinModel !== undefined && (typeof v.builtinModel !== 'string' || v.builtinModel.length > 200)) return false
+        // The picture model, speech to text model and voice: '' or one PeerSky offers.
+        if (v.imageModel !== undefined && !isImageChoice(v.imageModel)) return false
+        if (v.sttModel !== undefined && !isSttChoice(v.sttModel)) return false
+        if (v.voice !== undefined && !isVoiceChoice(v.voice)) return false
 
         return true
       },

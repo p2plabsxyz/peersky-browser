@@ -428,6 +428,73 @@
             </div>
           </section>
           </div>
+
+          <!-- Pictures: models AI Chat makes pictures with, on this computer
+               (src/llm/image/). Voice: speech to text, voices and hearing
+               when you stop talking (src/llm/voice/). ai-media-settings.js
+               draws both; settings.js saves the hidden fields. -->
+          <div id="ai-pictures">
+            <h1 class="section-title">Pictures</h1>
+            <section class="settings-section">
+              <div class="setting-row aim-model-row">
+                <div class="setting-label">
+                  <div><label for="ai-image-select">Model for AI Chat</label></div>
+                  <div class="setting-hint" id="ai-image-hint" role="status"></div>
+                </div>
+                <div class="setting-control">
+                  <select id="ai-image-select" class="aim-select"></select>
+                  <input type="hidden" id="llm-image-model" value="">
+                </div>
+              </div>
+              <div class="setting-row aim-block">
+                <p id="ai-image-reason" class="aim-warning" role="status" hidden></p>
+                <div id="ai-image-list" class="aim-list"></div>
+                <p id="ai-image-note" class="aim-note"></p>
+                <p id="ai-image-error" class="aim-error" role="alert"></p>
+              </div>
+            </section>
+          </div>
+
+          <div id="ai-voice">
+            <h1 class="section-title">Voice</h1>
+            <section class="settings-section">
+              <div class="setting-row aim-block" id="ai-voice-reason-row" hidden>
+                <p id="ai-voice-reason" class="aim-warning" role="status"></p>
+              </div>
+              <div class="setting-row aim-model-row">
+                <div class="setting-label">
+                  <div><label for="ai-stt-select">Speech to text</label></div>
+                  <div class="setting-hint">Writes down what you say to AI Chat.</div>
+                </div>
+                <div class="setting-control">
+                  <select id="ai-stt-select" class="aim-select"></select>
+                  <input type="hidden" id="llm-stt-model" value="">
+                </div>
+              </div>
+              <div class="setting-row aim-block">
+                <div id="ai-stt-list" class="aim-list"></div>
+              </div>
+              <div class="setting-row aim-model-row">
+                <div class="setting-label">
+                  <div><label for="ai-voice-select">Voice</label></div>
+                  <div class="setting-hint">Reads AI Chat's answers out loud.</div>
+                </div>
+                <div class="setting-control">
+                  <div class="aim-inline">
+                    <select id="ai-voice-select" class="aim-select"></select>
+                    <button type="button" id="ai-voice-play" class="btn btn-secondary">Play sample</button>
+                  </div>
+                  <input type="hidden" id="llm-voice" value="">
+                </div>
+              </div>
+              <div class="setting-row aim-block">
+                <div id="ai-tts-list" class="aim-list"></div>
+                <p id="ai-voice-summary" class="aim-note" role="status"></p>
+                <p class="aim-note">Models download from Hugging Face and GitHub. Voice runs on this computer, and the microphone is used only while you use voice in AI Chat.</p>
+                <p id="ai-voice-error" class="aim-error" role="alert"></p>
+              </div>
+            </section>
+          </div>
         </div>
 
         <!-- The AI mesh. Shown while AI is on, and while the mesh is on with AI
@@ -886,6 +953,16 @@
 
           <div class="setting-row">
             <div class="setting-label">
+              <div style="font-weight: 500;">Third-party notices</div>
+              <div class="setting-hint" style="margin-top: 4px;">The licenses of the engines and models PeerSky uses for pictures and voice</div>
+            </div>
+            <div class="setting-control">
+              <a href="peersky://static/licenses/third-party-notices.html" target="_blank" rel="noreferrer" class="btn btn-secondary">Read</a>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
               <div style="font-weight: 500;">Privacy policy</div>
               <div class="setting-hint" style="margin-top: 4px;">How PeerSky handles browser and peer-to-peer data, and what we see</div>
             </div>
@@ -933,6 +1010,7 @@
 <script src="peersky://static/js/archive.js" defer></script>
 <script src="peersky://static/js/settings.js" defer></script>
 <script src="peersky://static/js/ai-mesh-settings.js" type="module"></script>
+<script src="peersky://static/js/ai-media-settings.js" type="module"></script>
 <script>
   document.getElementById('history-nav-link').addEventListener('click', async (e) => {
     e.preventDefault();

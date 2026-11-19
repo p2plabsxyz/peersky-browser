@@ -1770,3 +1770,56 @@ html[data-theme="light"] .archive-hash {
   word-break: break-all;
   user-select: all;
 }
+
+/* Pictures and Voice (ai-media-settings.js): a model's row, its license,
+   and its download's progress under it. */
+.aim-media-head {
+  justify-content: flex-start;
+}
+
+.aim-media-head > .aim-item-title {
+  white-space: normal;
+}
+
+.aim-fit[hidden],
+.aim-media-tag[hidden] {
+  display: none;
+}
+
+.aim-media-tag {
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--browser-theme-primary-highlight, #3b82f6);
+}
+
+.aim-media-license {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.aim-media-license:not([href]) {
+  text-decoration: none;
+}
+
+.aim-media-progress {
+  margin-top: 4px;
+}
+
+.aim-media.failed .aim-media-progress {
+  color: var(--settings-danger-color);
+}
+
+#ai-voice-play {
+  flex: none;
+}
+
+#ai-image-reason[hidden] + .aim-list {
+  margin-top: 0;
+}
+
+#ai-voice-select {
+  flex: 1;
+  min-width: 0;
+}

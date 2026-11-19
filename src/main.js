@@ -40,6 +40,9 @@ import { setWindowManager } from './context-menu.js'
 import { registerNavigationRestore } from './navigation-restore.js'
 import { isBuiltInSearchEngine } from './search-engine.js'
 import { configureWebSearch } from './llm/index.js'
+import { setupAiImageIpc, shutdownAiImages } from './llm/image/ipc.js'
+import { setupVoiceIpc } from './llm/voice/ipc.js'
+import { shutdownVoice } from './llm/voice/index.js'
 import './llm/memory.js'
 import { setupAutoUpdater, checkForUpdatesNow } from './auto-updater.js'
 import { urlFromArgv, queueLaunchUrl, startDeliveringLaunchUrls } from './launch-url.js'
@@ -490,6 +493,9 @@ app.whenReady().then(async () => {
   // AI Chat's web search goes the way pages go, through a VPN extension's
   // proxy, and logs in to it the same way.
   configureWebSearch({ session: userSession, logIn: logInToVpnProxy })
+  // Picture and voice model downloads go the same way.
+  setupAiImageIpc({ session: userSession, logIn: logInToVpnProxy })
+  setupVoiceIpc({ session: userSession, logIn: logInToVpnProxy })
 
   // Resolves once extensions have loaded, for logging in to a VPN's proxy.
   let markExtensionsLoaded
@@ -882,6 +888,19 @@ app.on('before-quit', async (event) => {
     await withTimeout(shutdownAiMesh(), budgeted(SHUTDOWN_TIMEOUT_MS, 2500), 'AI mesh shutdown')
   } catch (error) {
     log.error('Error shutting down the AI mesh:', error)
+  }
+
+  // A picture being made stops; picture downloads keep what they have and
+  // carry on next time. The voice worker stops, and voice downloads go.
+  try {
+    await withTimeout(shutdownAiImages(), budgeted(SHUTDOWN_TIMEOUT_MS, 1000), 'AI pictures shutdown')
+  } catch (error) {
+    log.error('Error shutting down AI pictures:', error)
+  }
+  try {
+    await withTimeout(shutdownVoice(), budgeted(SHUTDOWN_TIMEOUT_MS, 1500), 'voice shutdown')
+  } catch (error) {
+    log.error('Error shutting down voice:', error)
   }
 
   // Shutdown extension system

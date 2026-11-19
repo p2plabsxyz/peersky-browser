@@ -148,3 +148,6 @@ src/extensions/preinstalled-extensions/*/
 # llama.cpp builds the app ships, from npm run fetch:llama and beforePack
 vendor/llama/
 
+# stable-diffusion.cpp builds the app ships, from npm run fetch:sd and beforePack
+vendor/sd/
+
