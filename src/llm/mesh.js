@@ -16,6 +16,7 @@ import settingsManager from '../settings-manager.js'
 import { assertCaller, isPeerskyPage } from '../backup/ipc-caller.js'
 import { readSealedJson, writeSealedJson } from '../backup/sealed-file.js'
 import { createLogger } from '../logger.js'
+import { sdVendorDir } from './image/binaries.js'
 
 const log = createLogger('ai-mesh')
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -44,6 +45,9 @@ let powerWatched = false
 let nextId = 1
 const calls = new Map()
 const streams = new Map()
+// Pictures this computer makes for the person's other devices, as its worker
+// asks: worker process -> (id -> AbortController).
+const pictureRuns = new Map()
 const restarts = []
 
 export function dataDir () {
@@ -61,6 +65,18 @@ export function llamaDir () {
   if (app.isPackaged) return path.join(process.resourcesPath, 'llama')
   const vendor = path.join(__dirname, '..', '..', 'vendor', 'llama', `${process.platform}-${process.arch}`)
   return existsSync(vendor) ? vendor : null
+}
+
+// Where the worker finds the picture engine and the picture models, the
+// same places src/llm/image/ipc.js uses: stable-diffusion.cpp in Resources/sd
+// in a packaged build, vendor/sd in a development checkout or the copy
+// downloaded into the profile, and the models in ai-mesh/images.
+export function imagesConfig (all = settings()) {
+  const sdDirs = app.isPackaged
+    ? [path.join(process.resourcesPath, 'sd')]
+    : [sdVendorDir(process.platform, process.arch), path.join(dataDir(), 'cache', 'sd')]
+  const model = typeof all.llm?.imageModel === 'string' && all.llm.imageModel ? all.llm.imageModel : null
+  return { dir: path.join(dataDir(), 'images'), sdDirs, model }
 }
 
 export function defaultDeviceName () {
@@ -100,7 +116,9 @@ export function workerConfig (all = settings()) {
     contextLength: m.contextLength || 8192,
     // Only while AI is on with the built-in engine, as shouldRun asks: with AI
     // off or another server, Settings hides the Local API row.
-    api: m.api === false || !builtinOn(all) ? false : { port: m.apiPort || 11435 }
+    api: m.api === false || !builtinOn(all) ? false : { port: m.apiPort || 11435 },
+    // Pictures for the person's other devices, while this one lends.
+    images: imagesConfig(all)
   }
 }
 
@@ -204,6 +222,12 @@ function onmessage (child, msg) {
       if (msg.name === 'download') toSettingsPages('ai-mesh-download', msg.data)
       else toSettingsPages('ai-mesh-update', { running: true, event: msg.name })
       return
+    case 'image-run':
+      runPicture(child, msg)
+      return
+    case 'image-stop':
+      if (Number.isSafeInteger(msg.id)) pictureRuns.get(child)?.get(msg.id)?.abort()
+      return
     case 'storage-get':
     case 'storage-put':
       onStorage(child, msg)
@@ -215,7 +239,56 @@ function onmessage (child, msg) {
   }
 }
 
+// The one picture engine this computer has, in src/llm/image/ipc.js, which
+// imports this file: it is loaded when the first picture is asked for.
+let pictureEngine = null
+function pictures () {
+  if (!pictureEngine) pictureEngine = import('./image/ipc.js').catch((err) => { pictureEngine = null; throw err })
+  return pictureEngine
+}
+
+// A picture another of the person's devices asked this one for, made by the
+// engine AI Chat uses, in the same queue as AI Chat's own pictures. Progress
+// and the PNG go back to the worker; a stop from it, or the worker going,
+// stops sd-cli.
+async function runPicture (child, msg) {
+  const id = msg.id
+  if (!Number.isSafeInteger(id) || id < 1) return
+  let runs = pictureRuns.get(child)
+  if (!runs) {
+    runs = new Map()
+    pictureRuns.set(child, runs)
+  }
+  if (runs.has(id)) return
+  const controller = new AbortController()
+  runs.set(id, controller)
+  const reply = (message) => {
+    if (child !== worker || controller.signal.aborted) return
+    try { child.send({ ...message, id }) } catch {}
+  }
+  try {
+    const body = msg.body && typeof msg.body === 'object' && !Array.isArray(msg.body) ? msg.body : null
+    if (!body) throw Object.assign(new Error('Bad picture request'), { code: 'ERR_BAD_REQUEST' })
+    const timeout = Number.isFinite(msg.timeout) && msg.timeout > 0 ? msg.timeout : undefined
+    const { generateImage } = await pictures()
+    const made = await generateImage(body, {
+      signal: controller.signal,
+      timeout,
+      onProgress: (progress) => reply({ type: 'image-progress', progress })
+    })
+    reply({ type: 'image-done', png: made.png, model: made.model })
+  } catch (err) {
+    reply({ type: 'image-failed', error: { message: err?.message || 'The picture could not be made', code: typeof err?.code === 'string' ? err.code : 'ERR_ENGINE' } })
+  } finally {
+    runs.delete(id)
+    if (runs.size === 0 && pictureRuns.get(child) === runs) pictureRuns.delete(child)
+  }
+}
+
 function onexit (child, code, signal) {
+  // Pictures it asked for have no one to go to.
+  for (const controller of pictureRuns.get(child)?.values() || []) controller.abort()
+  pictureRuns.delete(child)
   if (child !== worker) return
   worker = null
   starting = null
@@ -301,8 +374,12 @@ class Inbox {
 }
 
 // A chat on the built-in engine, here or anywhere in the mesh. Yields
-// { delta, route }, and { delta: {}, recovered } when another device carried
-// the answer on, and returns { finish_reason, usage, timings, route }.
+// { delta, route }, { delta: {}, recovered } when another device carried
+// the answer on, and { delta: {}, waiting } while it waits for room before
+// the answer starts (waiting is { reason: 'memory' | 'busy', ahead }, then
+// false once it waits no more), and returns { finish_reason, usage, timings,
+// route }. route.devices: [{ id, name, bytes, self }], the devices that run
+// it and the memory each holds for it.
 export async function * aiMeshChat (request, { signal } = {}) {
   await start()
   const child = worker
@@ -327,6 +404,8 @@ export async function * aiMeshChat (request, { signal } = {}) {
         const chunk = { delta: msg.delta }
         if (msg.route) chunk.route = msg.route
         if (msg.recovered) chunk.recovered = msg.recovered
+        if (msg.waiting === false) chunk.waiting = false
+        else if (msg.waiting && typeof msg.waiting === 'object') chunk.waiting = { reason: msg.waiting.reason, ahead: msg.waiting.ahead }
         yield chunk
       } else if (msg.type === 'end') {
         finished = true
@@ -344,6 +423,69 @@ export async function * aiMeshChat (request, { signal } = {}) {
     signal?.removeEventListener('abort', onabort)
     if (!finished && worker === child) child.send({ type: 'cancel', id })
   }
+}
+
+const IMAGE_FIELDS = ['prompt', 'negativePrompt', 'width', 'height', 'steps', 'seed', 'model', 'timeout']
+
+/**
+ * A picture made on another of the person's own devices (or this one, when
+ * its worker can make it), never a stranger's. request: { prompt,
+ * negativePrompt, width, height, steps, seed, model, timeout }; the SDK
+ * checks each. Yields { route } when a device starts on it, { progress:
+ * { phase, step, steps, ... } } as it goes and { waiting } while the devices
+ * that make pictures are busy, and returns { png (Uint8Array), mime, width,
+ * height, seed, steps, model, ms, bytes, route }. Errors as aiMeshChat's:
+ * ERR_NO_ROUTE when none of the person's devices can make it.
+ */
+export async function * aiMeshImage (request, { signal } = {}) {
+  if (!request || typeof request !== 'object' || Array.isArray(request)) throw Object.assign(new Error('Bad picture request'), { code: 'ERR_BAD_REQUEST' })
+  const clean = {}
+  for (const key of IMAGE_FIELDS) if (request[key] !== undefined) clean[key] = request[key]
+  await start()
+  const child = worker
+  if (!child) throw new Error('AI is not running')
+  if (signal?.aborted) throw Object.assign(new Error('Stopped'), { code: 'ERR_ABORTED' })
+  const id = nextId++
+  const inbox = new Inbox()
+  streams.set(id, inbox)
+  let finished = false
+  const onabort = () => {
+    if (!finished) child.send({ type: 'cancel', id })
+    inbox.push({ type: 'fail', error: { message: 'Stopped', code: 'ERR_ABORTED' } })
+  }
+  signal?.addEventListener('abort', onabort, { once: true })
+  child.send({ type: 'image', id, request: clean })
+  try {
+    for (;;) {
+      const msg = await inbox.next()
+      if (msg.type === 'chunk') {
+        if (msg.route) yield { route: msg.route }
+        if (msg.progress && typeof msg.progress === 'object') yield { progress: msg.progress }
+        if (msg.waiting === false) yield { waiting: false }
+        else if (msg.waiting && typeof msg.waiting === 'object') yield { waiting: { reason: msg.waiting.reason, ahead: msg.waiting.ahead } }
+      } else if (msg.type === 'end') {
+        finished = true
+        const final = msg.final || {}
+        if (!(final.png instanceof Uint8Array)) throw Object.assign(new Error('The picture did not come back'), { code: 'ERR_BAD_OUTPUT' })
+        return final
+      } else {
+        finished = true
+        const error = Object.assign(new Error(msg.error?.message || 'AI failed'), { code: msg.error?.code })
+        if (typeof msg.error?.cause === 'string') error.plan = { cause: msg.error.cause }
+        throw error
+      }
+    }
+  } finally {
+    streams.delete(id)
+    signal?.removeEventListener('abort', onabort)
+    if (!finished && worker === child) child.send({ type: 'cancel', id })
+  }
+}
+
+// The picture models on this computer and the person's other devices:
+// [{ id, name, local, peers: [{ id, name }] }].
+export async function aiMeshImageModels () {
+  return call('imageModels')
 }
 
 // The models a chat may pick, for llm-models.
@@ -368,7 +510,7 @@ export async function applyAiMeshSettings () {
   }
   const config = workerConfig()
   await call('setNetwork', config.network)
-  await call('configure', { name: config.name, share: config.share, scheduler: config.scheduler, api: config.api, contextLength: config.contextLength })
+  await call('configure', { name: config.name, share: config.share, scheduler: config.scheduler, api: config.api, contextLength: config.contextLength, images: { model: config.images.model } })
   await call('setPublic', config.public)
 }
 

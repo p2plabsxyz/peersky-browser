@@ -7,6 +7,7 @@
 import { promises as fs } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { askedToMake } from '@p2plabs/ai-mesh/intent'
 
 // The app's own folder: the repository in development, app.asar when packaged.
 const APP_ROOT = fileURLToPath(new URL('../../', import.meta.url))
@@ -488,7 +489,9 @@ export async function withPeerskyHelp (messages, { contextTokens = 8192, answerT
   }
 
   let extra = SHORT_ANSWERS
-  if (users[0]?.trim()) {
+  // An ask to draw a picture or make a song is never about PeerSky, though
+  // its words may match the docs ("draw" in PeerPad's): no docs go with it.
+  if (users[0]?.trim() && !askedToMake(users[0])) {
     // Room for the answer, then what is left of the context, in bytes.
     const answer = Math.min(Math.max(Number(answerTokens) || 2048, 256), contextTokens / 2)
     const free = (contextTokens - answer - estimateTokens(messages)) * 4 - Buffer.byteLength(extra + DOCS_INTRO) - 8

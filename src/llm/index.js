@@ -4,6 +4,7 @@ import { ipcMain, dialog, shell } from 'electron'
 import { Agent, fetch as undiciFetch } from 'undici'
 import { mayUseLLM } from './access.js'
 import { withPeerskyHelp } from './help.js'
+import { askedToMake, audioKind, picturePrompt, speechText } from '@p2plabs/ai-mesh/intent'
 import { isPeerskyAppPage } from '../backup/ipc-caller.js'
 
 let isInitialized = false
@@ -120,7 +121,10 @@ export function friendlyMeshError (error) {
 // PeerSky's own pages the first one also carries where it runs, and one
 // carries `recovered` when the device running the answer stopped and another
 // one carried it on. Other pages get neither: they name the person's devices
-// and carry their public keys, the same on every site.
+// and carry their public keys, the same on every site. While the answer
+// waits for another one to finish, PeerSky's own pages get { waiting:
+// { reason, ahead } }, then { waiting: false }; other pages get nothing until
+// it starts.
 // Thinking is off unless the page asks with think: true. Pages written for
 // answer-only models would otherwise wait while a thinking model spends the
 // whole token budget before it answers.
@@ -132,13 +136,23 @@ async function * builtinChatStream ({ messages = [], temperature, maxTokens, sto
   if (stop) body.stop = stop
   const request = { kind: 'chat', model: typeof model === 'string' && model ? model : (settings.llm?.builtinModel || AUTO_MODEL), body, timeout: REQUEST_TIMEOUT }
   try {
-    for await (const { delta, route, recovered } of aiMeshChat(request, { signal })) {
+    for await (const { delta, route, recovered, waiting } of aiMeshChat(request, { signal })) {
+      if (waiting !== undefined) {
+        if (withRoute) yield { ...delta, waiting: waitingOf(waiting) }
+        continue
+      }
       if (!withRoute || (!route && !recovered)) yield delta
       else yield { ...delta, ...(route && { route }), ...(recovered && { recovered }) }
     }
   } catch (error) {
     throw friendlyMeshError(error)
   }
+}
+
+// A wait as AI Chat may see it: why, and how many answers are ahead.
+function waitingOf (waiting) {
+  if (!waiting || typeof waiting !== 'object') return false
+  return { reason: waiting.reason === 'busy' ? 'busy' : 'memory', ahead: Number.isInteger(waiting.ahead) && waiting.ahead > 0 ? waiting.ahead : 0 }
 }
 
 async function builtinChat (args) {
@@ -550,9 +564,24 @@ ipcMain.handle('llm-chat-stream', async (event, args) => {
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
   args = await withHelpFor(event, args, settings)
   const controller = new AbortController()
-  const iterator = isBuiltin(settings) ? builtinChatStream({ ...args, model: modelFor(event, args, settings) }, controller.signal, isOwnPage(event)) : chatStream(args, controller.signal)
-  return track(event, iterator, controller)
+  const own = isOwnPage(event)
+  const stream = isBuiltin(settings) ? builtinChatStream({ ...args, model: modelFor(event, args, settings) }, controller.signal, own) : chatStream(args, controller.signal)
+  return track(event, own ? stream : withWords(stream), controller)
 })
+
+// What other pages read from a chat stream: only the pieces that carry
+// words, each with content as a string. A piece with none (the first one,
+// the one when another device carries an answer on, another server's last
+// one) would add "undefined" to a page that appends chunk.content as it
+// comes, as Agregore's llm-chat example does.
+export async function * withWords (stream) {
+  for await (const delta of stream) {
+    const content = typeof delta?.content === 'string' ? delta.content : null
+    const reasoning = typeof delta?.reasoning_content === 'string' ? delta.reasoning_content : null
+    if (content === null && reasoning === null) continue
+    yield { ...delta, content: content ?? '' }
+  }
+}
 
 // AI Chat's web search: the model writes search queries, DuckDuckGo finds
 // pages, PeerSky reads them, and the answer streams with numbered sources
@@ -561,12 +590,14 @@ ipcMain.handle('llm-chat-stream', async (event, args) => {
 // PeerSky open web pages for it.
 let searchModule = null
 let searchFetch = null
+let webMedia = null
 let searchNetwork = {}
 // The browser's session and its login to a VPN extension's proxy, from
 // main.js: searches go the way the person's pages go.
 export function configureWebSearch ({ session = null, logIn = null } = {}) {
   searchNetwork = { session, logIn }
   searchFetch = null
+  webMedia = null
 }
 async function webSearchFor () {
   if (!searchModule) searchModule = await import('./search.js')
@@ -575,6 +606,12 @@ async function webSearchFor () {
     searchFetch = searchModule.makeSearchFetch({ ...(session ? { getSession: () => session } : {}), logIn })
   }
   return { searchAndAnswer: searchModule.searchAndAnswer, sourceRoom: searchModule.sourceRoom, fetchText: searchFetch }
+}
+// Site icons and maps go the same way as the search, with their own caches.
+async function webMediaFor () {
+  const { fetchText } = await webSearchFor()
+  if (!webMedia) webMedia = searchModule.makeWebMedia({ fetchText })
+  return webMedia
 }
 
 // Whether no device, this one or a connected one, has a model to run. A
@@ -602,16 +639,26 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   // With no model to answer, nothing goes to DuckDuckGo: the chat stops
   // here with what it would say after the search.
   if (builtin && await noModelToRun(model)) return Promise.reject(new Error(NO_MODEL))
-  // The queries: a short reply, with thinking off.
+  // The queries: a short reply, with thinking off. A wait for another
+  // answer to finish shows in AI Chat as it would for the answer.
+  let tell = null
   const chatOnce = async (messages, { maxTokens, temperature, signal } = {}) => {
     if (!builtin) {
       const message = await chat({ messages, maxTokens, temperature })
       return typeof message?.content === 'string' ? message.content : ''
     }
     let text = ''
-    for await (const delta of builtinChatStream({ messages, maxTokens, temperature, model, think: false }, signal)) {
+    let waited = false
+    for await (const delta of builtinChatStream({ messages, maxTokens, temperature, model, think: false }, signal, true)) {
+      if ('waiting' in delta) {
+        waited = !!delta.waiting
+        tell?.({ waiting: delta.waiting })
+        continue
+      }
+      if (waited) { waited = false; tell?.({ waiting: false }) }
       if (delta.content) text += delta.content
     }
+    if (waited) tell?.({ waiting: false })
     return text
   }
   const answer = (messages) => builtin
@@ -623,7 +670,117 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   // it and the answer.
   const contextTokens = builtin ? (settings.aiMesh?.contextLength || 8192) : 8192
   const maxChars = sourceRoom(messages, { contextTokens, answerTokens: args?.maxTokens ?? DEFAULT_MAX_TOKENS })
-  const iterator = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars })
+  // strict: a question sent with web search off, searched only when it
+  // needs the web (the SDK's webNeed, then the model).
+  const strict = args?.strict === true
+  const iterator = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars, strict, listen: (fn) => { tell = fn } })
+  return track(event, iterator, controller)
+})
+
+// A source's site icon for AI Chat's source cards, from DuckDuckGo's icon
+// service: { host: data URL or null }. AI Chat only, and only while AI is on.
+ipcMain.handle('llm-web-icons', async (event, hosts) => {
+  const settings = settingsManager.settings || {}
+  if (!settings.llm?.enabled || !isAiChat(event) || !Array.isArray(hosts)) return {}
+  return (await webMediaFor()).icons(hosts.slice(0, 12))
+})
+
+// A small OpenStreetMap map for a question about a place, or null. AI Chat
+// only; it asks only while web search is on.
+ipcMain.handle('llm-web-map', async (event, question) => {
+  const settings = settingsManager.settings || {}
+  if (!settings.llm?.enabled || !isAiChat(event) || typeof question !== 'string') return null
+  return (await webMediaFor()).map(question.slice(0, 400))
+})
+
+// Whether a message asks to make a picture or audio, and whether PeerSky
+// can make it here: { make: 'image' | 'audio' | null, can, ... }. A picture
+// ask also gets `prompt`, what to draw; an audio ask gets `audio` ('speech'
+// or 'music', which no model here makes) and `text`, the words it gives to
+// read aloud, or null for what came before. AI Chat answers an ask itself
+// when it cannot be made.
+export const makers = {
+  // Where a picture can be made: 'here' (a picture model and an engine on
+  // this computer, src/llm/image), 'mesh' (another of the person's own
+  // devices has a picture model, src/llm/mesh.js aiMeshImage), or false.
+  image: async () => {
+    try {
+      const { canMakePictures } = await import('./image/ipc.js')
+      if ((await canMakePictures()) === true) return 'here'
+    } catch {}
+    if (!isBuiltin()) return false
+    try {
+      const { aiMeshImageModels } = await aiMesh()
+      const models = await aiMeshImageModels()
+      return Array.isArray(models) && models.some((m) => Array.isArray(m?.peers) && m.peers.length > 0) ? 'mesh' : false
+    } catch {
+      return false
+    }
+  },
+  // A voice here to read with (src/llm/voice).
+  speech: async () => {
+    try {
+      const { voiceStatus } = await import('./voice/index.js')
+      const status = await voiceStatus()
+      return status.available === true && status.packs.some((p) => p.kind === 'tts' && p.installed)
+    } catch {
+      return false
+    }
+  }
+}
+
+ipcMain.handle('llm-intent', async (event, text) => {
+  if (!isAiChat(event)) return { make: null, can: false }
+  const words = typeof text === 'string' ? text.slice(0, 4000) : ''
+  const make = askedToMake(words)
+  if (make === 'image') {
+    const where = await makers.image()
+    return { make, can: !!where, where: where || null, prompt: picturePrompt(words) }
+  }
+  if (make === 'audio') {
+    const audio = audioKind(words)
+    return { make, can: audio === 'speech' && await makers.speech(), audio, text: speechText(words) }
+  }
+  return { make: null, can: false }
+})
+
+// A picture made on another of the person's own devices, for AI Chat, as a
+// stream: { route: { device } } when a device starts on it, { progress } as
+// it goes, { waiting } while every device that makes pictures is busy, then
+// { done: { png, model, ms, width, height, device } }. Never a stranger's
+// device (the AI mesh refuses the public mesh for pictures).
+export const MAX_PICTURE_PROMPT = 2000
+ipcMain.handle('llm-mesh-image', async (event, args) => {
+  const settings = settingsManager.settings || {}
+  if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
+  if (!isAiChat(event) || !isBuiltin(settings)) return Promise.reject(new Error(NOT_ALLOWED))
+  const prompt = typeof args?.prompt === 'string' ? args.prompt.trim().slice(0, MAX_PICTURE_PROMPT) : ''
+  if (!prompt) return Promise.reject(new Error('Bad picture request'))
+  const model = typeof args?.model === 'string' && /^[a-z0-9][a-z0-9.-]{0,63}$/.test(args.model) ? args.model : undefined
+  const controller = new AbortController()
+  const { aiMeshImage, aiMeshImageModels } = await aiMesh()
+  const iterator = (async function * () {
+    const job = aiMeshImage({ prompt, ...(model && { model }) }, { signal: controller.signal })
+    let device = ''
+    for (;;) {
+      const { value, done } = await job.next()
+      if (done) {
+        let name = String(value.model || '')
+        try { name = (await aiMeshImageModels()).find((m) => m.id === value.model)?.name || name } catch {}
+        yield { done: { png: value.png, model: name.slice(0, 120), ms: value.ms, width: value.width, height: value.height, device } }
+        return
+      }
+      if (value.route) {
+        device = String(value.route.executorName || '').slice(0, 64)
+        yield { route: { device, local: value.route.local === true } }
+      } else if (value.progress) {
+        const p = value.progress
+        yield { progress: { phase: String(p.phase || ''), ...(Number.isFinite(p.step) && { step: p.step }), ...(Number.isFinite(p.steps) && { steps: p.steps }) } }
+      } else if ('waiting' in value) {
+        yield { waiting: waitingOf(value.waiting) }
+      }
+    }
+  })()
   return track(event, iterator, controller)
 })
 

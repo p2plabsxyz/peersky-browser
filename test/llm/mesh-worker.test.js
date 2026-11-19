@@ -6,13 +6,16 @@
 
 import { expect } from 'chai'
 import { fork } from 'child_process'
-import { mkdtemp, readFile, rm } from 'fs/promises'
+import { chmod, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
 const WORKER = fileURLToPath(new URL('../../src/llm/mesh-worker.js', import.meta.url))
 const REGISTER = new URL('./fixtures/ai-mesh/register.mjs', import.meta.url).href
+const FAKE_SD = fileURLToPath(new URL('./image/fake-sd-cli.mjs', import.meta.url))
+// SDXS 512 as src/llm/image/catalog.js pins it: a file of its size in its folder.
+const SDXS = { sha256: '6cca5bfd11b588cdfb4602018c7e623d24c95fdfdc5ab2d4b9e6978b3186980f', name: 'sdxs.safetensors', bytes: 882587118 }
 const GiB = 1024 ** 3
 const CODE = 'aimesh1' + 'ybndrfg8ejkmcpqxot1uwisza345h769'.repeat(2).slice(0, 58)
 const NOT_AVAILABLE = { error: { message: 'Not available', code: 'ERR_AI_MESH' } }
@@ -435,6 +438,117 @@ describe('the AI mesh worker', function () {
         id: 11,
         final: { finish_reason: 'stop', usage: { completion_tokens: 2 }, route: { mode: 'delegate', executorName: 'Laptop', stages: [], recovered: [recovered] } }
       }
+    ])
+  })
+
+  it('asks another of the person\'s devices for a picture: where, progress, then the PNG', async function () {
+    const w = await startWorker()
+    await w.start(config(w.dir))
+    w.send({ type: 'image', id: 21, request: { prompt: 'a red fox', width: 1, height: 1 } })
+    const sent = []
+    for (;;) {
+      const msg = await w.take((m) => ['chunk', 'end', 'fail'].includes(m.type) && m.id === 21, 'the picture')
+      sent.push(msg)
+      if (msg.type !== 'chunk') break
+    }
+    const route = { mode: 'image', executor: 'b'.repeat(64), executorName: 'Studio', local: false }
+    expect(sent.slice(0, 2)).to.deep.equal([
+      { type: 'chunk', id: 21, route },
+      { type: 'chunk', id: 21, progress: { phase: 'steps', step: 1, steps: 1 } }
+    ])
+    const end = sent[2]
+    expect(end.type).to.equal('end')
+    expect(end.final.png).to.be.instanceOf(Uint8Array)
+    expect(Buffer.from(end.final.png).subarray(1, 4).toString()).to.equal('PNG')
+    expect(end.final).to.include({ mime: 'image/png', width: 1, height: 1, model: 'sdxs-512' })
+    expect((await w.sdk()).find((e) => e.call === 'image').args[0]).to.deep.equal({ prompt: 'a red fox', width: 1, height: 1 })
+
+    // None of the person's devices can make it: why, as the SDK says.
+    w.send({ type: 'image', id: 22, request: { prompt: 'nobody' } })
+    const fail = await w.take((m) => m.type === 'fail' && m.id === 22, 'the refusal')
+    expect(fail.error).to.deep.equal({ message: 'None of your devices can make pictures', code: 'ERR_NO_ROUTE', cause: 'no-images' })
+  })
+
+  it('has the main process make the pictures for the person\'s other devices, with the one picture engine, and stops them there', async function () {
+    if (process.platform === 'win32') this.skip()
+    const w = await startWorker()
+    // stable-diffusion.cpp's sd-cli, as a stand-in, and SDXS 512 as a file of
+    // its size (sparse: nothing is written).
+    const sd = path.join(w.dir, 'sd')
+    await mkdir(sd, { recursive: true })
+    await writeFile(path.join(sd, 'sd-cli'), `#!/bin/sh\nexec '${process.execPath}' '${FAKE_SD}' "$@"\n`)
+    await chmod(path.join(sd, 'sd-cli'), 0o755)
+    const images = path.join(w.dir, 'images')
+    await mkdir(path.join(images, SDXS.sha256), { recursive: true })
+    const file = await open(path.join(images, SDXS.sha256, SDXS.name), 'w')
+    await file.truncate(SDXS.bytes)
+    await file.close()
+    const ready = await w.start(config(w.dir, { images: { dir: images, sdDirs: [path.join(w.dir, 'no-sd'), sd], model: null } }))
+    expect(ready.type).to.equal('ready')
+    const models = await w.call('imageModels')
+    expect(models.value[0]).to.deep.equal({ id: 'sdxs-512', name: 'SDXS 512', local: true, peers: [] })
+
+    // The worker makes no picture itself: it asks the main process, which
+    // answers here as src/llm/mesh.js does.
+    w.send({ type: 'image', id: 23, request: { prompt: 'a fox in snow', width: 320, height: 256 } })
+    const run = await w.take((m) => m.type === 'image-run', 'the picture to be asked of the main process')
+    expect(JSON.parse(JSON.stringify(run.body))).to.deep.equal({ prompt: 'a fox in snow', width: 320, height: 256, model: 'sdxs-512' })
+    w.send({ type: 'image-progress', id: run.id, progress: { phase: 'start', seed: 7, width: 320, height: 256, steps: 1 } })
+    w.send({ type: 'image-progress', id: run.id, progress: { phase: 'steps', step: 1, steps: 1 } })
+    const png = Buffer.alloc(33)
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png)
+    png.writeUInt32BE(13, 8)
+    png.write('IHDR', 12, 'latin1')
+    png.writeUInt32BE(320, 16)
+    png.writeUInt32BE(256, 20)
+    w.send({ type: 'image-done', id: run.id, png: new Uint8Array(png), model: 'sdxs-512' })
+    const sent = []
+    for (;;) {
+      const msg = await w.take((m) => ['chunk', 'end', 'fail'].includes(m.type) && m.id === 23, 'the picture')
+      sent.push(msg)
+      if (msg.type !== 'chunk') break
+    }
+    const end = sent.at(-1)
+    expect(end.type, JSON.stringify(end.error)).to.equal('end')
+    expect(Buffer.from(end.final.png)).to.deep.equal(png)
+    expect(end.final.model).to.equal('sdxs-512')
+    expect(sent.filter((m) => m.progress).map((m) => m.progress.phase)).to.deep.equal(['start', 'steps'])
+
+    // A stop here goes to the main process, which stops sd-cli.
+    w.send({ type: 'image', id: 24, request: { prompt: 'a slow fox' } })
+    const second = await w.take((m) => m.type === 'image-run' && m.id !== run.id, 'the second picture')
+    w.send({ type: 'cancel', id: 24 })
+    const stop = await w.take((m) => m.type === 'image-stop', 'the stop')
+    expect(stop.id).to.equal(second.id)
+    const failed = await w.take((m) => m.type === 'fail' && m.id === 24, 'the stopped picture')
+    expect(failed.error.code).to.equal('ERR_ABORTED')
+
+    // What the main process could not make, the worker hears why.
+    w.send({ type: 'image', id: 25, request: { prompt: 'a huge fox' } })
+    const third = await w.take((m) => m.type === 'image-run' && m.id > second.id, 'the third picture')
+    w.send({ type: 'image-failed', id: third.id, error: { message: 'Not enough memory to make this picture.', code: 'ERR_MEMORY' } })
+    const why = await w.take((m) => m.type === 'fail' && m.id === 25, 'the failure')
+    expect(why.error).to.include({ code: 'ERR_MEMORY', message: 'Not enough memory to make this picture.' })
+  })
+
+  it('passes on that a chat waits for room, and the devices that run it with their memory', async function () {
+    const w = await startWorker()
+    await w.start(config(w.dir))
+    w.send({ type: 'chat', id: 13, request: say('queue') })
+    const sent = []
+    for (;;) {
+      const msg = await w.take((m) => ['chunk', 'end', 'fail'].includes(m.type) && m.id === 13, 'the answer')
+      sent.push(msg)
+      if (msg.type !== 'chunk') break
+    }
+    const route = { mode: 'delegate', executorName: 'This Mac', stages: [], devices: [{ id: 'a'.repeat(64), name: 'This Mac', bytes: 3328599654, self: true }] }
+    expect(sent).to.deep.equal([
+      { type: 'chunk', id: 13, delta: {}, route: null, waiting: { reason: 'memory', ahead: 1 } },
+      { type: 'chunk', id: 13, delta: {}, route: null, waiting: { reason: 'memory', ahead: 0 } },
+      { type: 'chunk', id: 13, delta: {}, route: null, waiting: false },
+      { type: 'chunk', id: 13, delta: {}, route },
+      { type: 'chunk', id: 13, delta: { content: 'Hi' }, route: null },
+      { type: 'end', id: 13, final: { finish_reason: 'stop', route } }
     ])
   })
 

@@ -63,8 +63,11 @@ describe('PeerSky help in AI Chat: the docs', function () {
   it('picks the slides section of P2PMD\'s README for a question about slides', async function () {
     const picks = searchHelp(await loadHelpIndex(ROOT), SLIDES)
     expect(picks[0].file).to.equal('src/pages/p2p/p2pmd/README.md')
-    expect(picks[0].label).to.equal('P2PMD > Features > Slides Mode')
-    expect(picks[0].text).to.include('`---` to separate slides')
+    // Among the first two: P2PMD's Create with AI section talks about
+    // making slides too, and scores about the same.
+    const slides = picks.slice(0, 2).find((p) => p.label === 'P2PMD > Features > Slides Mode')
+    expect(slides, picks.map((p) => p.label).join(', ')).to.not.equal(undefined)
+    expect(slides.text).to.include('`---` to separate slides')
     // The rest are about P2PMD too.
     expect(picks.every((p) => p.file === 'src/pages/p2p/p2pmd/README.md')).to.equal(true)
 
@@ -102,6 +105,14 @@ describe('PeerSky help in AI Chat: the docs', function () {
       'recommend a good book about history',
       'thanks!'
     ]) {
+      expect(added(await withPeerskyHelp(chat(question), { root: ROOT })), question).to.equal(SHORT_ANSWERS)
+    }
+  })
+
+  it('adds no docs to an ask for a picture or audio, even one that names an app', async function () {
+    // The docs would match these: PeerPad and PeerTunes are named.
+    expect(added(await withPeerskyHelp(chat('how do I make slides in P2PMD?'), { root: ROOT }))).to.not.equal(SHORT_ANSWERS)
+    for (const question of ['draw a picture of slides in P2PMD', 'make a song about PeerChat rooms', 'Generate an image of PeerTunes playing music']) {
       expect(added(await withPeerskyHelp(chat(question), { root: ROOT })), question).to.equal(SHORT_ANSWERS)
     }
   })
@@ -172,7 +183,7 @@ describe('PeerSky help in AI Chat: sizes', function () {
     expect(whole.text.startsWith(cut.text + '\n')).to.equal(true)
     expect(others).to.deep.equal([])
     const slides = searchHelp(index, SLIDES, { maxBytes: 1000 })
-    expect(slides[0].label).to.equal('P2PMD > Features > Slides Mode')
+    expect(slides[0].file).to.equal('src/pages/p2p/p2pmd/README.md')
     expect(slides.reduce((sum, p) => sum + Buffer.byteLength(p.text) + 2, -2)).to.be.at.most(1000)
     expect(searchHelp(index, SLIDES, { maxBytes: 999 })).to.deep.equal([])
   })

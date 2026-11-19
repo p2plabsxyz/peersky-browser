@@ -20,11 +20,14 @@ function fakeLookup (table = {}) {
 }
 
 // A fake ClientRequest. routes: url -> { status, headers, chunks, redirect }.
+// Like Electron's, a redirect is followed only from inside its 'redirect'
+// event: called later, followRedirect cancels the request.
 function fakeRequest (routes) {
   const made = []
   function request (options) {
     const req = new EventEmitter()
     req.options = options
+    req.at = Date.now()
     req.headers = {}
     req.written = []
     req.aborted = false
@@ -35,7 +38,9 @@ function fakeRequest (routes) {
       const route = routes[url]
       if (!route) return req.emit('error', new Error(`net::ERR_NAME_NOT_RESOLVED ${url}`))
       if (route.redirect) {
+        req.inRedirect = true
         req.emit('redirect', route.status || 302, options.method, route.redirect, {})
+        req.inRedirect = false
         return
       }
       if (route.hang) return
@@ -58,6 +63,10 @@ function fakeRequest (routes) {
       req.emit('abort')
     }
     req.followRedirect = () => {
+      if (!req.inRedirect) {
+        setImmediate(() => req.emit('error', new Error('net::ERR_ABORTED Redirect was cancelled')))
+        return
+      }
       req.followed++
       url = routes[url].redirect.startsWith('http') ? routes[url].redirect : new URL(routes[url].redirect, url).href
       setImmediate(respond)
@@ -120,13 +129,49 @@ describe('AI Chat web search: fetching pages', function () {
     const lookup = fakeLookup({ 'inside.example.com': [{ address: '10.0.0.7', family: 4 }] })
     const fetchText = makeSearchFetch({ request, lookup })
     expect(await fetchText('https://example.com/old')).to.include({ url: 'https://example.com/new', text: 'moved here' })
+    // The redirected request is dropped at once, and a new one asks for the
+    // new address, the same way: the browser's session, no cookies.
+    expect(request.made[0].aborted).to.equal(true)
+    expect(request.made[1].options).to.include({ url: 'https://example.com/new', method: 'GET', useSessionCookies: false, credentials: 'omit', redirect: 'manual' })
+    expect(request.made[1].headers.Accept).to.equal(request.made[0].headers.Accept)
     for (const url of ['https://evil.example.com/', 'https://sneaky.example.com/']) {
       let error = null
       try { await fetchText(url) } catch (err) { error = err }
       expect(error?.code, url).to.equal('ERR_NOT_PUBLIC')
     }
-    expect(request.made[1].followed).to.equal(0)
-    expect(request.made[1].aborted).to.equal(true)
+    // Nothing ever asked for the local addresses.
+    expect(request.made.map((r) => r.options.url)).to.deep.equal(['https://example.com/old', 'https://example.com/new', 'https://evil.example.com/', 'https://sneaky.example.com/'])
+    expect(request.made.every((r) => r.followed === 0)).to.equal(true)
+  })
+
+  it('follows a redirect whose address takes a moment to check, as Electron allows', async function () {
+    const { makeSearchFetch } = await load()
+    const request = fakeRequest({
+      'http://wikipedia.example.org/': { status: 301, redirect: 'https://www.wikipedia.example.org/' },
+      'https://www.wikipedia.example.org/': { chunks: ['<p>The free encyclopedia</p>'] }
+    })
+    // The name lookup answers later, as a real one does.
+    const slow = async (host) => { await new Promise((resolve) => setTimeout(resolve, 5)); return [PUBLIC] }
+    const fetchText = makeSearchFetch({ request, lookup: slow })
+    const out = await fetchText('http://wikipedia.example.org/')
+    expect(out).to.include({ status: 200, url: 'https://www.wikipedia.example.org/', text: '<p>The free encyclopedia</p>' })
+  })
+
+  it('asks again with GET after a 303 to a form post, and keeps a POST for a 307', async function () {
+    const { makeSearchFetch } = await load()
+    const request = fakeRequest({
+      'https://example.com/form': { status: 303, redirect: 'https://example.com/done' },
+      'https://example.com/done': { chunks: ['done'] },
+      'https://example.com/keep': { status: 307, redirect: 'https://example.com/kept' },
+      'https://example.com/kept': { chunks: ['kept'] }
+    })
+    const fetchText = makeSearchFetch({ request, lookup: fakeLookup() })
+    expect((await fetchText('https://example.com/form', { method: 'POST', body: 'q=1' })).text).to.equal('done')
+    expect(request.made[1].options.method).to.equal('GET')
+    expect(request.made[1].written).to.deep.equal([])
+    expect((await fetchText('https://example.com/keep', { method: 'POST', body: 'q=2' })).text).to.equal('kept')
+    expect(request.made[3].options.method).to.equal('POST')
+    expect(request.made[3].written).to.deep.equal(['q=2'])
   })
 
   it('stops after three redirects', async function () {
@@ -331,5 +376,185 @@ describe('AI Chat web search: through a VPN extension\'s proxy, as pages go', fu
     const failing = makeSearchFetch({ request: fakeRequest(routes), lookup: fakeLookup(), logIn: async () => { logins++; return false } })
     expect((await failing('https://example.com/q')).status).to.equal(407)
     expect(logins).to.equal(2)
+  })
+})
+
+describe('AI Chat web search: strict, for a question sent with web search off', function () {
+  async function collect (iterator) {
+    const values = []
+    for await (const v of iterator) values.push(v)
+    return values
+  }
+
+  it('passes strict on: writing never reaches the model or the network, news does', async function () {
+    const { searchAndAnswer } = await load()
+    const asked = []
+    const fetched = []
+    const fetchText = async (url) => { fetched.push(url); return { status: 200, url, type: 'text/html', text: '' } }
+    const answer = async function * () { yield { content: 'ok' } }
+    const run = (content, strict) => collect(searchAndAnswer({
+      messages: [{ role: 'user', content }],
+      chatOnce: async (m) => { asked.push(m); return 'NONE' },
+      answer,
+      fetchText,
+      strict
+    }))
+    const haiku = await run('Write a haiku about the first snow.', true)
+    expect(haiku.map((v) => v.search?.step || 'delta')).to.deep.equal(['done', 'delta'])
+    expect(haiku[0].search.searched).to.equal(false)
+    expect(asked).to.have.length(0)
+    expect(fetched).to.have.length(0)
+    // Without strict the model is asked, as before.
+    await run('Write a haiku about the first snow.', false)
+    expect(asked).to.have.length(1)
+    // A question that needs the web searches even when the model says NONE.
+    const news = await run('What is the latest news about the Mars mission?', true)
+    expect(news.find((v) => v.search?.step === 'searching').search.queries).to.deep.equal(['What is the latest news about the Mars mission?'])
+    expect(fetched.length).to.be.above(0)
+  })
+})
+
+// A tiny PNG, ICO and SVG as servers send them.
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+const ICO = Buffer.from('0000010001001010000001002000', 'hex')
+const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+
+describe('AI Chat web search: pictures', function () {
+  it('reads a picture as bytes, whole, only of the types asked for and within its limit', async function () {
+    const { makeSearchFetch } = await load()
+    const request = fakeRequest({
+      'https://img.example.com/a.png': { headers: { 'content-type': ['image/png'] }, chunks: [PNG.subarray(0, 8), PNG.subarray(8)] },
+      'https://img.example.com/b.svg': { headers: { 'content-type': ['image/svg+xml'] }, chunks: [SVG] },
+      'https://img.example.com/big.png': { headers: { 'content-type': ['image/png'] }, chunks: [Buffer.alloc(40000), Buffer.alloc(40000)] }
+    })
+    const fetchText = makeSearchFetch({ request, lookup: fakeLookup() })
+    const opts = { read: 'bytes', types: /^image\/png\b/, maxBytes: 65536, cache: 'default' }
+    const png = await fetchText('https://img.example.com/a.png', opts)
+    expect(png.status).to.equal(200)
+    expect(Buffer.compare(png.bytes, PNG)).to.equal(0)
+    expect(request.made[0].options).to.include({ useSessionCookies: false, credentials: 'omit', cache: 'default' })
+    expect((await fetchText('https://img.example.com/b.svg', opts)).bytes).to.equal(null)
+    let error = null
+    try { await fetchText('https://img.example.com/big.png', opts) } catch (err) { error = err }
+    expect(error?.code).to.equal('ERR_TOO_BIG')
+    expect(request.made[2].aborted).to.equal(true)
+    // Pages are never kept in the browser's cache.
+    await fetchText('https://img.example.com/a.png')
+    expect(request.made[3].options.cache).to.equal('no-store')
+  })
+
+  function media (routes) {
+    return load().then(({ makeSearchFetch, makeWebMedia }) => {
+      const request = fakeRequest(routes)
+      const fetchText = makeSearchFetch({ request, lookup: fakeLookup() })
+      return { request, web: makeWebMedia({ fetchText, userAgent: 'PeerSky/9.9.9 (+https://peersky.p2plabs.xyz)' }) }
+    })
+  }
+
+  it('gets each site\'s icon from DuckDuckGo once, as a data: URL, raster only and small', async function () {
+    const { request, web } = await media({
+      'https://icons.duckduckgo.com/ip3/example.com.ico': { headers: { 'content-type': ['image/x-icon'] }, chunks: [ICO] },
+      'https://icons.duckduckgo.com/ip3/png.example.org.ico': { headers: { 'content-type': ['image/x-icon'] }, chunks: [PNG] },
+      'https://icons.duckduckgo.com/ip3/svg.example.net.ico': { headers: { 'content-type': ['image/svg+xml'] }, chunks: [SVG] },
+      'https://icons.duckduckgo.com/ip3/fake.example.net.ico': { headers: { 'content-type': ['image/png'] }, chunks: [SVG] },
+      'https://icons.duckduckgo.com/ip3/big.example.net.ico': { headers: { 'content-type': ['image/png'] }, chunks: [Buffer.concat([PNG, Buffer.alloc(40 * 1024)])] },
+      'https://icons.duckduckgo.com/ip3/none.example.net.ico': { status: 404, headers: { 'content-type': ['image/png'] }, chunks: [PNG] }
+    })
+    const hosts = ['example.com', 'png.example.org', 'svg.example.net', 'fake.example.net', 'big.example.net', 'none.example.net', 'localhost', '192.168.1.1', 'a.example.com/x']
+    const icons = await web.icons(hosts)
+    expect(icons['example.com']).to.equal('data:image/x-icon;base64,' + ICO.toString('base64'))
+    expect(icons['png.example.org']).to.equal('data:image/png;base64,' + PNG.toString('base64'))
+    for (const h of hosts.slice(2)) expect(icons[h], h).to.equal(null)
+    const asked = request.made.map((r) => r.options.url)
+    expect(asked.every((u) => u.startsWith('https://icons.duckduckgo.com/ip3/'))).to.equal(true)
+    expect(asked).to.have.length(6)
+    expect(request.made[0].options).to.include({ useSessionCookies: false, credentials: 'omit' })
+    // Kept per site: asking again sends nothing.
+    await web.icons(['example.com', 'png.example.org'])
+    expect(request.made).to.have.length(6)
+    // At most twelve sites a call.
+    const many = await web.icons(Array.from({ length: 30 }, (_, i) => `s${i}.example.com`))
+    expect(Object.keys(many)).to.have.length(12)
+  })
+
+  const NOMINATIM = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=Eiffel%20Tower'
+  const PLACE = JSON.stringify([{ lat: '48.8582599', lon: '2.2945006', name: 'Tour Eiffel', display_name: 'Tour Eiffel, Paris, France', boundingbox: ['48.8574753', '48.8590453', '2.2933119', '2.2956897'] }])
+
+  function tiles () {
+    const routes = {}
+    for (let x = 16590; x <= 16595; x++) for (let y = 11270; y <= 11275; y++) routes[`https://tile.openstreetmap.org/15/${x}/${y}.png`] = { headers: { 'content-type': ['image/png'] }, chunks: [PNG] }
+    return routes
+  }
+
+  it('draws a place\'s map from OpenStreetMap, naming PeerSky, and opens DuckDuckGo Maps', async function () {
+    const { request, web } = await media({ [NOMINATIM]: { headers: { 'content-type': ['application/json; charset=utf-8'] }, chunks: [PLACE] }, ...tiles() })
+    const map = await web.map('Where is the Eiffel Tower?')
+    expect(map).to.include({ place: 'Eiffel Tower', name: 'Tour Eiffel', link: 'https://duckduckgo.com/?q=Tour%20Eiffel%2C%20Paris%2C%20France&iaxm=maps', attribution: '© OpenStreetMap contributors', width: 400, height: 200 })
+    expect(map.tiles.length).to.be.within(1, 6)
+    for (const t of map.tiles) expect(t.src).to.equal('data:image/png;base64,' + PNG.toString('base64'))
+    const [find, ...rest] = request.made
+    expect(find.options.url).to.equal(NOMINATIM)
+    for (const r of request.made) {
+      expect(r.headers['User-Agent']).to.equal('PeerSky/9.9.9 (+https://peersky.p2plabs.xyz)')
+      expect(r.options).to.include({ useSessionCookies: false, credentials: 'omit', cache: 'default' })
+    }
+    expect(rest.every((r) => /^https:\/\/tile\.openstreetmap\.org\/15\/\d+\/\d+\.png$/.test(r.options.url))).to.equal(true)
+    // Asked again: from memory, nothing sent.
+    const made = request.made.length
+    expect((await web.map('where is the Eiffel Tower')).tiles).to.have.length(map.tiles.length)
+    expect(request.made).to.have.length(made)
+  })
+
+  it('makes no map for a question that is not about a place, a place not found, or tiles that are not PNG', async function () {
+    const { request, web } = await media({
+      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=Nowhere%20Land': { headers: { 'content-type': ['application/json'] }, chunks: ['[]'] },
+      [NOMINATIM]: { headers: { 'content-type': ['application/json'] }, chunks: [PLACE] }
+    })
+    expect(await web.map('Where is the settings page?')).to.equal(null)
+    expect(await web.map('Explain how maps work')).to.equal(null)
+    expect(request.made).to.have.length(0)
+    expect(await web.map('Where is Nowhere Land?')).to.equal(null)
+    // The tiles are missing here (404s): no map.
+    expect(await web.map('Where is the Eiffel Tower?')).to.equal(null)
+  })
+
+  it('asks Nominatim one place a second', async function () {
+    const routes = { ...tiles() }
+    for (const name of ['Lisbon', 'Porto', 'Faro']) routes[`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${name}`] = { headers: { 'content-type': ['application/json'] }, chunks: [PLACE] }
+    const { request, web } = await media(routes)
+    const times = []
+    const plain = request
+    const start = Date.now()
+    await Promise.all(['Where is Lisbon?', 'Where is Porto?', 'Where is Faro?'].map((q) => web.map(q)))
+    for (const r of plain.made) if (r.options.url.includes('nominatim')) times.push(r.at - start)
+    expect(times).to.have.length(3)
+    expect(times[1] - times[0]).to.be.at.least(950)
+    expect(times[2] - times[1]).to.be.at.least(950)
+  })
+})
+
+describe('AI Chat web search: what the caller adds to the stream', function () {
+  it('puts values the caller tells it, such as a wait, in the stream as they come', async function () {
+    const { searchAndAnswer } = await load()
+    let tell = null
+    const answer = async function * () { yield { content: 'ok' } }
+    const values = []
+    for await (const v of searchAndAnswer({
+      messages: [{ role: 'user', content: 'What is the latest news about the Mars mission?' }],
+      chatOnce: async () => {
+        tell({ waiting: { reason: 'memory', ahead: 0 } })
+        tell({ waiting: false })
+        tell('not an object')
+        return 'NONE'
+      },
+      answer,
+      fetchText: async (url) => ({ status: 200, url, type: 'text/html', text: '' }),
+      listen: (fn) => { tell = fn }
+    })) values.push(v)
+    expect(values[0]).to.deep.equal({ search: { step: 'queries' } })
+    expect(values.slice(1, 3)).to.deep.equal([{ waiting: { reason: 'memory', ahead: 0 } }, { waiting: false }])
+    expect(values.at(-1)).to.deep.equal({ content: 'ok' })
+    // Told after it ended: dropped.
+    tell({ waiting: false })
   })
 })

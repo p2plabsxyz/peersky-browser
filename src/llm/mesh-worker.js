@@ -8,15 +8,23 @@
 // channel. Keys and mesh secrets are kept by the main process, sealed with
 // the system's safe storage; this process asks for them by name.
 
+import os from 'node:os'
 import { createNodeMesh, createHttpServer, pickProjector, projectorNeed } from '@p2plabs/ai-mesh/node'
+import { ImageModels } from './image/models.js'
+import { IMAGE_MODELS } from './image/catalog.js'
+import { findSd, sdSupport } from './image/binaries.js'
 
 const CALLS = new Set([
   'status', 'create', 'join', 'invite', 'leave', 'setPublic', 'configure', 'setNetwork',
   'searchModels', 'modelFiles', 'recommended', 'download', 'cancelDownload', 'removeModel',
-  'importModel', 'plan', 'projector', 'addProjector', 'models'
+  'importModel', 'plan', 'projector', 'addProjector', 'models', 'imageModels'
 ])
+// How often the picture models on this computer are looked at again: Settings
+// downloads them in the main process.
+const PICTURES_EVERY = 30_000
 
 let node = null
+let pictures = null
 let server = null
 let apiError = null
 let config = null
@@ -84,8 +92,110 @@ async function startApi () {
   }
 }
 
+// Pictures being made for the person's other devices in the main process:
+// id -> { resolve, reject, onProgress }.
+const pictureRuns = new Map()
+let nextPicture = 1
+
+// Make a picture in the main process, with the one picture engine this
+// computer has, in the same queue as AI Chat's own pictures.
+function runPicture (body, { signal, onProgress, timeout } = {}) {
+  if (signal?.aborted) return Promise.reject(Object.assign(new Error('Stopped'), { code: 'ERR_ABORTED' }))
+  if (!process.connected) return Promise.reject(new Error('PeerSky closed'))
+  const id = nextPicture++
+  return new Promise((resolve, reject) => {
+    const done = () => {
+      pictureRuns.delete(id)
+      signal?.removeEventListener('abort', onabort)
+    }
+    // A stop ends it here at once, and the main process stops sd-cli.
+    const onabort = () => {
+      done()
+      send({ type: 'image-stop', id })
+      reject(Object.assign(new Error('Stopped'), { code: 'ERR_ABORTED' }))
+    }
+    pictureRuns.set(id, {
+      onProgress,
+      resolve: (value) => { done(); resolve(value) },
+      reject: (err) => { done(); reject(err) }
+    })
+    signal?.addEventListener('abort', onabort, { once: true })
+    send({ type: 'image-run', id, body, ...(timeout > 0 ? { timeout } : {}) })
+  })
+}
+
+// What the main process says of a picture it makes for this one.
+function onPicture (msg) {
+  const run = pictureRuns.get(msg.id)
+  if (!run) return
+  if (msg.type === 'image-progress') {
+    try { run.onProgress?.(msg.progress) } catch {}
+  } else if (msg.type === 'image-done') {
+    if (msg.png instanceof Uint8Array) run.resolve({ png: msg.png, model: msg.model })
+    else run.reject(Object.assign(new Error('The picture did not come back'), { code: 'ERR_BAD_OUTPUT' }))
+  } else {
+    run.reject(Object.assign(new Error(msg.error?.message || 'The picture could not be made'), { code: typeof msg.error?.code === 'string' ? msg.error.code : 'ERR_ENGINE' }))
+  }
+}
+
+// Pictures for the person's other devices, from the picture models Settings
+// downloaded, made by the main process (src/llm/image/ipc.js). Nothing is
+// downloaded here. The mesh lists the models in its adverts to the person's
+// own devices only, and makes one picture at a time.
+function createPictures (cfg) {
+  if (!cfg || typeof cfg.dir !== 'string' || !sdSupport().ok) return null
+  const models = new ImageModels({ dir: cfg.dir, get: () => { throw new Error('Pictures are downloaded in Settings') } })
+  const sdDirs = Array.isArray(cfg.sdDirs) ? cfg.sdDirs.filter((d) => typeof d === 'string' && d) : []
+  const findCli = async () => {
+    for (const dir of sdDirs) {
+      const found = await findSd(dir)
+      if (found) return found.cli
+    }
+    return null
+  }
+  let chosen = typeof cfg.model === 'string' ? cfg.model : null
+  // [{ id, name }] of the models here that fit this computer, smallest
+  // first, and only while the engine is here too.
+  let installed = []
+  const refresh = async () => {
+    const next = []
+    if (await findCli()) {
+      for (const m of IMAGE_MODELS) {
+        if (m.need <= os.totalmem() && await models.installed(m.id)) next.push({ id: m.id, name: m.name })
+      }
+    }
+    const changed = JSON.stringify(next) !== JSON.stringify(installed)
+    installed = next
+    if (changed) node?.mesh.advertise()
+    return installed
+  }
+  const timer = setInterval(() => refresh().catch(() => {}), PICTURES_EVERY)
+  timer.unref()
+  return {
+    refresh,
+    setModel (id) { chosen = typeof id === 'string' ? id : null },
+    stop () {
+      clearInterval(timer)
+      // The main process stops what it makes for this one when it goes.
+      for (const run of pictureRuns.values()) run.reject(Object.assign(new Error('Stopped'), { code: 'ERR_ABORTED' }))
+    },
+    hook: {
+      models: () => installed,
+      // The model asked for, else the one chosen in Settings, else the
+      // biggest one here, as AI Chat picks.
+      async generate (body, { signal, onProgress, timeout } = {}) {
+        const model = body.model || (installed.some((m) => m.id === chosen) ? chosen : installed.at(-1)?.id)
+        if (!model) throw Object.assign(new Error('No picture model here'), { code: 'ERR_NO_MODEL' })
+        return runPicture({ ...body, model }, { signal, onProgress, timeout })
+      }
+    }
+  }
+}
+
 async function start (cfg) {
   config = cfg
+  pictures = createPictures(cfg.images)
+  await pictures?.refresh().catch(() => {})
   node = await createNodeMesh({
     dir: cfg.dir,
     storage,
@@ -97,6 +207,7 @@ async function start (cfg) {
     public: cfg.public,
     scheduler: cfg.scheduler,
     llama: { binDir: cfg.llamaDir, contextLength: cfg.contextLength },
+    ...(pictures ? { images: pictures.hook } : {}),
     http: false,
     // The SDK's engine and model store call log(line), with no level.
     log: (level, message) => message === undefined ? log('info', level) : log(level, message)
@@ -145,6 +256,8 @@ async function call (method, args = []) {
   switch (method) {
     case 'status': return status()
     case 'models': return chatModels(mesh)
+    // The picture models on this computer and the person's other devices.
+    case 'imageModels': return mesh.imageModels()
     case 'create': return mesh.create(args[0] || '')
     case 'join': return mesh.join(args[0], args[1] || '')
     case 'invite': return { code: mesh.invite(args[0]) }
@@ -154,6 +267,10 @@ async function call (method, args = []) {
     case 'configure': {
       const next = args[0] || {}
       if (next.name !== undefined || next.share || next.scheduler) await mesh.configure(next)
+      if (next.images && pictures) {
+        pictures.setModel(next.images.model)
+        await pictures.refresh().catch(() => {})
+      }
       if (next.api !== undefined || next.contextLength !== undefined) {
         const restartApi = JSON.stringify(next.api) !== JSON.stringify(config.api)
         config = { ...config, ...next }
@@ -270,6 +387,17 @@ function readsImages (mesh) {
   return mesh.models().some((m) => m.vision === true && (m.local || m.peers?.some((p) => p.scope === 'private')))
 }
 
+// What a chat says while it waits for room: 'memory' on the device that runs
+// it, or 'busy' when every device that can run it is busy just now; ahead is
+// how many requests wait before it there, 0 when that is not known.
+function waitingOf (waiting) {
+  if (!waiting) return false
+  return {
+    reason: waiting.reason === 'busy' ? 'busy' : 'memory',
+    ahead: Number.isSafeInteger(waiting.ahead) && waiting.ahead > 0 ? waiting.ahead : 0
+  }
+}
+
 async function chat (id, request) {
   const controller = new AbortController()
   chats.set(id, controller)
@@ -285,6 +413,9 @@ async function chat (id, request) {
       // The device running the answer stopped and another one carries it on:
       // { from, fromName, to, toName, afterTokens, code }, with an empty delta.
       if (value.recovered) chunk.recovered = value.recovered
+      // It waits for room before the answer starts: { reason, ahead }, then
+      // false once it waits no more, with an empty delta.
+      if (value.waiting !== undefined) chunk.waiting = waitingOf(value.waiting)
       send(chunk)
     }
     send({ type: 'end', id, final: final || null })
@@ -295,9 +426,36 @@ async function chat (id, request) {
   }
 }
 
+// A picture made here or on another of the person's devices: progress,
+// waiting and where it is made go out as chunks, the PNG with the end.
+async function image (id, request) {
+  const controller = new AbortController()
+  chats.set(id, controller)
+  try {
+    const run = node.mesh.image(request, { signal: controller.signal })
+    let final = null
+    for (;;) {
+      const { value, done } = await run.next()
+      if (done) { final = value; break }
+      const chunk = { type: 'chunk', id }
+      if (value.progress) chunk.progress = value.progress
+      if (value.route) chunk.route = value.route
+      if (value.waiting !== undefined) chunk.waiting = waitingOf(value.waiting)
+      send(chunk)
+    }
+    // A copy of the picture's own bytes: a view would carry the whole buffer.
+    send({ type: 'end', id, final: { ...final, png: new Uint8Array(final.png) } })
+  } catch (err) {
+    send({ type: 'fail', id, error: errorOf(err) })
+  } finally {
+    chats.delete(id)
+  }
+}
+
 async function stop (code = 0) {
   if (stopping) return
   stopping = true
+  pictures?.stop()
   for (const controller of chats.values()) controller.abort()
   const timer = setTimeout(() => process.exit(code), 4000)
   timer.unref()
@@ -335,8 +493,17 @@ process.on('message', async (msg) => {
       if (!node) return send({ type: 'fail', id: msg.id, error: { message: 'AI is starting', code: 'ERR_AI_MESH' } })
       chat(msg.id, msg.request)
       return
+    case 'image':
+      if (!node) return send({ type: 'fail', id: msg.id, error: { message: 'AI is starting', code: 'ERR_AI_MESH' } })
+      image(msg.id, msg.request)
+      return
     case 'cancel':
       chats.get(msg.id)?.abort()
+      return
+    case 'image-progress':
+    case 'image-done':
+    case 'image-failed':
+      onPicture(msg)
       return
     case 'storage-reply': {
       const w = waiting.get(msg.id)
@@ -355,6 +522,7 @@ process.on('message', async (msg) => {
 process.on('disconnect', () => {
   for (const w of waiting.values()) w.reject(new Error('PeerSky closed'))
   waiting.clear()
+  for (const run of pictureRuns.values()) run.reject(new Error('PeerSky closed'))
   stop(0)
 })
 // After an uncaught exception nothing here can be trusted: stop, and let the

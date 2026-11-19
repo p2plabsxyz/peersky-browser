@@ -328,8 +328,19 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
   }
 
   // AI Chat's web search: the main process refuses it for every other page.
+  // Its answers count on the home page's bar like the others.
   async function searchStream (args) {
     const { id } = await ipcRenderer.invoke('llm-search-stream', args)
+    const localId = iteratorId++
+    iteratorMaps.set(localId, id)
+    if (isAiChatApp) chatStreams.add(localId)
+    return localId
+  }
+
+  // AI Chat's picture made on another of the person's devices, read like a
+  // chat stream. The main process refuses it for every other page.
+  async function meshImage (args) {
+    const { id } = await ipcRenderer.invoke('llm-mesh-image', args && typeof args.prompt === 'string' ? { prompt: args.prompt.slice(0, 2000), ...(typeof args.model === 'string' && { model: args.model.slice(0, 64) }) } : {})
     const localId = iteratorId++
     iteratorMaps.set(localId, id)
     return localId
@@ -368,7 +379,33 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     chatStream,
     completeStream,
     iteratorNext,
-    iteratorReturn
+    iteratorReturn,
+    // AI Chat's own: whether a message asks for a picture or audio, its
+    // sources' site icons, a map for a place, pictures made here
+    // (src/llm/image) and voice (src/llm/voice). No other page has these,
+    // and the main process checks the caller for each.
+    ...(isAiChatApp && {
+      intent: (text) => ipcRenderer.invoke('llm-intent', typeof text === 'string' ? text.slice(0, 4000) : ''),
+      webIcons: (hosts) => ipcRenderer.invoke('llm-web-icons', Array.isArray(hosts) ? hosts.filter((h) => typeof h === 'string').slice(0, 12) : []),
+      webMap: (question) => ipcRenderer.invoke('llm-web-map', typeof question === 'string' ? question.slice(0, 400) : ''),
+      imageStatus: () => ipcRenderer.invoke('ai-image-status'),
+      makeImage: (args) => ipcRenderer.invoke('ai-image-generate', args),
+      stopImage: (job) => ipcRenderer.invoke('ai-image-cancel', job),
+      onImageProgress: (callback) => createEventListener('ai-image-progress', callback),
+      meshImage,
+      voice: {
+        status: () => ipcRenderer.invoke('voice-status'),
+        voices: () => ipcRenderer.invoke('voice-voices'),
+        transcribe: (args) => ipcRenderer.invoke('voice-transcribe', args),
+        speak: (args) => ipcRenderer.invoke('voice-speak', args),
+        speakNext: (id) => ipcRenderer.invoke('voice-speak-next', { id }),
+        speakStop: (id) => ipcRenderer.invoke('voice-speak-stop', { id }),
+        render: (args) => ipcRenderer.invoke('voice-render', args),
+        listenStart: (options) => ipcRenderer.invoke('voice-listen-start', options),
+        listenFeed: (id, pcm) => ipcRenderer.invoke('voice-listen-feed', { id, pcm }),
+        listenStop: (id) => ipcRenderer.invoke('voice-listen-stop', { id })
+      }
+    })
   })
 
   // LLM Memory: PeerSky's own pages only. isInternal also covers a trusted

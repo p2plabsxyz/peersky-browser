@@ -68,6 +68,19 @@ function fakeMesh () {
     },
     async applyAiMeshSettings () {
       mesh.applied++
+    },
+    imageModels: [],
+    images: [],
+    async aiMeshImageModels () {
+      return mesh.imageModels
+    },
+    async * aiMeshImage (request) {
+      mesh.images.push(request)
+      yield { route: { mode: 'image', executor: 'd'.repeat(64), executorName: 'Studio', local: false } }
+      yield { waiting: { reason: 'busy', ahead: 0 } }
+      yield { waiting: false }
+      yield { progress: { phase: 'steps', step: 1, steps: 4, secret: 'x' } }
+      return { png: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), mime: 'image/png', model: 'sdxs-512', ms: 1500, width: 512, height: 512, route: { executorName: 'Studio' } }
     }
   }
   return mesh
@@ -75,7 +88,7 @@ function fakeMesh () {
 
 async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
   const handlers = {}
-  const search = { calls: [], queries: [], network: [] }
+  const search = { calls: [], queries: [], network: [], media: [] }
   const env = { settings: { llm: { enabled: true, provider: 'builtin', builtinModel: '', baseURL: 'http://127.0.0.1:9/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: true, ...llm } } }
   // .p keeps the mocks for later: src/llm/index.js imports ./mesh.js on first use.
   const module = await esmock.strict.p('../../src/llm/index.js', {
@@ -96,16 +109,25 @@ async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
       aiMeshChat: mesh.aiMeshChat,
       aiMeshPlan: mesh.aiMeshPlan,
       aiMeshModels: mesh.aiMeshModels,
-      applyAiMeshSettings: mesh.applyAiMeshSettings
+      applyAiMeshSettings: mesh.applyAiMeshSettings,
+      aiMeshImage: (...args) => mesh.aiMeshImage(...args),
+      aiMeshImageModels: (...args) => mesh.aiMeshImageModels(...args)
     },
     // The web search's own steps are tested in web-search-fetch.test.js;
     // here it asks for queries once and answers with what it was given.
     '../../src/llm/search.js': {
       makeSearchFetch: (options) => { search.network.push(options); return async () => { throw new Error('no network in this test') } },
       sourceRoom: () => 4321,
-      searchAndAnswer: async function * ({ messages, chatOnce, answer, signal, maxChars }) {
-        search.calls.push({ messages, signal, maxChars })
+      makeWebMedia: ({ fetchText }) => ({
+        icons: async (hosts) => { search.media.push(['icons', hosts]); return Object.fromEntries(hosts.map((h) => [h, null])) },
+        map: async (question) => { search.media.push(['map', question]); return null }
+      }),
+      searchAndAnswer: async function * ({ messages, chatOnce, answer, signal, maxChars, strict, listen }) {
+        search.calls.push({ messages, signal, maxChars, strict })
+        const told = []
+        listen?.((value) => told.push(value))
         search.queries.push(await chatOnce([{ role: 'user', content: 'queries for: ' + messages.at(-1).content }], { maxTokens: 96, temperature: 0.1, signal }))
+        yield * told
         yield { search: { step: 'done', searched: true, sources: [{ n: 1, title: 'A page', url: 'https://example.com/' }] } }
         yield * answer([{ role: 'system', content: 'sources' }, ...messages])
       }
@@ -223,8 +245,26 @@ describe('window.llm on the built-in engine', function () {
       const event = pageEvent(url)
       const { id } = await handlers['llm-chat-stream'](event, { messages })
       const values = await readAll(handlers, event, id)
-      expect(values, url).to.deep.equal([{}, { reasoning_content: 'Thinking.' }, { content: 'Hi' }, { content: ' there' }])
+      // Only pieces with words, content always a string, so a page that
+      // appends chunk.content as it comes never shows "undefined".
+      expect(values, url).to.deep.equal([{ reasoning_content: 'Thinking.', content: '' }, { content: 'Hi' }, { content: ' there' }])
     }
+  })
+
+  it('gives other pages only pieces with words, content always a string, from any server', async function () {
+    const { module } = await loadLLM()
+    async function * stream () {
+      yield { role: 'assistant' }
+      yield { content: 'Hi' }
+      yield {}
+      yield { content: null, reasoning_content: 'Hmm.' }
+      yield { content: ' there' }
+      yield { content: null }
+    }
+    const out = []
+    for await (const value of module.withWords(stream())) out.push(value)
+    expect(out).to.deep.equal([{ content: 'Hi' }, { content: '', reasoning_content: 'Hmm.' }, { content: ' there' }])
+    expect(out.every((v) => typeof v.content === 'string')).to.equal(true)
   })
 
   it('says when another device carried an answer on, to PeerSky\'s own pages only', async function () {
@@ -241,10 +281,10 @@ describe('window.llm on the built-in engine', function () {
     const { id } = await handlers['llm-chat-stream'](own, { messages })
     expect(await readAll(handlers, own, id)).to.deep.equal([{ route: ROUTE }, { content: 'Hi' }, { recovered }, { content: ' there' }])
 
-    // Other pages read an empty delta in its place, as for the route.
+    // Other pages read nothing in its place, as for the route.
     const site = pageEvent(SITE)
     const other = await handlers['llm-chat-stream'](site, { messages })
-    expect(await readAll(handlers, site, other.id)).to.deep.equal([{}, { content: 'Hi' }, {}, { content: ' there' }])
+    expect(await readAll(handlers, site, other.id)).to.deep.equal([{ content: 'Hi' }, { content: ' there' }])
     // The answer is whole either way, and a completion's text has none of it.
     expect(await handlers['llm-chat'](site, { messages })).to.deep.equal({ role: 'assistant', content: 'Hi there' })
     const completion = await handlers['llm-complete-stream'](own, { prompt: 'hi' })
@@ -283,6 +323,126 @@ describe('window.llm on the built-in engine', function () {
     // The answer: the same model, with the sources in the chat.
     expect(mesh.chats[1].request.model).to.equal('b'.repeat(64))
     expect(mesh.chats[1].request.body.messages[0]).to.deep.equal({ role: 'system', content: 'sources' })
+  })
+
+  it('searches a question sent with web search off only when it needs the web (strict)', async function () {
+    const { handlers, search } = await loadLLM()
+    const own = pageEvent(OWN)
+    for (const [args, strict] of [[{ messages, strict: true }, true], [{ messages }, false], [{ messages, strict: 'yes' }, false]]) {
+      const { id } = await handlers['llm-search-stream'](own, args)
+      await readAll(handlers, own, id)
+      expect(search.calls.at(-1).strict, JSON.stringify(args)).to.equal(strict)
+    }
+  })
+
+  it('tells AI Chat when a message asks for a picture or audio, and whether it can be made here', async function () {
+    const { handlers, module } = await loadLLM()
+    const own = pageEvent(OWN)
+    const saved = { ...module.makers }
+    try {
+      module.makers.image = async () => false
+      module.makers.speech = async () => false
+      expect(await handlers['llm-intent'](own, 'draw a cat in the snow')).to.deep.equal({ make: 'image', can: false, where: null, prompt: 'a cat in the snow' })
+      expect(await handlers['llm-intent'](own, 'make a song about rain')).to.deep.equal({ make: 'audio', can: false, audio: 'music', text: null })
+      expect(await handlers['llm-intent'](own, 'describe this image')).to.deep.equal({ make: null, can: false })
+      for (const bad of [null, 42, { text: 'draw a cat' }]) expect(await handlers['llm-intent'](own, bad)).to.deep.equal({ make: null, can: false })
+      // Other pages, PeerSky's own included, learn nothing.
+      for (const url of [SITE, 'peersky://p2p/p2pmd/']) expect(await handlers['llm-intent'](pageEvent(url), 'draw a cat')).to.deep.equal({ make: null, can: false })
+      // A picture model here, or on another of the person's devices.
+      module.makers.image = async () => 'here'
+      expect(await handlers['llm-intent'](own, 'draw a cat')).to.include({ make: 'image', can: true, where: 'here' })
+      module.makers.image = async () => 'mesh'
+      expect(await handlers['llm-intent'](own, 'draw a cat')).to.include({ can: true, where: 'mesh' })
+      // A voice reads words aloud; music it cannot make.
+      module.makers.speech = async () => true
+      expect(await handlers['llm-intent'](own, 'make an audio of this: Hello there.')).to.deep.equal({ make: 'audio', can: true, audio: 'speech', text: 'Hello there.' })
+      expect(await handlers['llm-intent'](own, 'read this aloud')).to.deep.equal({ make: 'audio', can: true, audio: 'speech', text: null })
+      expect(await handlers['llm-intent'](own, 'make a song about rain')).to.include({ can: false, audio: 'music' })
+    } finally {
+      Object.assign(module.makers, saved)
+    }
+  })
+
+  it('finds a picture model on the person\'s other devices, and makes a picture there for AI Chat only', async function () {
+    const { handlers, mesh, module, env } = await loadLLM()
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    mesh.imageModels = [{ id: 'sdxs-512', name: 'SDXS 512', local: false, peers: [{ id: 'd'.repeat(64), name: 'Studio' }] }]
+    mesh.images = []
+    // The picture engine here is not loaded in this test: the mesh decides.
+    expect(await module.makers.image()).to.equal('mesh')
+    mesh.imageModels = [{ id: 'sdxs-512', name: 'SDXS 512', local: true, peers: [] }]
+    expect(await module.makers.image()).to.equal(false)
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-mesh-image'](own, { prompt: '  a cat in the snow  ', model: 'sdxs-512', steps: 99 })
+    const values = await readAll(handlers, own, id)
+    expect(mesh.images[0]).to.deep.equal({ prompt: 'a cat in the snow', model: 'sdxs-512' })
+    expect(values).to.deep.equal([
+      { route: { device: 'Studio', local: false } },
+      { waiting: { reason: 'busy', ahead: 0 } },
+      { waiting: false },
+      { progress: { phase: 'steps', step: 1, steps: 4 } },
+      { done: { png, model: 'SDXS 512', ms: 1500, width: 512, height: 512, device: 'Studio' } }
+    ])
+    // Other pages, an empty prompt, another server and AI off are refused.
+    for (const url of [SITE, 'peersky://p2p/p2pmd/']) expect((await rejection(handlers['llm-mesh-image'](pageEvent(url), { prompt: 'a cat' }))).message).to.equal('AI is blocked on this page. Allow it in the site panel by the address bar.')
+    expect((await rejection(handlers['llm-mesh-image'](own, { prompt: '   ' }))).message).to.equal('Bad picture request')
+    env.settings.llm.provider = 'custom'
+    expect((await rejection(handlers['llm-mesh-image'](own, { prompt: 'a cat' }))).message).to.match(/blocked/)
+    env.settings.llm.enabled = false
+    expect((await rejection(handlers['llm-mesh-image'](own, { prompt: 'a cat' }))).message).to.equal('LLM API is disabled')
+    expect(mesh.images).to.have.length(1)
+  })
+
+  it('shows a wait while the search\'s own model call waits for another answer', async function () {
+    const { handlers, mesh, search } = await loadLLM()
+    mesh.chunks = [{ delta: {}, waiting: { reason: 'memory', ahead: 1 } }, { delta: {}, waiting: false }, ...CHUNKS]
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-search-stream'](own, { messages })
+    const values = await readAll(handlers, own, id)
+    // The queries' wait comes first, then the search, then the answer's own.
+    expect(values.slice(0, 2)).to.deep.equal([{ waiting: { reason: 'memory', ahead: 1 } }, { waiting: false }])
+    expect(values[2]).to.have.property('search')
+    expect(search.queries).to.deep.equal(['Hi there'])
+  })
+
+  it('gets site icons and place maps for AI Chat only, while AI is on', async function () {
+    const { handlers, env, search } = await loadLLM()
+    const own = pageEvent(OWN)
+    const hosts = Array.from({ length: 20 }, (_, i) => `site${i}.example.com`)
+    const icons = await handlers['llm-web-icons'](own, hosts)
+    expect(Object.keys(icons)).to.have.length(12)
+    expect(await handlers['llm-web-map'](own, 'Where is the Eiffel Tower?')).to.equal(null)
+    expect(search.media.map((m) => m[0])).to.deep.equal(['icons', 'map'])
+    expect(search.media[0][1]).to.have.length(12)
+    // Other pages, bad arguments and AI off get nothing, and ask nothing.
+    expect(await handlers['llm-web-icons'](pageEvent(SITE), hosts)).to.deep.equal({})
+    expect(await handlers['llm-web-map'](pageEvent('peersky://p2p/p2pmd/'), 'Where is Lisbon?')).to.equal(null)
+    expect(await handlers['llm-web-icons'](own, 'example.com')).to.deep.equal({})
+    expect(await handlers['llm-web-map'](own, { place: 'Lisbon' })).to.equal(null)
+    env.settings.llm.enabled = false
+    expect(await handlers['llm-web-icons'](own, hosts)).to.deep.equal({})
+    expect(await handlers['llm-web-map'](own, 'Where is Lisbon?')).to.equal(null)
+    expect(search.media).to.have.length(2)
+  })
+
+  it('passes a wait for another answer on to PeerSky\'s own pages, and to no other page', async function () {
+    const { handlers, mesh } = await loadLLM()
+    mesh.chunks = [
+      { delta: {}, waiting: { reason: 'memory', ahead: 2, extra: 'x' } },
+      { delta: {}, waiting: { reason: 'odd', ahead: -1 } },
+      { delta: {}, waiting: false },
+      ...CHUNKS
+    ]
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-chat-stream'](own, { messages })
+    const values = await readAll(handlers, own, id)
+    expect(values.slice(0, 3)).to.deep.equal([{ waiting: { reason: 'memory', ahead: 2 } }, { waiting: { reason: 'memory', ahead: 0 } }, { waiting: false }])
+    expect(values[3]).to.deep.equal({ route: ROUTE })
+    const site = pageEvent(SITE)
+    const other = await handlers['llm-chat-stream'](site, { messages })
+    const theirs = await readAll(handlers, site, other.id)
+    expect(theirs.some((v) => 'waiting' in v)).to.equal(false)
+    expect(theirs).to.deep.equal([{ reasoning_content: 'Thinking.', content: '' }, { content: 'Hi' }, { content: ' there' }])
   })
 
   it('searches the way pages go: the browser\'s session, and its login to a VPN extension\'s proxy', async function () {

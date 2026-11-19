@@ -117,7 +117,8 @@ async function loadMesh ({ settings = {}, battery = false, packaged = false, ans
   const logger = {}
   for (const level of ['debug', 'info', 'warn', 'error']) logger[level] = (line) => env.logs.push([level, line])
   const app = { getPath: () => userData, isPackaged: packaged, getVersion: () => '1.0.0' }
-  const mesh = await esmock.strict('../../src/llm/mesh.js', {
+  // .p keeps the mocks for what mesh.js imports later: the picture engine.
+  const mesh = await esmock.strict.p('../../src/llm/mesh.js', {
     child_process: {
       fork (modulePath, args, options) {
         const child = new FakeWorker(env.answers)
@@ -140,7 +141,10 @@ async function loadMesh ({ settings = {}, battery = false, packaged = false, ans
       webContents: { getAllWebContents: () => [settingsPage, otherPage, closedPage, lookalikePage] }
     },
     '../../src/settings-manager.js': { default: { get settings () { return env.settings } } },
-    '../../src/logger.js': { createLogger: () => logger }
+    '../../src/logger.js': { createLogger: () => logger },
+    // The one picture engine this computer has, which AI Chat uses too.
+    // mesh.js imports it when the first picture is asked for.
+    '../../src/llm/image/ipc.js': { generateImage: (input, opts) => env.generateImage(input, opts) }
   })
   const m = {
     mesh,
@@ -197,7 +201,10 @@ describe('the AI mesh in the main process', function () {
     clock?.restore()
     clock = null
     setSealerForTests(undefined)
-    for (const m of loaded) await rm(m.userData, { recursive: true, force: true })
+    for (const m of loaded) {
+      esmock.purge(m.mesh)
+      await rm(m.userData, { recursive: true, force: true })
+    }
     loaded.length = 0
   })
 
@@ -494,6 +501,104 @@ describe('the AI mesh in the main process', function () {
       expect(await chat.next()).to.deep.equal({ done: true, value: final })
     })
 
+    it('ask another of the person\'s devices for a picture: where, progress, then the PNG', async function () {
+      const m = await loadMesh()
+      const job = m.mesh.aiMeshImage({ prompt: 'a red fox', width: 512, path: '/etc/hosts', body: { x: 1 } })
+      const first = job.next()
+      await until(() => m.child()?.sent.some((msg) => msg.type === 'image'), 'the picture request')
+      const sent = m.child().sent.find((msg) => msg.type === 'image')
+      // Only the fields a picture takes go to the worker.
+      expect(sent.request).to.deep.equal({ prompt: 'a red fox', width: 512 })
+      const route = { mode: 'image', executor: 'b'.repeat(64), executorName: 'Studio', local: false }
+      m.child().say({ type: 'chunk', id: sent.id, waiting: { reason: 'busy', ahead: 0 } })
+      expect(await first).to.deep.equal({ done: false, value: { waiting: { reason: 'busy', ahead: 0 } } })
+      m.child().say({ type: 'chunk', id: sent.id, waiting: false })
+      expect((await job.next()).value).to.deep.equal({ waiting: false })
+      m.child().say({ type: 'chunk', id: sent.id, route })
+      expect((await job.next()).value).to.deep.equal({ route })
+      m.child().say({ type: 'chunk', id: sent.id, progress: { phase: 'steps', step: 1, steps: 4 } })
+      expect((await job.next()).value).to.deep.equal({ progress: { phase: 'steps', step: 1, steps: 4 } })
+      const final = { png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), mime: 'image/png', width: 512, height: 512, route }
+      m.child().say({ type: 'end', id: sent.id, final })
+      expect(await job.next()).to.deep.equal({ done: true, value: final })
+
+      // An end without the picture's bytes is no picture.
+      const broken = m.mesh.aiMeshImage({ prompt: 'fox' })
+      const next = rejection(broken.next())
+      await until(() => m.child().sent.filter((msg) => msg.type === 'image').length === 2, 'the second request')
+      const second = m.child().sent.filter((msg) => msg.type === 'image')[1]
+      m.child().say({ type: 'end', id: second.id, final: { png: 'not bytes' } })
+      expect((await next).code).to.equal('ERR_BAD_OUTPUT')
+    })
+
+    it('make the pictures the worker is asked for with the engine AI Chat uses, and stop them as asked', async function () {
+      const m = await loadMesh()
+      await m.mesh.start()
+      const jobs = []
+      // Like the engine: progress, then the PNG, or a stop.
+      m.env.generateImage = (input, { signal, onProgress, timeout }) => new Promise((resolve, reject) => {
+        const job = { input, signal, timeout, stopped: false }
+        jobs.push(job)
+        onProgress({ phase: 'start', seed: 7, width: 64, height: 64, steps: 1 })
+        job.finish = () => resolve({ png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), model: 'sdxs-512', mime: 'image/png' })
+        signal.addEventListener('abort', () => { job.stopped = true; reject(Object.assign(new Error('Stopped'), { code: 'ERR_ABORTED' })) }, { once: true })
+      })
+      const child = m.child()
+      child.say({ type: 'image-run', id: 1, body: { prompt: 'a fox', model: 'sdxs-512' }, timeout: 60000 })
+      await until(() => jobs.length === 1, 'the picture to start')
+      expect(jobs[0].input).to.deep.equal({ prompt: 'a fox', model: 'sdxs-512' })
+      expect(jobs[0].timeout).to.equal(60000)
+      await until(() => child.sent.some((msg) => msg.type === 'image-progress'), 'progress')
+      expect(child.sent.find((msg) => msg.type === 'image-progress')).to.deep.equal({ type: 'image-progress', id: 1, progress: { phase: 'start', seed: 7, width: 64, height: 64, steps: 1 } })
+      jobs[0].finish()
+      await until(() => child.sent.some((msg) => msg.type === 'image-done'), 'the picture')
+      expect(child.sent.find((msg) => msg.type === 'image-done')).to.deep.equal({ type: 'image-done', id: 1, png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), model: 'sdxs-512' })
+
+      // A stop from the worker stops the engine, and nothing more goes back.
+      child.say({ type: 'image-run', id: 2, body: { prompt: 'a slow fox' } })
+      await until(() => jobs.length === 2, 'the second picture')
+      child.say({ type: 'image-stop', id: 2 })
+      await until(() => jobs[1].stopped, 'the second picture to stop')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(child.sent.filter((msg) => msg.id === 2 && msg.type !== 'image-progress')).to.deep.equal([])
+
+      // A failure goes back with its code; a bad request too.
+      m.env.generateImage = async () => { throw Object.assign(new Error('Not enough memory to make this picture.'), { code: 'ERR_MEMORY' }) }
+      child.say({ type: 'image-run', id: 3, body: { prompt: 'a big fox' } })
+      child.say({ type: 'image-run', id: 4, body: 'a fox' })
+      await until(() => child.sent.filter((msg) => msg.type === 'image-failed').length === 2, 'the failures')
+      const failed = child.sent.filter((msg) => msg.type === 'image-failed').map((msg) => [msg.id, msg.error.code]).sort((a, b) => a[0] - b[0])
+      expect(failed).to.deep.equal([[3, 'ERR_MEMORY'], [4, 'ERR_BAD_REQUEST']])
+
+      // The worker goes: what it asked for stops.
+      m.env.generateImage = (input, { signal }) => new Promise((resolve, reject) => {
+        const job = { input, signal, stopped: false }
+        jobs.push(job)
+        signal.addEventListener('abort', () => { job.stopped = true; reject(Object.assign(new Error('Stopped'), { code: 'ERR_ABORTED' })) }, { once: true })
+      })
+      child.say({ type: 'image-run', id: 5, body: { prompt: 'a last fox' } })
+      await until(() => jobs.length === 3, 'the last picture')
+      child.exit(1)
+      await until(() => jobs[2].stopped, 'the last picture to stop')
+    })
+
+    it('pass on that a chat waits for room, then the devices that run it', async function () {
+      const m = await loadMesh()
+      const chat = m.mesh.aiMeshChat({ kind: 'chat', body: { messages } })
+      const first = chat.next()
+      await until(() => m.child()?.sent.some((msg) => msg.type === 'chat'), 'the chat')
+      const { id } = m.child().sent.find((msg) => msg.type === 'chat')
+      m.child().say({ type: 'chunk', id, delta: {}, route: null, waiting: { reason: 'busy', ahead: 0 } })
+      expect(await first).to.deep.equal({ done: false, value: { delta: {}, waiting: { reason: 'busy', ahead: 0 } } })
+      m.child().say({ type: 'chunk', id, delta: {}, route: null, waiting: false })
+      expect(await chat.next()).to.deep.equal({ done: false, value: { delta: {}, waiting: false } })
+      const route = { mode: 'pipeline', executorName: 'MacBook', stages: [], devices: [{ id: 'a'.repeat(64), name: 'MacBook', bytes: 3328599654, self: true }, { id: 'b'.repeat(64), name: 'Studio', bytes: 5583457485, self: false }] }
+      m.child().say({ type: 'chunk', id, delta: {}, route })
+      expect(await chat.next()).to.deep.equal({ done: false, value: { delta: {}, route } })
+      m.child().say({ type: 'end', id, final: { finish_reason: 'stop', route } })
+      expect(await chat.next()).to.deep.equal({ done: true, value: { finish_reason: 'stop', route } })
+    })
+
     it('keep why no device could run a chat, as the SDK\'s error has it', async function () {
       const m = await loadMesh()
       const chat = m.mesh.aiMeshChat({ kind: 'chat', model: 'auto', body: { messages } })
@@ -745,8 +850,11 @@ describe('the AI mesh in the main process', function () {
           constraints: { maxLatencyMs: 300, maxStageLatencyMs: 40, minTrust: 0.5 }
         },
         contextLength: 16384,
-        api: { port: 12345 }
+        api: { port: 12345 },
+        // Where the worker finds the picture engine and models, as AI Chat does.
+        images: { dir: path.join(m.userData, 'ai-mesh', 'images'), sdDirs: m.mesh.imagesConfig().sdDirs, model: null }
       })
+      expect(m.mesh.imagesConfig().sdDirs.at(-1)).to.equal(path.join(m.userData, 'ai-mesh', 'cache', 'sd'))
 
       // With the mesh off: no network and no public mesh, whatever else is set.
       m.env.settings.aiMesh = { ...aiMesh, enabled: false }
@@ -809,7 +917,7 @@ describe('the AI mesh in the main process', function () {
       const calls = m.child().sent.filter((msg) => msg.type === 'call').map(({ method, args }) => [method, ...args])
       expect(calls).to.deep.equal([
         ['setNetwork', true],
-        ['configure', { name: 'Desk', share: config.share, scheduler: config.scheduler, api: { port: 12000 }, contextLength: 8192 }],
+        ['configure', { name: 'Desk', share: config.share, scheduler: config.scheduler, api: { port: 12000 }, contextLength: 8192, images: { model: null } }],
         ['setPublic', { enabled: true, use: false, serve: true, topic: '' }]
       ])
     })

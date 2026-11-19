@@ -184,8 +184,26 @@ question and a few search words your model writes, and DuckDuckGo sees them
 and your IP address. PeerSky then opens the pages it finds from your computer,
 as a visit would, without your cookies, so those sites see your IP address
 too. A VPN or proxy extension covers the search and those pages the way it
-covers your tabs, so they see the VPN's address instead. The rest of the chat
-and the answer stay with your model. With no model to answer, nothing is sent.
+covers your tabs, so they see the VPN's address instead. Turn one on if you
+don't want DuckDuckGo and those sites to see your IP address. The rest of the
+chat and the answer stay with your model. With no model to answer, nothing is
+sent.
+
+With the globe off, a question that clearly needs the web, such as news,
+weather or prices, or one where you ask to search, turns web search on and is
+searched as above. AI Chat says so above the answer, and the globe stays on
+until you turn it off. Small talk, writing, translation, math and code never
+leave your computer.
+
+While web search is on, each source shows its site's icon, which PeerSky gets
+from DuckDuckGo's icon service. It asks only for sites DuckDuckGo already gave
+as results. A question about a place, such as "where is the Eiffel Tower?",
+gets a small map from OpenStreetMap: PeerSky sends the place's name to
+OpenStreetMap's Nominatim to find it, and fetches map pictures of the area
+around it, so OpenStreetMap sees the place, the area and your IP address, or
+the VPN's address when a VPN or proxy extension is on. These go without your
+cookies and name PeerSky as the app asking. Clicking the map opens DuckDuckGo
+Maps in a new tab.
 
 If you choose Another server, what you ask goes to that server: to Ollama on
 your computer, or to a cloud service such as OpenRouter under its own policy.
@@ -201,6 +219,21 @@ AI memory is on from the start: PeerSky's AI apps keep your chats with AI on
 your computer, so you can come back to them. Turned off in Settings, AI /
 LLMs, it keeps no more, and Reset P2P Data deletes what it kept. Incognito
 windows keep none.
+
+AI Chat makes pictures, writes down what you say and reads answers out loud on
+your computer, with models on your computer. With the AI mesh on, a picture
+this computer cannot make can be made on another of your own devices in the
+mesh, which reads what you asked for, never on a stranger's. Your voice is
+turned into text on your computer, and that text then goes where your prompts
+go. The microphone is used only while you use voice in AI Chat, after you
+allow it. The picture and voice models download only when you choose them in
+Settings, AI / LLMs: from Hugging Face, and the model that hears when you stop
+talking from GitHub. Those sites see which model you download and your IP
+address. These downloads go the way your tabs go, without cookies, so a VPN or
+proxy extension covers them. The pictures and audio AI Chat makes stay with the
+chat in AI Chat's own storage on this computer, never in AI memory or on your
+other devices; AI memory keeps only a line saying what was made. A chat
+started with the ghost button keeps none.
 
 ## Preinstalled Extensions
 

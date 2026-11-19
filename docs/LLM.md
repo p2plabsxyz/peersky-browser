@@ -245,6 +245,78 @@ OpenRouter key, the settings look like this:
 A hosted model needs no download, and the rest of the API is the same. The
 API key is stored encrypted with the system's safe storage when it has one.
 
+## Pictures and voice
+
+AI Chat can make pictures, write down what the person says and read answers
+out loud. All three run on this computer, with models downloaded from
+Settings > AI / LLMs, which has a Pictures and a Voice section under the
+engine while AI is on. With the AI mesh on, a picture this computer cannot
+make can be made on another of the person's own devices, never a stranger's
+(see [AI-Mesh.md](AI-Mesh.md)). The choices are llm settings: `imageModel`,
+`sttModel` and `voice`, each `''` for the one PeerSky picks or one it offers
+(`src/settings-manager.js` refuses anything else).
+
+Pictures come from [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)
+(MIT), one `sd-cli` run per picture. The models:
+
+| Model | Download | Memory | License |
+| --- | --- | --- | --- |
+| SDXS 512 | 0.9 GB | 2 GB | CreativeML Open RAIL++-M |
+| FLUX.2 klein 4B | 5.3 GB | 8 GB | Apache 2.0 |
+| Z-Image Turbo | 6.7 GB | 10 GB | Apache 2.0 |
+
+Each row says what the model is good at, its size, the memory it needs,
+whether it fits this computer, and its license with a link, with Download
+(progress and Cancel) or Remove. Model for AI Chat is Automatic, the biggest
+model here that fits this computer, or one chosen. Files live in
+`<userData>/ai-mesh/images/<sha256>/`, each pinned to a commit, size and
+SHA-256, never in the AI mesh's model store. Cancel deletes what the
+download left; quitting keeps it, and the download carries on next time.
+
+The engine is release `master-1043-3be2378`, in `Resources/sd` in a packaged
+app (`vendor/sd/<platform>-<arch>`, from `npm run fetch:sd` and beforePack).
+The Mac build needs macOS 26 or later, and Settings says so on older Macs.
+Linux and Windows on arm64 have no build. A development checkout without
+`vendor/sd` downloads it into `<userData>/ai-mesh/cache/sd` the first time a
+picture is made.
+
+Voice runs in a worker process that starts on first use and stops after ten
+idle minutes:
+
+- Speech to text: Whisper base (60 MB), small (190 MB) or large v3 turbo
+  (574 MB), MIT, through [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+  and `@fugood/whisper.node` 1.1.3. Automatic is small on Apple Silicon and
+  base elsewhere, when it is here.
+- Voices: Supertonic 3 (145 MB, 31 languages, 10 voices, OpenRAIL-M, the
+  default) and Kokoro (155 MB, English, 28 voices, Apache 2.0), through
+  [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.1. Play sample
+  reads a sentence in the chosen voice. A chosen voice that does not speak
+  an answer's language gives way to the default for that answer.
+- Silero VAD (644 KB, MIT) hears when the person stops talking.
+
+Voice files live in `<userData>/voice/<pack>/`, pinned the same way; a
+cancelled download leaves nothing. The engines need macOS 15 or later on a
+Mac, and have builds for x64 and arm64 on macOS, Windows and Linux. The
+microphone is used only by AI Chat, while the person uses voice.
+
+Models download from Hugging Face, and Silero VAD from GitHub, through the
+browser's session (a VPN extension's proxy and its login) without cookies:
+https only, public addresses only, every redirect checked, and each file
+must have its size and SHA-256 or it is thrown away.
+
+Settings reaches them through `electronAPI.aiImages` (`ai-image-status`,
+`ai-image-models-download`, `-cancel`, `-remove`, event `ai-image-download`)
+and `electronAPI.voice` (`voice-status`, `voice-voices`, `voice-download`,
+`voice-download-cancel`, `voice-remove`, `voice-sample`, event
+`voice-download-progress`). AI Chat has the same status and voice download
+channels, makes and stops pictures, and is the only page that may
+transcribe, speak or listen. The main process checks the top frame of every
+call: other pages, P2P apps and sites are refused.
+
+The licenses of the engines, what they link and the models are in
+`src/pages/static/licenses/third-party-notices.html`, under Settings > About >
+Third-party notices.
+
 ## AI Chat
 
 AI Chat (`peersky://p2p/ai-chat/`) answers questions about PeerSky from
@@ -295,7 +367,16 @@ keeps the choice in localStorage (`peersky:model:ai-chat`) and sends it with
 each request as `model`. When that model is on none of the person's devices,
 Automatic answers and the page says so. With another server than the
 built-in engine, the menu is only that server's model by name. While an
-answer comes, the model and where it runs show next to Thinking.
+answer comes, the model and where it runs show next to Thinking: the one
+picked in the menu, or with Automatic the one PeerSky plans for a question
+(`llm-model-info`), then the one the answer's route names. Under the answer,
+while it runs, are the devices running it and the memory each holds for it,
+such as "MacBook 3.1 GB · Studio 5.2 GB" (the route's `devices`). An answer
+that has to wait for another one to finish says "Waiting for another answer
+to finish…" until it starts; PeerSky passes the AI mesh's `waiting` chunks
+to its own pages only. The answer is drawn as it comes, once a frame, with
+its formatting: a marker whose closer has not come yet, such as `**` or a
+link's `](`, is closed or left out until it does.
 
 A message sent while an answer comes starts the answer over when the model
 has not begun writing it, so one answer covers both. Once it writes, the
@@ -303,7 +384,55 @@ message waits, marked Queued, and gets the next answer. Stop ends the answer
 and leaves waiting messages unanswered.
 
 The ghost button at the top starts a chat that is not saved, in the page or
-in LLM memory, and for which memory is not read.
+in LLM memory, and for which memory is not read. It shows only in a new,
+empty chat.
+
+An answer that loops, writing the same emoji, line, sentence or paragraph
+over and over, is stopped as it streams (`repeat.js`): the first copy stays,
+and "Stopped: the model kept repeating itself." with Retry shows under it.
+Code blocks are never checked, and tables, lists and rules of dashes repeat
+their markup, not their words, so they pass.
+
+With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
+
+- The microphone by the message box writes what the person says into the
+  box, to edit and send. It asks for the microphone once, through PeerSky's
+  usual prompt, shows how loud they are while it listens, and stops after a
+  second of quiet or a second click. Voice detection and speech to text run
+  in PeerSky (`window._llmBridge.voice`).
+- Voice mode (the sound wave button) opens over the chat: a circle that
+  follows the person's voice while it listens, breathes while it thinks and
+  follows the answer while it speaks, with what was heard and said as
+  captions, and Mute, Stop and End (Esc ends it too). What was said goes as a
+  question as if typed, web search as set, and the answer is read aloud a
+  sentence at a time as it streams. Talking over the answer stops it at
+  once, and it listens. The voice is the one chosen in Settings. With
+  reduced motion the circle does not grow or breathe. Without the models it
+  says to get them in Settings > AI / LLMs, under Voice.
+- An ask for a picture ("draw a cat in the snow") is drawn from the
+  person's own words without the ask ("a cat in the snow", the AI mesh's
+  `picturePrompt`): "Generating…" with its progress shows in place of
+  Thinking, then the picture with the model, the time, Save and Copy. Stop
+  stops it. When this computer has no picture model but another of the
+  person's devices does, it is made there (`llm-mesh-image`, the AI mesh's
+  `aiMeshImage`) and the label names that device.
+- "Read this aloud" or "make an audio of this: ..." makes a WAV file of the
+  last answer, or of the words given, with an audio player and Save. A song
+  or music cannot be made, and AI Chat says so. The speaker button under
+  each answer reads it aloud, and stops.
+- Pictures and audio are kept with the chat in the page's own database
+  (IndexedDB, `ai-chat-media`) on this computer only, the newest 120 and at
+  most 300 MB; LLM memory gets only "Picture: ..." or "Audio: ...". A chat
+  started with the ghost button keeps none.
+
+A text model can't make pictures or audio. AI Chat asks PeerSky whether a
+message asks for one (`window._llmBridge.intent`, the AI mesh's
+`askedToMake`, in English and fourteen other languages), and when no model
+here can make it, answers itself: "This model writes text. It can't make
+pictures or audio. Get a picture or voice model in Settings > AI / LLMs.",
+with a link to the settings. Nothing goes to the model, and PeerSky's docs
+are never added to such a question. Questions about pictures, such as
+"describe this image", go to the model as usual.
 
 ## Web search
 
@@ -335,7 +464,43 @@ network, so a VPN or proxy extension covers them the way it covers tabs:
 DuckDuckGo and the sites see the VPN's address, and this computer does not
 look up their names itself. A chat started with the ghost button searches too,
 and still saves nothing. A saved answer keeps its sources as a Sources list of
-links after it: in AI Chat, in LLM memory and in an exported PDF.
+links after it: in AI Chat, in LLM memory and in an exported PDF. The globe's
+title and the new-chat screen say to turn on a VPN so DuckDuckGo and the sites
+don't see the IP address.
+
+With the globe off, a question that clearly needs the web turns it on: news,
+weather, prices, scores, recent events, opening hours, a website by its
+address, or an ask to search. AI Chat sends it with `strict: true`, and the
+AI mesh's `webSearch` decides strictly (`webNeed`): small talk, writing,
+translation, math and code never reach the model or the network, clear web
+words search, and the model decides the rest, asked to search only for live
+or current information. When it searches, the globe goes on and stays on, and
+a note above the answer says "Web search is on now, since this needs the
+web." Otherwise the question is answered as a chat, with nothing sent. A
+question with files stays a chat.
+
+Each source card shows its site's icon, from DuckDuckGo's icon service
+(`https://icons.duckduckgo.com/ip3/<site>.ico`). DuckDuckGo returned these
+sites already, so it learns nothing new. The main process fetches them like
+the pages (no cookies, through a VPN extension's proxy), keeps only PNG, ICO,
+GIF, JPEG and WebP up to 32 KB (never SVG), checks the bytes, and hands them
+to the page as data: URLs, kept per site for the session. A site without one
+keeps its letter. Icons are asked for only while web search is on.
+
+A question about a place, such as "where is the Eiffel Tower?", "cafes near
+Shibuya" or "directions to Central Park", gets a small map above the answer
+while web search is on: OpenStreetMap tiles with a pin and the place's name,
+marked "© OpenStreetMap contributors". Clicking it opens DuckDuckGo Maps in a
+new tab. The main process finds the place with Nominatim
+(`nominatim.openstreetmap.org`, at most one request a second, never while
+typing) and fetches at most six tiles from `tile.openstreetmap.org`, both
+with the User-Agent `PeerSky/<version> (+https://peersky.p2plabs.xyz)`, no
+cookies, through a VPN extension's proxy, PNG tiles only, and keeps them in
+memory for the session. The page gets them as data: URLs and loads nothing
+itself. Questions about files, buttons or "my ..." never get a map. The pure
+parts are in the AI mesh's `@p2plabs/ai-mesh/web` (`askedForPlace`,
+`nominatimRequest`, `mapTiles`, `duckDuckGoMapsUrl`, `faviconUrl`), for the
+phone too.
 
 ## Examples of LLM usage in P2P apps
 
@@ -412,8 +577,9 @@ device with the same model carries it on from where it stopped (see
 [AI-Mesh.md](AI-Mesh.md#when-a-device-fails)). The page reads the rest of
 the answer in the same stream, with nothing missing or said twice. On
 PeerSky's own pages one chunk then carries `recovered`: `{ from, fromName,
-to, toName, afterTokens, code }`. Other pages get an empty chunk there, as
-they do for the route.
+to, toName, afterTokens, code }`. Other pages read nothing there, as for the route:
+they only get pieces that carry words, each with `content` as a string,
+so a page that adds `chunk.content` as it comes never shows "undefined".
 
 ### Text completion helper
 
@@ -571,6 +737,10 @@ document.querySelector('llm-history').addEventListener('select-session', (e) => 
 - Another server: that server. OpenRouter and other hosted services work
   under their own policies.
 
+Speech to text and speech are made on this computer, and pictures too,
+or with the AI mesh on, on another of the person's own devices (see
+Pictures and voice).
+
 Requests to the local API go the same way. Hugging Face sees the searches
 and downloads made in Get models, the one question per model downloaded
 from it about a picture file, and the IP address they come from.
@@ -622,7 +792,11 @@ PeerSky's log never holds prompts or replies.
 - `src/pages/settings.html`, `src/pages/static/js/settings.js` and
   `src/pages/static/js/ai-mesh-settings.js`: Settings > AI / LLMs.
 - `scripts/fetch-llama.js`, `scripts/beforePack.js` and
-  `scripts/afterPack.js`: llama.cpp in the app.
+  `scripts/afterPack.js`: llama.cpp in the app, and stable-diffusion.cpp
+  and the voice engines' native packages.
+- `src/llm/image/`: pictures (stable-diffusion.cpp, its models and their
+  channels). `src/llm/voice/`: speech to text, voices and voice detection.
+- `src/pages/static/js/ai-media-settings.js`: Pictures and Voice in Settings.
 - [AI Chat](https://github.com/p2plabsxyz/ai-chat/blob/main/index.html)
   (`src/pages/p2p/ai-chat`): chat with a session sidebar, files and a model
   menu.

@@ -10,12 +10,17 @@
 import { app, net, session as electronSession } from 'electron'
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
-import { isPublicHttpUrl, isPublicAddress, webSearch } from '@p2plabs/ai-mesh/web'
+import {
+  isPublicHttpUrl, isPublicAddress, webSearch, askedForPlace, nominatimRequest, parseNominatim, mapTiles, duckDuckGoMapsUrl, mapsSearch,
+  oneAtATime, faviconUrl, imageDataUrl, OSM_ATTRIBUTION, OSM_COPYRIGHT_URL, MAX_ICON_BYTES
+} from '@p2plabs/ai-mesh/web'
 
 export const MAX_PAGE_BYTES = 1536 * 1024
 export const MAX_REDIRECTS = 3
 
 const ACCEPT = 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1'
+// What is read as text: web pages, and JSON when a caller asks for it.
+const TEXT_TYPES = /^(text\/|application\/xhtml\+xml)/i
 
 export class SearchFetchError extends Error {
   constructor (message, code) {
@@ -121,28 +126,29 @@ export function makeSearchFetch ({
   }
 }
 
-function makeOneFetch ({ request, getSession, lookup, locale, maxBytes }) {
-  return async function fetchOnce (url, { method = 'GET', headers = {}, body, signal } = {}) {
+// A call may ask for more than a page's text: read: 'bytes' gives
+// { status, url, type, bytes } (a Buffer, or null when the type is not one
+// of `types`), and fails with ERR_TOO_BIG past maxBytes instead of cutting
+// a picture short. types is a pattern for the Content-Type read; cache
+// 'default' lets the browser's HTTP cache keep what the server says it may
+// (map tiles), where pages are never cached.
+//
+// Redirects: Electron cancels one that is not followed at once, inside its
+// 'redirect' event, and the address it goes to must be checked first,
+// which takes a moment (a name lookup). So the request that was redirected
+// is dropped there and then, the new address is checked, and a new request
+// goes to it with the same options, at most MAX_REDIRECTS times. A 301, 302
+// or 303 after a POST asks for the new address with GET, as browsers do.
+function makeOneFetch ({ request, getSession, lookup, locale, maxBytes: pageBytes }) {
+  return async function fetchOnce (url, { method = 'GET', headers = {}, body, signal, read = 'text', types = TEXT_TYPES, maxBytes = pageBytes, accept = ACCEPT, cache = 'no-store' } = {}) {
     const first = String(url)
     const session = getSession()
     if (!(await allowed(first, lookup, session))) throw new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC')
     if (signal?.aborted) throw stopped(signal)
     return new Promise((resolve, reject) => {
-      let current = first
       let hops = 0
       let settled = false
-      const chunks = []
-      let size = 0
-      const req = request({
-        method,
-        url: first,
-        session,
-        useSessionCookies: false,
-        credentials: 'omit',
-        redirect: 'manual',
-        referrerPolicy: 'no-referrer',
-        cache: 'no-store'
-      })
+      let req = null
       const finish = (fn, value) => {
         if (settled) return
         settled = true
@@ -151,60 +157,96 @@ function makeOneFetch ({ request, getSession, lookup, locale, maxBytes }) {
       }
       const fail = (err) => {
         finish(reject, err)
-        try { req.abort() } catch {}
+        try { req?.abort() } catch {}
       }
       const onabort = () => fail(stopped(signal))
       signal?.addEventListener?.('abort', onabort, { once: true })
 
-      req.setHeader('Accept', ACCEPT)
-      req.setHeader('Accept-Language', `${locale},en;q=0.8`)
-      for (const [name, value] of Object.entries(headers || {})) req.setHeader(name, String(value))
-
-      req.on('redirect', (statusCode, _method, redirectUrl) => {
-        hops++
-        if (hops > MAX_REDIRECTS) return fail(new SearchFetchError('Too many redirects', 'ERR_TOO_MANY_REDIRECTS'))
-        let next
-        try {
-          next = new URL(redirectUrl, current).href
-        } catch {
-          return fail(new SearchFetchError('Bad redirect', 'ERR_NOT_PUBLIC'))
-        }
-        allowed(next, lookup, session).then((ok) => {
-          if (settled) return
-          if (!ok) return fail(new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC'))
-          current = next
-          try { req.followRedirect() } catch (err) { fail(err) }
-        }, fail)
-      })
-      // A proxy that asks for a login gets none here: the request ends with
-      // 407, and fetchText logs the browser in and asks again.
-      req.on('login', (authInfo, callback) => callback())
-      req.on('response', (res) => {
-        const type = header(res.headers, 'content-type')
-        // Only text is read: anything else ends here, unread.
-        if (!/^(text\/|application\/xhtml\+xml)/i.test(type)) {
-          finish(resolve, { status: res.statusCode, url: current, type, text: '' })
-          try { req.abort() } catch {}
-          return
-        }
-        res.on('data', (chunk) => {
-          if (settled) return
-          const room = maxBytes - size
-          chunks.push(chunk.byteLength > room ? chunk.subarray(0, room) : chunk)
-          size += Math.min(chunk.byteLength, room)
-          if (size >= maxBytes) {
-            finish(resolve, { status: res.statusCode, url: current, type, text: decode(chunks, size, type) })
-            try { req.abort() } catch {}
-          }
+      const send = (current, verb, payload) => {
+        const chunks = []
+        let size = 0
+        // Set when this request was dropped for a redirect: its own abort
+        // event then ends nothing.
+        let redirected = false
+        const own = request({
+          method: verb,
+          url: current,
+          session,
+          useSessionCookies: false,
+          credentials: 'omit',
+          redirect: 'manual',
+          referrerPolicy: 'no-referrer',
+          cache: cache === 'default' ? 'default' : 'no-store'
         })
-        res.on('end', () => finish(resolve, { status: res.statusCode, url: current, type, text: decode(chunks, size, type) }))
-        res.on('error', fail)
-        res.on('aborted', () => fail(new SearchFetchError('The page stopped sending', 'ERR_ABORTED')))
-      })
-      req.on('error', fail)
-      req.on('abort', () => finish(reject, stopped(signal)))
-      if (body !== undefined) req.write(body)
-      req.end()
+        req = own
+        own.setHeader('Accept', accept)
+        own.setHeader('Accept-Language', `${locale},en;q=0.8`)
+        for (const [name, value] of Object.entries(headers || {})) own.setHeader(name, String(value))
+
+        own.on('redirect', (statusCode, _method, redirectUrl) => {
+          // Dropped at once: following later, after the check, is refused.
+          redirected = true
+          try { own.abort() } catch {}
+          if (settled) return
+          hops++
+          if (hops > MAX_REDIRECTS) return fail(new SearchFetchError('Too many redirects', 'ERR_TOO_MANY_REDIRECTS'))
+          let next
+          try {
+            next = new URL(redirectUrl, current).href
+          } catch {
+            return fail(new SearchFetchError('Bad redirect', 'ERR_NOT_PUBLIC'))
+          }
+          const get = verb !== 'GET' && verb !== 'HEAD' && [301, 302, 303].includes(statusCode)
+          allowed(next, lookup, session).then((ok) => {
+            if (settled) return
+            if (!ok) return fail(new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC'))
+            send(next, get ? 'GET' : verb, get ? undefined : payload)
+          }, fail)
+        })
+        // A proxy that asks for a login gets none here: the request ends with
+        // 407, and fetchText logs the browser in and asks again.
+        own.on('login', (authInfo, callback) => callback())
+        own.on('response', (res) => {
+          const type = header(res.headers, 'content-type')
+          const bytes = read === 'bytes'
+          // Only what was asked for is read: anything else ends here, unread.
+          if (!types.test(type)) {
+            finish(resolve, bytes ? { status: res.statusCode, url: current, type, bytes: null } : { status: res.statusCode, url: current, type, text: '' })
+            try { own.abort() } catch {}
+            return
+          }
+          if (bytes) {
+            res.on('data', (chunk) => {
+              if (settled) return
+              size += chunk.byteLength
+              if (size > maxBytes) return fail(new SearchFetchError('Too big', 'ERR_TOO_BIG'))
+              chunks.push(chunk)
+            })
+            res.on('end', () => finish(resolve, { status: res.statusCode, url: current, type, bytes: Buffer.concat(chunks.map((c) => Buffer.from(c))) }))
+            res.on('error', fail)
+            res.on('aborted', () => fail(new SearchFetchError('The page stopped sending', 'ERR_ABORTED')))
+            return
+          }
+          res.on('data', (chunk) => {
+            if (settled) return
+            const room = maxBytes - size
+            chunks.push(chunk.byteLength > room ? chunk.subarray(0, room) : chunk)
+            size += Math.min(chunk.byteLength, room)
+            if (size >= maxBytes) {
+              finish(resolve, { status: res.statusCode, url: current, type, text: decode(chunks, size, type) })
+              try { own.abort() } catch {}
+            }
+          })
+          res.on('end', () => finish(resolve, { status: res.statusCode, url: current, type, text: decode(chunks, size, type) }))
+          res.on('error', fail)
+          res.on('aborted', () => fail(new SearchFetchError('The page stopped sending', 'ERR_ABORTED')))
+        })
+        own.on('error', (err) => { if (!redirected) fail(err) })
+        own.on('abort', () => { if (!redirected) finish(reject, stopped(signal)) })
+        if (payload !== undefined) own.write(payload)
+        own.end()
+      }
+      send(first, method, body)
     })
   }
 }
@@ -224,7 +266,11 @@ function shownStep (step) {
 // { search: { step, ... } } values while it searches, then { search: { step:
 // 'done', searched, queries, sources, reason } }, then the answer's deltas
 // from answer(messages). chatOnce(messages, opts) gives a whole reply's text.
-export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars }) {
+// strict: a question sent with web search off, searched only when it needs
+// the web (the SDK's webSearch strict). listen(tell) hands the caller a way
+// to put values in the stream while the search runs, such as { waiting }
+// while the model's short replies wait for another answer to finish.
+export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, listen = null }) {
   const queue = []
   let wake = null
   let done = false
@@ -235,8 +281,13 @@ export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText
     wake = null
     w?.()
   }
+  listen?.((value) => {
+    if (done || !value || typeof value !== 'object') return
+    queue.push(value)
+    poke()
+  })
   const room = Number.isFinite(maxChars) && maxChars > 0 ? { maxChars: Math.floor(maxChars) } : {}
-  const run = webSearch({ messages, chat: chatOnce, fetchText, signal, date, ...room, onStep: (step) => { queue.push({ search: shownStep(step) }); poke() } })
+  const run = webSearch({ messages, chat: chatOnce, fetchText, signal, date, strict: strict === true, ...room, onStep: (step) => { queue.push({ search: shownStep(step) }); poke() } })
     .then((r) => { result = r }, (err) => { failure = err })
     .finally(() => { done = true; poke() })
   for (;;) {
@@ -277,4 +328,144 @@ export function sourceRoom (messages, { contextTokens = 8192, answerTokens = 204
   const used = Math.ceil(chars / 3) + pictures * 1000 + answerTokens + 512
   const left = (contextTokens - used) * 3
   return Math.max(MIN_SOURCE_CHARS, Math.min(MAX_SOURCE_CHARS, left))
+}
+
+// --- Site icons and maps, for AI Chat's sources and place questions ---
+//
+// Fetched here with the same fetcher as the search (no cookies, public
+// addresses only, through a VPN extension's proxy), checked to be raster
+// pictures, and handed to the page as data: URLs, so the page itself loads
+// nothing from the web. Kept in memory for the session.
+
+export const MAX_TILE_BYTES = 256 * 1024
+const MAX_JSON_BYTES = 256 * 1024
+const ICON_TYPES = /^image\/(png|x-icon|vnd\.microsoft\.icon|gif|jpeg|webp)\b/i
+const PNG = /^image\/png\b/i
+const JSON_TYPE = /^application\/(json|geo\+json)\b/i
+export const MAX_ICON_HOSTS = 12
+const MAP_WIDTH = 400
+const MAP_HEIGHT = 200
+
+// OpenStreetMap asks every app to name itself.
+export function osmUserAgent (version = appVersion()) {
+  return `PeerSky/${version} (+https://peersky.p2plabs.xyz)`
+}
+
+function appVersion () {
+  try {
+    const v = app?.getVersion?.()
+    return typeof v === 'string' && /^[\w.+-]{1,40}$/.test(v) ? v : '0'
+  } catch {
+    return '0'
+  }
+}
+
+// A bounded cache of promises, oldest out first. A lookup that failed on
+// the way (not one that found nothing) is forgotten, so it can be asked
+// again later.
+function cache (max) {
+  const map = new Map()
+  return (key, make) => {
+    if (map.has(key)) {
+      const hit = map.get(key)
+      map.delete(key)
+      map.set(key, hit)
+      return hit
+    }
+    const value = make().catch((err) => {
+      if (map.get(key) === value) map.delete(key)
+      throw err
+    })
+    map.set(key, value)
+    while (map.size > max) map.delete(map.keys().next().value)
+    return value
+  }
+}
+
+// At most `limit` of the calls run at a time.
+async function inTurns (items, limit, fn) {
+  const out = new Array(items.length)
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await fn(items[i], i)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
+}
+
+function timeout (ms) {
+  return AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined
+}
+
+/**
+ * Site icons and place maps for AI Chat. fetchText is makeSearchFetch's.
+ * @returns {{ icons: (hosts: string[]) => Promise<Object<string, string|null>>,
+ *   map: (question: string) => Promise<object|null> }}
+ */
+export function makeWebMedia ({ fetchText, userAgent = osmUserAgent(), maxIcons = 500, maxPlaces = 200, maxTiles = 300 } = {}) {
+  const icons = cache(maxIcons)
+  const places = cache(maxPlaces)
+  const tiles = cache(maxTiles)
+  // Nominatim: one request a second, in order.
+  const geocode = oneAtATime((url, options) => fetchText(url, options))
+  const osm = { 'User-Agent': userAgent }
+
+  const icon = (host) => icons(host, async () => {
+    const url = faviconUrl(host)
+    if (!url) return null
+    const res = await fetchText(url, { read: 'bytes', types: ICON_TYPES, maxBytes: MAX_ICON_BYTES, accept: 'image/png,image/x-icon,image/*;q=0.8', signal: timeout(8000) })
+      .catch((err) => { if (err?.code === 'ERR_TOO_BIG') return null; throw err })
+    if (!res || res.status !== 200 || !res.bytes) return null
+    return imageDataUrl(res.type, res.bytes)
+  })
+
+  const spot = (place) => places(place.toLowerCase(), async () => {
+    const { url, headers } = nominatimRequest(place)
+    const res = await geocode(url, { types: JSON_TYPE, maxBytes: MAX_JSON_BYTES, accept: 'application/json', headers: { ...headers, ...osm }, cache: 'default', signal: timeout(10000) })
+    if (res.status !== 200) throw new SearchFetchError(`Nominatim answered ${res.status}`, 'ERR_STATUS')
+    return parseNominatim(res.text)
+  })
+
+  const tile = (url) => tiles(url, async () => {
+    const res = await fetchText(url, { read: 'bytes', types: PNG, maxBytes: MAX_TILE_BYTES, accept: 'image/png', headers: osm, cache: 'default', signal: timeout(10000) })
+    if (res.status !== 200 || !res.bytes) throw new SearchFetchError(`Tile answered ${res.status}`, 'ERR_STATUS')
+    return imageDataUrl(res.type, res.bytes, { types: ['image/png'], maxBytes: MAX_TILE_BYTES })
+  })
+
+  return {
+    // { host: data URL or null } for up to MAX_ICON_HOSTS hosts.
+    async icons (hosts) {
+      const list = [...new Set((Array.isArray(hosts) ? hosts : []).filter((h) => typeof h === 'string' && h.length <= 253).map((h) => h.toLowerCase()))].slice(0, MAX_ICON_HOSTS)
+      const got = await inTurns(list, 4, (h) => icon(h).catch(() => null))
+      return Object.fromEntries(list.map((h, i) => [h, got[i] || null]))
+    },
+    // A map for a place question, or null: not one, not found, or no tile
+    // could be fetched. Two tiles at a time, as OpenStreetMap asks.
+    async map (question) {
+      const asked = askedForPlace(question)
+      if (!asked) return null
+      const found = await spot(asked.place).catch(() => null)
+      if (!found) return null
+      const view = mapTiles(found, { width: MAP_WIDTH, height: MAP_HEIGHT })
+      const drawn = await inTurns(view.tiles, 2, (t) => tile(t.url).catch(() => null))
+      const shown = view.tiles.map((t, i) => drawn[i] && { left: t.left, top: t.top, src: drawn[i] }).filter(Boolean)
+      if (!shown.length) return null
+      return {
+        place: asked.place,
+        name: found.name || asked.place,
+        label: found.label,
+        // The place found, with its area, so the full map opens on it.
+        link: duckDuckGoMapsUrl(mapsSearch(asked, found)),
+        attribution: OSM_ATTRIBUTION,
+        copyright: OSM_COPYRIGHT_URL,
+        width: view.width,
+        height: view.height,
+        pin: view.pin,
+        tiles: shown
+      }
+    }
+  }
 }

@@ -3,6 +3,7 @@
 // <dir>/sdk.jsonl, where the test reads it, and answers by what it is sent: a
 // chat that says 'fail' fails, one that says 'wait' runs until it is stopped,
 // one that says 'recover' moves to another device halfway, one that says
+// 'queue' waits for room first, one that says
 // 'picture' finds no model for it, and an invite to 'crash' throws where no
 // call can catch it. A plan for model 'auto' picks a model as the SDK does,
 // and one for 'from-disk' reads part of it from disk.
@@ -69,6 +70,34 @@ class FakeMesh extends EventEmitter {
     this.options = options
     this.engine = engine
     this.note = note
+    // The worker's picture hook, when it makes pictures: { models(), generate() }.
+    this.images = options.images || null
+  }
+
+  advertise () { this.note('advertise') }
+
+  // As the SDK lists them: this device's picture models, and Studio's.
+  imageModels () {
+    const local = this.images ? this.images.models().map((m) => ({ ...m, local: true, peers: [] })) : []
+    return [...local, { id: 'flux2-klein-4b', name: 'FLUX.2 klein 4B', local: false, peers: [{ id: 'b'.repeat(64), name: 'Studio' }] }]
+  }
+
+  // A picture with this device's hook when it has one, the way the SDK runs
+  // it: route, progress, then the PNG. Without one, Studio makes a 1x1 one.
+  async * image (request, { signal } = {}) {
+    this.note('image', request)
+    if (this.images && this.images.models().length) {
+      yield { route: { mode: 'image', executor: 'c'.repeat(64), executorName: this.options.name, local: true } }
+      const progress = []
+      const result = await this.images.generate({ prompt: request.prompt, width: request.width, height: request.height, steps: request.steps }, { signal, onProgress: (p) => progress.push(p) })
+      for (const p of progress) yield { progress: p }
+      return { png: result.png, mime: 'image/png', model: result.model, width: request.width, height: request.height, route: { mode: 'image', local: true } }
+    }
+    if (request.prompt === 'nobody') throw new MeshError('None of your devices can make pictures', 'ERR_NO_ROUTE', { plan: { ok: false, cause: 'no-images' } })
+    yield { route: { mode: 'image', executor: 'b'.repeat(64), executorName: 'Studio', local: false } }
+    yield { progress: { phase: 'steps', step: 1, steps: 1 } }
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b55', 'hex')
+    return { png, mime: 'image/png', width: 1, height: 1, model: 'sdxs-512', route: { mode: 'image', executor: 'b'.repeat(64), executorName: 'Studio', local: false } }
   }
 
   status () {
@@ -155,6 +184,17 @@ class FakeMesh extends EventEmitter {
   async * chat (request, { signal }) {
     this.note('chat', request)
     const text = request.body?.messages?.at(-1)?.content
+    if (text === 'queue') {
+      // Two answers ahead of it hold the memory its model needs: it waits,
+      // then runs, as the SDK says it.
+      yield { delta: {}, waiting: { reason: 'memory', ahead: 1 } }
+      yield { delta: {}, waiting: { reason: 'memory', ahead: 0 } }
+      yield { delta: {}, waiting: false }
+      const route = { mode: 'delegate', executorName: 'This Mac', stages: [], devices: [{ id: 'a'.repeat(64), name: 'This Mac', bytes: 3328599654, self: true }] }
+      yield { delta: {}, route }
+      yield { delta: { content: 'Hi' } }
+      return { finish_reason: 'stop', route }
+    }
     yield { delta: {}, route: { mode: 'delegate', executorName: 'This Mac', stages: [] } }
     if (text === 'fail') {
       this.engine.emit('instance', { model: 'a'.repeat(64), key: 'local', state: 'failed', error: new Error('out of memory') })
