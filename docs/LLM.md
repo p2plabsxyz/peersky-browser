@@ -364,9 +364,27 @@ the page or pasted:
 Each file is read up to 64 MB, and the message box holds at most 4 million
 characters of text and 64 MB of pictures. When a question goes, its files
 fit what the model reads at once (`contextTokens` below), the smallest
-first, and a long text file is cut to the room left. A question that may go
-to another device stays under the 4 MB such a request may carry. The files
-that did not fit are named under the question.
+first. A long text file that does not fit whole gives the parts that matter
+(`attachments.js` `pickPassages`): its start (title and abstract, up to 30%
+of its room), then the passages that best match the question by a simple
+word match, no model call, in reading order with `[...]` where text was left
+out and `[Page N]` where a page starts. A question with no words to match,
+such as "summarize this", gets passages from across the file, a summary or
+conclusions first. Several long files share the room evenly, and a PDF's
+pages as pictures come only after all the text. A file from an earlier
+message gives the parts that match the question being answered. A question
+that may go to another device stays under the 4 MB such a request may
+carry.
+
+Under the question, one short line each says what the model did not see
+whole: "This PDF is long, so the model read the parts that best match your
+question (about 3 of 9 pages).", the files that did not fit (each named
+once), and pictures of a PDF's pages that did not fit. When the model runs
+on this computer, was made for at least twice its Context length, and the
+memory for the bigger cache is free with room to spare, the line adds
+"Your model and this computer can read more at once: raise Context length to
+32,768 in Settings > AI / LLMs." (`llm-model-info` `moreContext`, at most
+four times Context length and 131,072). PeerSky never raises it by itself.
 
 The model menu at the bottom left of the message box lists Automatic, then
 each model with where it is, and marks the ones that read pictures. AI Chat
@@ -389,6 +407,25 @@ A message sent while an answer comes starts the answer over when the model
 has not begun writing it, so one answer covers both. Once it writes, the
 message waits, marked Queued, and gets the next answer. Stop ends the answer
 and leaves waiting messages unanswered.
+
+Each chat keeps its own things (`chats.js`): the files in its message box,
+its draft (localStorage `ai-chat-draft-<chat id>`; a ghost chat's only while
+the page is open), its queued messages and its answer on the way. Switching
+chats shows only that chat's; an empty new chat, which is not in the list,
+leaves its files and draft for the next new chat. An answer is built from its own chat's
+messages, and one that finishes while the person is in another chat is
+saved to its own chat; messages that waited there get their answer when the
+person comes back. A message whose files were still being read stays in its
+own box when the person switches before they are.
+
+Models run on the person's own devices, so answers can take longer than
+with cloud AI, and the line under a new chat says so. When no words have
+come 10 seconds after sending (20 seconds for the first answer on the page,
+another model or none for 5 minutes, while the model may be loading), a
+quiet line under Thinking says "Local models run on your devices, so this
+can take a little longer. Thanks for waiting." until the first words come.
+It does not show while an answer waits for another one, for pictures or
+audio being made, or with another AI server than PeerSky's own engine.
 
 The ghost button at the top starts a chat that is not saved, in the page or
 in LLM memory, and for which memory is not read. It shows only in a new,

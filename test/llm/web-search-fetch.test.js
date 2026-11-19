@@ -519,6 +519,8 @@ describe('AI Chat web search: pictures', function () {
   })
 
   it('asks Nominatim one place a second', async function () {
+    // Three places take two seconds at least.
+    this.timeout(6000)
     const routes = { ...tiles() }
     for (const name of ['Lisbon', 'Porto', 'Faro']) routes[`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${name}`] = { headers: { 'content-type': ['application/json'] }, chunks: [PLACE] }
     const { request, web } = await media(routes)

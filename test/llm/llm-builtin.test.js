@@ -5,6 +5,7 @@
 
 import { expect } from 'chai'
 import { EventEmitter } from 'events'
+import fs from 'fs'
 import http from 'http'
 import esmock from 'esmock'
 
@@ -826,5 +827,40 @@ describe('window.llm on another server', function () {
       expect(mesh.plans, String(provider)).to.have.length(0)
     }
     expect(ollama.seen).to.include('POST /v1/chat/completions')
+  })
+})
+
+describe('AI Chat: when a model could read more at once', function () {
+  after(purgeLoaded)
+  const GiB = 1024 ** 3
+  const ID = 'a'.repeat(64)
+  const plan = { route: { local: true }, model: { id: ID } }
+  // A model made for 262,144 tokens, 64 KiB of cache per token.
+  const index = async () => [{ id: 'b'.repeat(64), ctx: 4096, kv: 1 }, { id: ID, ctx: 262144, kv: 64 * 1024 }]
+
+  it('says four times Context length when the model was made for it and memory is free for its cache', async function () {
+    const { module } = await loadLLM()
+    expect(await module.moreContextFor(plan, 8192, { readIndex: index, freeMemory: () => 16 * GiB })).to.equal(32768)
+    expect(await module.moreContextFor(plan, 32768, { readIndex: index, freeMemory: () => 64 * GiB })).to.equal(module.MAX_SUGGESTED_CONTEXT)
+  })
+
+  it('says nothing when memory is short, the model was not made for more, or it runs elsewhere', async function () {
+    const { module } = await loadLLM()
+    // 24,576 more tokens need 1.5 GiB of cache: twice that and a gigabyte must be free.
+    expect(await module.moreContextFor(plan, 8192, { readIndex: index, freeMemory: () => 3.9 * GiB })).to.equal(0)
+    expect(await module.moreContextFor(plan, 8192, { readIndex: index, freeMemory: () => 4.1 * GiB })).to.equal(32768)
+    // Not twice as much: nothing to gain worth saying.
+    expect(await module.moreContextFor({ ...plan, model: { id: 'b'.repeat(64) } }, 4096, { readIndex: index, freeMemory: () => 64 * GiB })).to.equal(0)
+    expect(await module.moreContextFor({ ...plan, route: { local: false } }, 8192, { readIndex: index, freeMemory: () => 64 * GiB })).to.equal(0)
+    expect(await module.moreContextFor(plan, 8192, { readIndex: async () => [], freeMemory: () => 64 * GiB })).to.equal(0)
+    expect(await module.moreContextFor(plan, 8192, { readIndex: async () => { throw new Error('no index') }, freeMemory: () => 64 * GiB })).to.equal(0)
+    expect(await module.moreContextFor(plan, 8192, { readIndex: async () => [{ id: ID, ctx: 'big', kv: 1 }], freeMemory: () => 64 * GiB })).to.equal(0)
+    expect(await module.moreContextFor(null, 8192)).to.equal(0)
+  })
+
+  it('tells AI Chat in the model info, never raising Context length by itself', function () {
+    const src = fs.readFileSync(new URL('../../src/llm/index.js', import.meta.url), 'utf8')
+    expect(src).to.include('const more = await moreContextFor(plan, info.contextTokens)\n        if (more) info.moreContext = more')
+    expect(src.slice(src.indexOf('export async function moreContextFor'), src.indexOf('async function readModelIndex'))).to.not.match(/saveSettings|contextLength\s*=/)
   })
 })

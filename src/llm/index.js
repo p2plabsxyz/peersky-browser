@@ -1,6 +1,9 @@
 // Handles LLM API with streaming support for chat and completion
 import settingsManager from '../settings-manager.js'
 import { ipcMain, dialog, shell } from 'electron'
+import os from 'os'
+import path from 'path'
+import { promises as fsp } from 'fs'
 import { Agent, fetch as undiciFetch } from 'undici'
 import { mayUseLLM } from './access.js'
 import { withPeerskyHelp } from './help.js'
@@ -293,6 +296,45 @@ function modelPlace (peers) {
   return named.length === 1 ? named[0] : `${named[0]} and ${named.length - 1} more`
 }
 
+// How many tokens the model a plan runs could read at once, when that is
+// at least twice Context length and fits: the model was made for it, and it
+// runs on this computer with memory to spare for the bigger cache. 0 when
+// not, or not known (another device's memory is not known here). AI Chat
+// says so when a long file did not fit; nothing is raised by itself.
+export const MAX_SUGGESTED_CONTEXT = 131072
+export async function moreContextFor (plan, current, { readIndex = readModelIndex, freeMemory = availableMemory } = {}) {
+  try {
+    if (!plan?.route?.local || typeof plan.model?.id !== 'string') return 0
+    const entry = (await readIndex()).find((m) => m?.id === plan.model.id)
+    const trained = Number(entry?.ctx)
+    const kv = Number(entry?.kv)
+    if (!Number.isFinite(trained) || !Number.isFinite(kv) || kv <= 0) return 0
+    const target = Math.min(trained, current * 4, MAX_SUGGESTED_CONTEXT)
+    if (target < current * 2) return 0
+    // Twice the extra cache, and a gigabyte, must stay free.
+    return freeMemory() > kv * (target - current) * 2 + 1024 ** 3 ? target : 0
+  } catch {
+    return 0
+  }
+}
+
+// Memory free for a bigger cache. Node's figure counts what the system
+// hands back on demand (file cache), which os.freemem() leaves out on macOS.
+function availableMemory () {
+  const available = typeof process.availableMemory === 'function' ? process.availableMemory() : 0
+  return available > 0 ? Math.min(available, os.totalmem()) : os.freemem()
+}
+
+// The models on this computer as the AI mesh keeps them: each with its own
+// context (ctx) and cache bytes per token (kv).
+async function readModelIndex () {
+  const { app } = await import('electron')
+  const file = path.join(app.getPath('userData'), 'ai-mesh', 'models', 'index.json')
+  const data = JSON.parse(await fsp.readFile(file, 'utf8'))
+  const list = Array.isArray(data) ? data : Array.isArray(data?.models) ? data.models : Object.values(data?.models || {})
+  return list.filter((m) => m && typeof m === 'object')
+}
+
 ipcMain.handle('llm-model-info', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return { model: '', vision: false }
@@ -312,8 +354,10 @@ ipcMain.handle('llm-model-info', async (event, args) => {
         info.route = plan.route
         if (plan.elsewhere === true) info.elsewhere = true
         // How much the model reads at once, so AI Chat can tell which
-        // files fit.
+        // files fit, and how much more it could.
         info.contextTokens = contextTokensOf(settings)
+        const more = await moreContextFor(plan, info.contextTokens)
+        if (more) info.moreContext = more
       }
       return info
     } catch {
