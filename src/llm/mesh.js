@@ -90,6 +90,14 @@ function settings () {
   return settingsManager.settings || {}
 }
 
+// Why this computer lends nothing, for the person's other devices to show:
+// turned off, or on battery with "Only when plugged in" on.
+function lendWhy (m) {
+  if (m.share === false) return { why: 'off' }
+  if (m.pluggedInOnly === true && onBattery) return { why: 'battery' }
+  return {}
+}
+
 export function workerConfig (all = settings()) {
   const m = all.aiMesh || {}
   const lending = m.share !== false && !(m.pluggedInOnly === true && onBattery)
@@ -100,7 +108,7 @@ export function workerConfig (all = settings()) {
     app: `peersky-desktop/${app.getVersion()}`,
     network: !!m.enabled,
     lanPort: Number(process.env.PEERSKY_MESH_LAN_PORT) || DEFAULT_MESH_LAN_PORT,
-    share: { enabled: lending, stage: m.shareStage !== false, memoryLimit: (m.memoryLimitGB || 0) * GiB },
+    share: { enabled: lending, stage: m.shareStage !== false, memoryLimit: (m.memoryLimitGB || 0) * GiB, ...lendWhy(m) },
     public: {
       enabled: !!m.enabled && !!(m.publicUse || m.publicServe),
       use: !!m.publicUse,

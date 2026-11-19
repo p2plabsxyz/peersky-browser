@@ -286,13 +286,26 @@ function modelsText (models) {
   return `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`
 }
 
+// Why a device lends nothing, as its adverts say (the SDK's LEND_WHY).
+const NOT_LENDING = Object.freeze({
+  off: 'turned off',
+  battery: 'on battery',
+  'low-power': 'Low Power Mode',
+  hot: 'too warm',
+  closed: 'app not open',
+  memory: 'memory is short',
+  'no-model': 'no model',
+  'no-engine': 'no AI engine'
+})
+
 // A row in the device list. self: this computer, from the status itself.
 export function describeDevice (peer, { self = false } = {}) {
   const memory = peer?.memory || {}
   const total = Number.isFinite(memory.total) ? memory.total : 0
   const budget = Number.isFinite(memory.budget) ? memory.budget : 0
   const lends = self ? !!peer?.lends : !!(peer?.roles?.delegate || peer?.roles?.stage)
-  const lending = lends ? (budget > 0 ? `Lends ${formatBytes(budget)}` : 'Lends memory') : 'Not lending'
+  const why = Object.hasOwn(NOT_LENDING, peer?.why) ? NOT_LENDING[peer.why] : ''
+  const lending = lends ? (budget > 0 ? `Lends ${formatBytes(budget)}` : 'Lends memory') : why ? `Not lending: ${why}` : 'Not lending'
   const parts = [
     total > 0 ? { text: formatBytes(total) } : null,
     { text: lending, lends },
@@ -326,6 +339,7 @@ export function meshDevices (status, { name = '' } = {}) {
     name: name || status?.name || status?.device,
     memory: { total: local.memory?.total, budget: share.budget },
     lends: !!share.enabled,
+    why: share.why,
     models
   }, { self: true })
   const peers = (Array.isArray(status?.peers) ? status.peers : [])

@@ -888,7 +888,8 @@ describe('the AI mesh in the main process', function () {
       m.mesh.setupAiMeshIpc()
       // The status that starts the worker already knows the power state.
       expect(await m.handle('ai-mesh-status')).to.include({ running: true, onBattery: true })
-      expect(m.child().sent[0].config.share.enabled).to.equal(false)
+      // And says why, for the person's other devices to show.
+      expect(m.child().sent[0].config.share).to.deep.equal({ enabled: false, stage: true, memoryLimit: 0, why: 'battery' })
 
       // Plugged in: the running worker hears at once.
       m.power.onBattery = false
@@ -902,6 +903,9 @@ describe('the AI mesh in the main process', function () {
       m.power.emit('on-battery')
       await until(() => m.calls('configure').length === 2, 'the second configure call')
       expect(m.calls('configure')[1].args[0].share.enabled).to.equal(true)
+      expect(m.calls('configure')[1].args[0].share.why).to.equal(undefined)
+      // Lending turned off: off.
+      expect(m.mesh.workerConfig({ ...m.env.settings, aiMesh: { ...m.env.settings.aiMesh, share: false } }).share.why).to.equal('off')
       // A power event that changes nothing sends nothing.
       m.power.emit('on-battery')
       await new Promise((resolve) => setImmediate(resolve))

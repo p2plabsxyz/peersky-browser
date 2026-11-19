@@ -486,6 +486,26 @@ describe('Settings, AI: the mesh\'s devices', function () {
     expect(describeDevice({})).to.include({ name: 'Unnamed device', details: 'Not lending · No models', latency: '' })
   })
 
+  it('says why a device lends nothing, when it says', function () {
+    const iphone = { name: 'iPhone', memory: { total: 8 * GiB }, roles: { delegate: false, stage: false }, models: [] }
+    const said = (why) => describeDevice({ ...iphone, why }).parts[1]
+    expect(said('battery')).to.deep.equal({ text: 'Not lending: on battery', lends: false })
+    expect(said('low-power').text).to.equal('Not lending: Low Power Mode')
+    expect(said('hot').text).to.equal('Not lending: too warm')
+    expect(said('closed').text).to.equal('Not lending: app not open')
+    expect(said('off').text).to.equal('Not lending: turned off')
+    expect(said('memory').text).to.equal('Not lending: memory is short')
+    // Nothing, or a word it does not know: no reason.
+    expect(said(null).text).to.equal('Not lending')
+    expect(said('<b>hi</b>').text).to.equal('Not lending')
+    expect(said('constructor').text).to.equal('Not lending')
+    // A device that lends has no reason to give.
+    expect(describeDevice({ ...iphone, roles: { delegate: true }, why: 'battery' }).parts[1].text).to.equal('Lends memory')
+    // This computer, from its own status.
+    const [self] = meshDevices({ id: 'me', name: 'MacBook', share: { enabled: false, why: 'battery' }, local: { memory: { total: 16 * GiB } } })
+    expect(self.details).to.equal('16 GB · Not lending: on battery · No models')
+  })
+
   it('lists this computer first, and leaves strangers on the public mesh out', function () {
     const status = {
       id: 'me',
