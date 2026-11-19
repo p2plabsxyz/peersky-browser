@@ -22,6 +22,8 @@ describe('Protocol and extension security guardrails', function () {
     expect(mainJs).to.match(/webPreferences\.nodeIntegration\s*=\s*false/)
     expect(mainJs).to.match(/webPreferences\.contextIsolation\s*=\s*true/)
     expect(mainJs).to.match(/webPreferences\.sandbox\s*=\s*true/)
+    // Pages that name no character set (Agregore's examples) read as UTF-8.
+    expect(mainJs).to.match(/webPreferences\.defaultEncoding\s*=\s*'UTF-8'/)
 
     const ipfsHandlerJs = await readFile('src/protocols/ipfs-handler.js', 'utf8')
     expect(ipfsHandlerJs).to.match(/enforceExtensionWritePolicy/)

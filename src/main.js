@@ -640,6 +640,9 @@ app.whenReady().then(async () => {
       webPreferences.nodeIntegration = false
       webPreferences.contextIsolation = true
       webPreferences.sandbox = true
+      // A page that names no character set is read as UTF-8, as nearly every
+      // page is today, not as Latin-1.
+      webPreferences.defaultEncoding = 'UTF-8'
     })
   })
 
