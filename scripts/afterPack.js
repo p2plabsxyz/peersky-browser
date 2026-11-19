@@ -24,7 +24,8 @@ import {
 import { llamaPlatform, loadLlamaSdk } from './fetch-llama.js'
 import { SD_ASSETS } from '../src/llm/image/catalog.js'
 import { findSd, sdPlatform } from '../src/llm/image/binaries.js'
-import { nativePackages, voiceSupport } from '../src/llm/voice/catalog.js'
+import { PACKS, nativePackages, voiceSupport } from '../src/llm/voice/catalog.js'
+import { createHash } from 'node:crypto'
 
 // The first bytes of a file, enough for any of the headers below.
 function head (file, size = 64 * 1024) {
@@ -136,6 +137,21 @@ export default async function afterPack (context) {
   await checkLlama(resources, platform, ARCH_NAMES[context.arch])
   await checkSd(resources, platform, ARCH_NAMES[context.arch])
   checkVoiceNatives(root, platform, ARCH_NAMES[context.arch])
+  checkVoiceDetection(resources)
+}
+
+// Voice detection ships in Resources/voice (extraResources from
+// assets/voice), outside the asar archive, where the native engine reads it
+// and src/llm/voice/index.js looks: the file the catalog pins, byte for byte.
+export function checkVoiceDetection (resources) {
+  const pin = PACKS['silero-vad'].files[0]
+  const file = path.join(resources, 'voice', pin.name)
+  if (!fs.existsSync(file)) throw new Error(`[afterPack] ${pin.name} is not in Resources/voice, voice mode would not hear when someone stops talking. Check the assets/voice extraResources entry for this platform in package.json.`)
+  const data = fs.readFileSync(file)
+  if (data.length !== pin.size || createHash('sha256').update(data).digest('hex') !== pin.sha256) {
+    throw new Error(`[afterPack] Resources/voice/${pin.name} is not the file the voice catalog pins`)
+  }
+  console.log(`[afterPack] ✓ Resources/voice carries ${pin.name}`)
 }
 
 // stable-diffusion.cpp for pictures, from extraResources: sd-cli where the

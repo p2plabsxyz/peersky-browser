@@ -20,7 +20,6 @@ const NON_SPEECH = /\[(BLANK_AUDIO|MUSIC|NOISE|SILENCE|INAUDIBLE)[^\]]*\]|\((mus
 export function createVoiceEngine ({ dir, loadSherpa, loadWhisper, threads = 4, idleMs = 5 * 60_000, log = () => {} }) {
   let stt = null // { pack, ctx }
   let tts = null // { pack, engine, phonemize }
-  let vadModel = null
   const vads = new Map()
   let nextVad = 1
   let idleTimer = null
@@ -174,10 +173,12 @@ export function createVoiceEngine ({ dir, loadSherpa, loadWhisper, threads = 4, 
   // Voice detection: feed 16 kHz PCM as it comes from the microphone and
   // hear back whether someone is talking and where each finished stretch of
   // speech starts and ends, in samples since the session began.
-  async function vadOpen ({ threshold = 0.5, minSilence = 0.6, minSpeech = 0.25, maxSpeech = 30 } = {}) {
+  // model: the file the main process picked (the one that ships with
+  // PeerSky, or a downloaded one); else the downloaded pack's.
+  async function vadOpen ({ threshold = 0.5, minSilence = 0.6, minSpeech = 0.25, maxSpeech = 30, model = null } = {}) {
     touch()
     const sherpa = await loadSherpa()
-    vadModel ??= file('silero-vad', 'silero_vad.onnx')
+    const vadModel = typeof model === 'string' && model ? model : file('silero-vad', 'silero_vad.onnx')
     const vad = new sherpa.Vad({
       sileroVad: { model: vadModel, threshold, minSilenceDuration: minSilence, minSpeechDuration: minSpeech, maxSpeechDuration: maxSpeech, windowSize: VAD_WINDOW },
       sampleRate: SAMPLE_RATE,

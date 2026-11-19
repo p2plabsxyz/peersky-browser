@@ -7,6 +7,8 @@
 // Nothing runs at import time.
 
 import { fork } from 'child_process'
+import { createHash } from 'crypto'
+import { readFile } from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { createRequire } from 'module'
@@ -44,6 +46,45 @@ const restarts = []
 
 export function dataDir () {
   return path.join(app.getPath('userData'), 'voice')
+}
+
+// Voice detection (Silero VAD, 644 KB, MIT) ships with PeerSky, so it never
+// has to be downloaded: Resources/voice in a packaged app (extraResources),
+// assets/voice in a development checkout. A file outside the asar archive,
+// as the native engine reads it itself.
+export function bundledVadFile () {
+  const name = PACKS['silero-vad'].files[0].name
+  if (app.isPackaged) return path.join(process.resourcesPath, 'voice', name)
+  return path.join(__dirname, '..', '..', '..', 'assets', 'voice', name)
+}
+
+let bundledVad = null
+
+// The bundled file when it is whole: its size and SHA-256 are the ones the
+// catalog pins. Checked once per run.
+function checkedBundledVad () {
+  if (!bundledVad) {
+    bundledVad = (async () => {
+      const file = bundledVadFile()
+      const pin = PACKS['silero-vad'].files[0]
+      try {
+        const data = await readFile(file)
+        if (data.length === pin.size && createHash('sha256').update(data).digest('hex') === pin.sha256) return file
+        log.warn('The voice detection model that ships with PeerSky does not match its checksum')
+      } catch {}
+      return null
+    })()
+  }
+  return bundledVad
+}
+
+// The voice detection model to use: the bundled one, else one an older
+// PeerSky downloaded into the profile, else null.
+export async function vadFile () {
+  const bundled = await checkedBundledVad()
+  if (bundled) return bundled
+  if (await isInstalled(dataDir(), 'silero-vad')) return path.join(dataDir(), 'silero-vad', PACKS['silero-vad'].files[0].name)
+  return null
 }
 
 // The browser's session and its login to a VPN extension's proxy, as for
@@ -204,6 +245,9 @@ export async function voiceStatus () {
       downloading: downloads.get(id)?.progress || null
     })
   }
+  // Voice detection ships with PeerSky: never something to get.
+  const vad = packs.find((p) => p.kind === 'vad')
+  if (vad && await checkedBundledVad()) Object.assign(vad, { installed: true, bundled: true })
   const support = voiceSupport({ release: os.release() })
   const available = enginesAvailable()
   return {
@@ -371,8 +415,9 @@ export function renderSample (voice) {
 }
 
 export async function startListening (options = {}) {
-  await needPack('silero-vad')
-  const id = await call('vadOpen', [options])
+  const model = await vadFile()
+  if (!model) throw fail('Voice detection is missing from this copy of PeerSky.', 'ERR_NOT_DOWNLOADED')
+  const id = await call('vadOpen', [{ ...options, model }])
   listening.add(id)
   return id
 }

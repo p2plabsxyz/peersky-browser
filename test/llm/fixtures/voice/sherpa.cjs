@@ -40,6 +40,7 @@ class OfflineTts {
 
 class Vad {
   constructor (config, seconds) {
+    Vad.last = this
     this.config = config
     this.windows = []
     this.speaking = false

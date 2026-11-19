@@ -1,8 +1,10 @@
-// Settings > AI / LLMs: Pictures and Voice. The picture models AI Chat makes
-// pictures with (electronAPI.aiImages, src/llm/image/ipc.js) and the voice
-// models (electronAPI.voice, src/llm/voice/ipc.js), all run on this
-// computer. settings.js saves the choices, from the hidden llm-image-model,
-// llm-stt-model and llm-voice fields; this file draws the rest.
+// Settings > AI / LLMs: Pictures and Voice, two closed rows in the model
+// area, each with one line on what is set, opening to its models. The
+// picture models AI Chat makes pictures with (electronAPI.aiImages,
+// src/llm/image/ipc.js) and the voice models (electronAPI.voice,
+// src/llm/voice/ipc.js), all run on this computer. settings.js saves the
+// choices, from the hidden llm-image-model, llm-stt-model and llm-voice
+// fields; this file draws the rest.
 //
 // Names, licenses and error messages come from the main process, so they
 // only ever go in as text, never as markup.
@@ -178,14 +180,30 @@ export function imageOptions (status, saved = '') {
   return { options, selected }
 }
 
-// What the picture model row under the select says.
+// What the select needs said under it, or '': the closed row already names
+// the model in use.
 export function imageHint (status) {
   if (!status) return ''
   const models = Array.isArray(status.models) ? status.models : []
   if (!models.some((m) => m?.installed)) return 'No picture model yet. Download one below.'
+  if (!models.some((m) => m?.id === status.selected)) return 'None of the models here fits this computer. Choose one to use it anyway.'
+  return ''
+}
+
+// The closed Pictures row's line: what AI Chat makes pictures with, or why
+// none. The first download under way shows instead.
+export function picturesLine (status, downloads = new Map()) {
+  if (!status) return ''
+  const models = Array.isArray(status.models) ? status.models : []
+  for (const [id, entry] of downloads) {
+    if (entry?.state !== 'downloading') continue
+    const m = models.find((x) => x?.id === id)
+    return `Downloading ${plain(m?.name, 60) || 'a model'}${entry.total > 0 ? `, ${progressPercent(entry)}%` : ''}`
+  }
+  if (!status.available) return status.reason === 'os-too-old' ? 'Needs macOS 26 or later' : 'Not on this kind of computer'
   const used = models.find((m) => m?.id === status.selected)
-  if (!used) return 'None of the models here fits this computer. Choose one to use it anyway.'
-  return status.available ? `AI Chat makes pictures with ${plain(used.name, 120)}.` : ''
+  if (used) return `${plain(used.name, 60)} on this computer`
+  return models.some((m) => m?.installed) ? 'No model that fits this computer' : 'No model yet'
 }
 
 export function imageNote (status) {
@@ -281,7 +299,8 @@ export function sampleVoice (voices, chosen, defaultVoice) {
   return v?.installed ? v.id : null
 }
 
-// What is missing for voice in AI Chat, as one line.
+// What is missing for voice in AI Chat, as one line. A speech to text model
+// and a voice are all it needs: voice detection ships with PeerSky.
 export function voiceSummary (status) {
   if (!status?.available) return ''
   const packs = Array.isArray(status.packs) ? status.packs : []
@@ -289,10 +308,38 @@ export function voiceSummary (status) {
   const missing = []
   if (!has('stt')) missing.push('a speech to text model')
   if (!has('tts')) missing.push('a voice')
-  if (!has('vad')) missing.push('Silero VAD')
   if (missing.length === 0) return 'Voice is ready in AI Chat.'
-  const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}`
-  return `For voice in AI Chat, download ${list}.`
+  return `For voice in AI Chat, download ${missing.join(' and ')}.`
+}
+
+const STT_SHORT = { 'whisper-base': 'Base', 'whisper-small': 'Small', 'whisper-turbo': 'Turbo' }
+
+// The speech to text model voice uses: the chosen one while it is here,
+// else the recommended one, else the first here, as src/llm/voice does.
+function sttInUse (packs, chosen, recommended) {
+  const here = packs.filter((p) => p?.kind === 'stt' && p.installed)
+  return here.find((p) => p.id === chosen) || here.find((p) => p.id === recommended) || here[0] || null
+}
+
+// The closed Voice row's line, as "Small + Female 4", or what is missing.
+// The first download under way shows instead.
+export function voiceLine (status, voices = [], { stt = '', voice = '' } = {}, downloads = new Map()) {
+  if (!status) return ''
+  const packs = Array.isArray(status.packs) ? status.packs : []
+  for (const [id, entry] of downloads) {
+    if (entry?.state !== 'downloading') continue
+    const p = packs.find((x) => x?.id === id)
+    return `Downloading ${plain(p?.name, 60) || 'a model'}${entry.total > 0 ? `, ${progressPercent(entry)}%` : ''}`
+  }
+  if (!status.available) return status.reason === 'os-too-old' ? 'Needs macOS 15 or later' : 'Not on this computer'
+  const s = sttInUse(packs, stt, status.recommended?.stt)
+  const v = sampleVoice(voices, voice, status.defaultVoice) || sampleVoice(voices, '', status.defaultVoice) ||
+    (Array.isArray(voices) ? voices.find((x) => x?.installed)?.id : null)
+  if (!s && !v) return 'Not set up yet'
+  if (!s) return 'No speech to text model yet'
+  if (!v) return 'No voice yet'
+  const named = voices.find((x) => x.id === v)
+  return `${STT_SHORT[s.id] || plain(s.name, 40)} + ${voiceLabel(named)}`
 }
 
 // Whether an IPC error is a download that was stopped on purpose.
@@ -533,6 +580,7 @@ function start () {
     setText('ai-image-note', status ? imageNote(status) : '')
     const rows = imageRows(status, state.imageDownloads)
     drawRows($('ai-image-list'), rows, imageNodes, { download: downloadImage, cancel: cancelImage, remove: removeImage })
+    setText('ai-pictures-line', picturesLine(status, state.imageDownloads))
   }
 
   async function downloadImage (id) {
@@ -586,13 +634,9 @@ function start () {
 
   function renderVoice () {
     const status = state.voice
-    const reason = status && !status.available ? voiceReasonText(status.reason) : ''
+    const reason = !voice ? 'Voice cannot be set up from this page.' : status && !status.available ? voiceReasonText(status.reason) : ''
     setText('ai-voice-reason', reason)
-    $('ai-voice-reason-row').hidden = !reason
-    if (!voice) {
-      setText('ai-voice-reason', 'Voice cannot be set up from this page.')
-      $('ai-voice-reason-row').hidden = false
-    }
+    $('ai-voice-reason').hidden = !reason
 
     const stt = $('ai-stt-select')
     const savedStt = $('llm-stt-model').value || ''
@@ -610,9 +654,11 @@ function start () {
     renderPlay()
 
     const withChoice = status ? { ...status, chosen: { stt: savedStt, voice: savedVoice } } : status
-    drawRows($('ai-stt-list'), packRows(withChoice, ['stt', 'vad'], state.voiceDownloads), sttNodes, voiceActions)
+    // Voice detection ships with PeerSky: no row for it.
+    drawRows($('ai-stt-list'), packRows(withChoice, ['stt'], state.voiceDownloads), sttNodes, voiceActions)
     drawRows($('ai-tts-list'), packRows(withChoice, ['tts'], state.voiceDownloads), ttsNodes, voiceActions)
     setText('ai-voice-summary', voiceSummary(status))
+    setText('ai-voice-line', voiceLine(status, state.voices, { stt: savedStt, voice: savedVoice }, state.voiceDownloads))
   }
 
   function renderPlay () {
@@ -754,6 +800,30 @@ function start () {
     }
   }
 
+  // The rows sit in the built-in engine's model area, and under the other
+  // server's fields while that is the engine: pictures and voice run here
+  // with either.
+  function place (provider) {
+    const media = $('ai-media')
+    const home = $('ai-models-error')?.closest('.settings-section')
+    const target = provider === 'custom' ? $('ai-media-custom-slot') : home
+    if (target && media.parentElement !== target) target.append(media)
+  }
+
+  // Open or closed, for this session only.
+  const OPEN_KEY = 'peersky-settings-ai-media-open'
+  function rememberOpen () {
+    try {
+      sessionStorage.setItem(OPEN_KEY, JSON.stringify({ pictures: $('ai-pictures').open, voice: $('ai-voice').open }))
+    } catch (_) {}
+  }
+  try {
+    const was = JSON.parse(sessionStorage.getItem(OPEN_KEY) || '{}')
+    if (was.pictures === true) $('ai-pictures').open = true
+    if (was.voice === true) $('ai-voice').open = true
+  } catch (_) {}
+  for (const id of ['ai-pictures', 'ai-voice']) $(id).addEventListener('toggle', rememberOpen)
+
   $('ai-image-select').addEventListener('change', (event) => {
     choose('llm-image-model', event.target.value)
     renderImages()
@@ -771,10 +841,12 @@ function start () {
 
   // The saved choices are in once settings.js has loaded them; which picture
   // model AI Chat uses is asked again once they are saved.
-  document.addEventListener('llm-settings-loaded', () => {
+  document.addEventListener('llm-settings-loaded', (event) => {
+    place(event.detail?.provider)
     renderImages()
     renderVoice()
   })
+  $('llm-provider')?.addEventListener('change', (event) => place(event.target.value))
   document.addEventListener('llm-settings-saved', () => {
     if (live) refreshImages()
   })
@@ -789,6 +861,7 @@ function start () {
     stopSample()
   })
 
+  place($('llm-provider')?.value)
   renderImages()
   renderVoice()
   updateLive()

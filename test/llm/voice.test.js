@@ -246,6 +246,15 @@ describe('voice: the engines', function () {
     expect(fakeSherpa.made[0].calls).to.have.length(1)
   })
 
+  it('hears with the voice detection file it is given, else the downloaded one', async function () {
+    const a = await engine.vadOpen({ model: '/app/Resources/voice/silero_vad.onnx' })
+    expect(fakeSherpa.Vad.last.config.sileroVad.model).to.equal('/app/Resources/voice/silero_vad.onnx')
+    const b = await engine.vadOpen({})
+    expect(fakeSherpa.Vad.last.config.sileroVad.model).to.equal(path.join(dir, 'silero-vad', 'silero_vad.onnx'))
+    engine.vadClose(a)
+    engine.vadClose(b)
+  })
+
   it('hears speech start and end in microphone chunks of any size', async function () {
     const id = await engine.vadOpen({})
     const quiet = new Int16Array(1000)
@@ -518,7 +527,7 @@ class FakeWorker extends EventEmitter {
   kill () { this.exit(null) }
 }
 
-async function loadVoice ({ engines = true } = {}) {
+async function loadVoice ({ engines = true, packaged = false } = {}) {
   const userData = await tempDir()
   const env = { answers: { transcribe: (args) => ({ text: `got ${args.pcm.length}`, language: args.language }), vadOpen: 1, vadFeed: { speaking: true, segments: [] }, vadClose: { segments: [] }, unload: true }, forks: [] }
   const voice = await esmock('../../src/llm/voice/index.js', {
@@ -526,7 +535,7 @@ async function loadVoice ({ engines = true } = {}) {
     module: { createRequire: () => ({ resolve: (name) => { if (!engines) throw new Error(`Cannot find ${name}`); return name } }) },
     '../../src/logger.js': { createLogger: () => ({ debug () {}, info () {}, warn () {}, error () {} }) }
   }, {
-    electron: { app: { getPath: () => userData, getLocale: () => 'en-US' }, net: { request: () => { throw new Error('real net used') } }, session: { defaultSession: {} } }
+    electron: { app: { getPath: () => userData, getLocale: () => 'en-US', isPackaged: packaged }, net: { request: () => { throw new Error('real net used') } }, session: { defaultSession: {} } }
   })
   const install = async (id) => {
     const dir = path.join(userData, 'voice', id)
@@ -543,6 +552,65 @@ async function loadVoice ({ engines = true } = {}) {
   }
   return { voice, env, userData, install }
 }
+
+describe('voice: voice detection ships with PeerSky', function () {
+  const BUNDLED = fileURLToPath(new URL('../../assets/voice/silero_vad.onnx', import.meta.url))
+  const pin = PACKS['silero-vad'].files[0]
+  let saved
+  beforeEach(function () { saved = process.resourcesPath })
+  afterEach(function () { process.resourcesPath = saved })
+
+  it('is in the repository, byte for byte the file the catalog pins', async function () {
+    const data = await readFile(BUNDLED)
+    expect(data.length).to.equal(pin.size)
+    expect(sha(data)).to.equal(pin.sha256)
+  })
+
+  it('is ready with only speech to text and a voice downloaded, and listens with the bundled file', async function () {
+    // His Mac: whisper-small and supertonic-3 in the profile, no Silero VAD.
+    const { voice, env, install, userData } = await loadVoice()
+    await install('whisper-small')
+    await install('supertonic-3')
+    const status = await voice.voiceStatus()
+    expect(status.packs.find((p) => p.id === 'silero-vad')).to.include({ installed: true, bundled: true })
+    expect(existsSync(path.join(userData, 'voice', 'silero-vad'))).to.equal(false)
+    expect(await voice.vadFile()).to.equal(BUNDLED)
+    const id = await voice.startListening({ threshold: 0.5 })
+    expect(env.forks[0].child.sent.find((m) => m.method === 'vadOpen').args[0]).to.include({ threshold: 0.5, model: BUNDLED })
+    await voice.stopListening(id)
+    await voice.stopVoice()
+  })
+
+  it('reads it from Resources/voice in a packaged app, and checks it before use', async function () {
+    const resources = await tempDir()
+    process.resourcesPath = resources
+    const { voice, env, install, userData } = await loadVoice({ packaged: true })
+    expect(voice.bundledVadFile()).to.equal(path.join(resources, 'voice', 'silero_vad.onnx'))
+    await mkdir(path.join(resources, 'voice'))
+    // A file of the right size but other bytes is not used.
+    await writeFile(path.join(resources, 'voice', 'silero_vad.onnx'), Buffer.alloc(pin.size))
+    expect(await voice.vadFile()).to.equal(null)
+    expect((await voice.voiceStatus()).packs.find((p) => p.id === 'silero-vad')).to.include({ installed: false })
+    expect((await rejection(voice.startListening())).code).to.equal('ERR_NOT_DOWNLOADED')
+    expect(env.forks).to.have.length(0)
+    // One an older PeerSky downloaded still works.
+    await install('silero-vad')
+    expect(await voice.vadFile()).to.equal(path.join(userData, 'voice', 'silero-vad', 'silero_vad.onnx'))
+    const id = await voice.startListening()
+    expect(env.forks[0].child.sent.find((m) => m.method === 'vadOpen').args[0].model).to.equal(path.join(userData, 'voice', 'silero-vad', 'silero_vad.onnx'))
+    await voice.stopListening(id)
+    await voice.stopVoice()
+  })
+
+  it('loads the right file in a packaged app', async function () {
+    const resources = await tempDir()
+    process.resourcesPath = resources
+    await mkdir(path.join(resources, 'voice'))
+    await writeFile(path.join(resources, 'voice', 'silero_vad.onnx'), await readFile(BUNDLED))
+    const { voice } = await loadVoice({ packaged: true })
+    expect(await voice.vadFile()).to.equal(path.join(resources, 'voice', 'silero_vad.onnx'))
+  })
+})
 
 describe('voice: the main process side', function () {
   it('says what is installed and recommended, and that the engines are missing when they are', async function () {
@@ -647,9 +715,8 @@ describe('voice: the main process side', function () {
   })
 
   it('keeps listening sessions apart, and only feeds open ones', async function () {
-    const { voice, install } = await loadVoice()
-    expect((await rejection(voice.startListening())).code).to.equal('ERR_NOT_DOWNLOADED')
-    await install('silero-vad')
+    const { voice } = await loadVoice()
+    // Voice detection ships with PeerSky: nothing to download first.
     const id = await voice.startListening({ threshold: 0.5 })
     expect(await voice.hear(id, tone(0.1))).to.deep.equal({ speaking: true, segments: [] })
     await voice.stopListening(id)

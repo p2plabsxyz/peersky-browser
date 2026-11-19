@@ -249,8 +249,11 @@ API key is stored encrypted with the system's safe storage when it has one.
 
 AI Chat can make pictures, write down what the person says and read answers
 out loud. All three run on this computer, with models downloaded from
-Settings > AI / LLMs, which has a Pictures and a Voice section under the
-engine while AI is on. With the AI mesh on, a picture this computer cannot
+Settings > AI / LLMs. There, Pictures and Voice are two closed rows in the
+model area (under Another server's fields while that is the engine), each
+with one line on what is set, such as "Pictures: SDXS 512 on this computer"
+or "Voice: Small + Female 4", and each opens to its models. Open or closed
+is kept for the session only. With the AI mesh on, a picture this computer cannot
 make can be made on another of the person's own devices, never a stranger's
 (see [AI-Mesh.md](AI-Mesh.md)). The choices are llm settings: `imageModel`,
 `sttModel` and `voice`, each `''` for the one PeerSky picks or one it offers
@@ -292,17 +295,21 @@ idle minutes:
   [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.1. Play sample
   reads a sentence in the chosen voice. A chosen voice that does not speak
   an answer's language gives way to the default for that answer.
-- Silero VAD (644 KB, MIT) hears when the person stops talking.
+- Silero VAD (644 KB, MIT) hears when the person stops talking. It ships
+  with PeerSky (`assets/voice`, `Resources/voice` in a packaged app, outside
+  the asar archive so the native engine reads it), so voice is ready once a
+  speech to text model and a voice are here. Its SHA-256 is checked before
+  use; one an older PeerSky downloaded into the profile still works.
 
 Voice files live in `<userData>/voice/<pack>/`, pinned the same way; a
 cancelled download leaves nothing. The engines need macOS 15 or later on a
 Mac, and have builds for x64 and arm64 on macOS, Windows and Linux. The
 microphone is used only by AI Chat, while the person uses voice.
 
-Models download from Hugging Face, and Silero VAD from GitHub, through the
-browser's session (a VPN extension's proxy and its login) without cookies:
-https only, public addresses only, every redirect checked, and each file
-must have its size and SHA-256 or it is thrown away.
+Models download from Hugging Face through the browser's session (a VPN
+extension's proxy and its login) without cookies: https only, public
+addresses only, every redirect checked, and each file must have its size and
+SHA-256 or it is thrown away.
 
 Settings reaches them through `electronAPI.aiImages` (`ai-image-status`,
 `ai-image-models-download`, `-cancel`, `-remove`, event `ai-image-download`)

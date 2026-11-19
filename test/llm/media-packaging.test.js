@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fetchSdFor, installVoiceNatives } from '../../scripts/beforePack.js'
-import { checkSd, checkVoiceNatives } from '../../scripts/afterPack.js'
+import { checkSd, checkVoiceDetection, checkVoiceNatives } from '../../scripts/afterPack.js'
 import { SD_RELEASE } from '../../src/llm/image/catalog.js'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -71,6 +71,11 @@ describe('Pictures and voice in the packaged app', function () {
         expect(pkg.build[key].extraResources, key).to.deep.include({ from: `vendor/sd/${platform}-\${arch}`, to: 'sd' })
       }
       expect(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8')).to.match(/^vendor\/sd\/$/m)
+    })
+
+    it('ships voice detection in Resources/voice on every platform, outside the asar archive', function () {
+      for (const key of ['mac', 'win', 'linux']) expect(pkg.build[key].extraResources, key).to.deep.include({ from: 'assets/voice', to: 'voice' })
+      expect(fs.existsSync(path.join(ROOT, 'assets', 'voice', 'silero_vad.onnx'))).to.equal(true)
     })
 
     it('leaves out the whisper builds PeerSky never loads', function () {
@@ -139,6 +144,15 @@ describe('Pictures and voice in the packaged app', function () {
     it('lets a target with no build go without one, and says so', async function () {
       await checkSd(tmp, 'linux', 'arm64')
       expect(logged.at(-1)).to.equal('[afterPack] no stable-diffusion.cpp for linux-arm64, pictures will not be made there')
+    })
+
+    it('checks voice detection is packed, byte for byte', function () {
+      expect(() => checkVoiceDetection(tmp)).to.throw(/silero_vad\.onnx is not in Resources\/voice/)
+      write(path.join(tmp, 'voice', 'silero_vad.onnx'), Buffer.alloc(643854))
+      expect(() => checkVoiceDetection(tmp)).to.throw(/is not the file the voice catalog pins/)
+      fs.copyFileSync(path.join(ROOT, 'assets', 'voice', 'silero_vad.onnx'), path.join(tmp, 'voice', 'silero_vad.onnx'))
+      checkVoiceDetection(tmp)
+      expect(logged.at(-1)).to.equal('[afterPack] ✓ Resources/voice carries silero_vad.onnx')
     })
 
     it('checks each voice engine is packed for the arch', function () {

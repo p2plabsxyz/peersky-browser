@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url'
 import {
   applyProgress,
   imageHint,
+  picturesLine,
   imageNote,
   imageOptions,
   imageReasonText,
@@ -19,6 +20,7 @@ import {
   sttOptions,
   voiceLabel,
   voiceOptions,
+  voiceLine,
   voiceReasonText,
   voiceSummary
 } from '../../src/pages/static/js/ai-media-settings.js'
@@ -156,8 +158,8 @@ describe('Settings, Pictures: models', function () {
     expect(imageOptions(null, '').options).to.deep.equal([{ value: '', label: 'Automatic' }])
   })
 
-  it('says which model AI Chat uses, or what is missing', function () {
-    expect(imageHint(imageStatus())).to.equal('AI Chat makes pictures with SDXS 512.')
+  it('says under the select only what is wrong: the closed row names the model', function () {
+    expect(imageHint(imageStatus())).to.equal('')
     const none = imageStatus({ selected: null, models: imageStatus().models.map((m) => ({ ...m, installed: false })) })
     expect(imageHint(none)).to.equal('No picture model yet. Download one below.')
     expect(imageHint(imageStatus({ selected: null }))).to.match(/None of the models here fits/)
@@ -210,13 +212,47 @@ describe('Settings, Voice: models and voices', function () {
     expect(sampleVoice(voices, 'kokoro-en:af_heart', 'supertonic-3:F1')).to.equal(null)
   })
 
-  it('says what voice in AI Chat still needs', function () {
-    expect(voiceSummary(voiceStatus())).to.equal('For voice in AI Chat, download Silero VAD.')
+  it('says what voice in AI Chat still needs, never voice detection, which ships with PeerSky', function () {
+    // Whisper base and Supertonic here, Silero VAD not downloaded: ready.
+    expect(voiceSummary(voiceStatus())).to.equal('Voice is ready in AI Chat.')
     const none = voiceStatus({ packs: voiceStatus().packs.map((p) => ({ ...p, installed: false })) })
-    expect(voiceSummary(none)).to.equal('For voice in AI Chat, download a speech to text model, a voice and Silero VAD.')
+    expect(voiceSummary(none)).to.equal('For voice in AI Chat, download a speech to text model and a voice.')
+    const noVoice = voiceStatus({ packs: voiceStatus().packs.map((p) => ({ ...p, installed: p.kind === 'stt' && p.installed })) })
+    expect(voiceSummary(noVoice)).to.equal('For voice in AI Chat, download a voice.')
     const all = voiceStatus({ packs: voiceStatus().packs.map((p) => ({ ...p, installed: true })) })
     expect(voiceSummary(all)).to.equal('Voice is ready in AI Chat.')
     expect(voiceSummary(voiceStatus({ available: false }))).to.equal('')
+  })
+})
+
+describe('Settings, Pictures and Voice: the closed rows', function () {
+  it('names the picture model in use in one short line, or why there is none', function () {
+    expect(picturesLine(imageStatus())).to.equal('SDXS 512 on this computer')
+    expect(picturesLine(imageStatus({ available: false, reason: 'os-too-old' }))).to.equal('Needs macOS 26 or later')
+    expect(picturesLine(imageStatus({ available: false, reason: 'no-build' }))).to.equal('Not on this kind of computer')
+    expect(picturesLine(imageStatus({ selected: null }))).to.equal('No model that fits this computer')
+    const none = imageStatus({ selected: null, models: imageStatus().models.map((m) => ({ ...m, installed: false })) })
+    expect(picturesLine(none)).to.equal('No model yet')
+    const going = new Map([['flux2-klein-4b', { received: 1, total: 4, state: 'downloading' }]])
+    expect(picturesLine(imageStatus(), going)).to.equal('Downloading FLUX.2 klein 4B, 25%')
+    expect(picturesLine(null)).to.equal('')
+  })
+
+  it('names the speech to text model and voice in use, as Small + Female 4', function () {
+    // His Mac: Whisper small and Supertonic 3, no Silero VAD.
+    const his = voiceStatus({ packs: voiceStatus().packs.map((p) => ({ ...p, installed: p.id === 'whisper-small' || p.id === 'supertonic-3' })) })
+    const here = [...voices, { id: 'supertonic-3:F4', name: 'Female 4', pack: 'supertonic-3', languages: ['en'], accent: null, installed: true }]
+    expect(voiceLine(his, here, { stt: '', voice: 'supertonic-3:F4' })).to.equal('Small + Female 4')
+    expect(voiceLine(his, here)).to.equal('Small + Female 1')
+    // A choice that is not here: what is used instead.
+    expect(voiceLine(his, here, { stt: 'whisper-turbo', voice: 'kokoro-en:af_heart' })).to.equal('Small + Female 1')
+    expect(voiceLine(voiceStatus(), here, { stt: 'whisper-base' })).to.equal('Base + Female 1')
+    const noStt = voiceStatus({ packs: voiceStatus().packs.map((p) => ({ ...p, installed: p.kind === 'tts' && p.installed })) })
+    expect(voiceLine(noStt, here)).to.equal('No speech to text model yet')
+    const noTts = voiceStatus({ packs: voiceStatus().packs.map((p) => ({ ...p, installed: p.kind === 'stt' && p.installed })) })
+    expect(voiceLine(noTts, voices.map((v) => ({ ...v, installed: false })))).to.equal('No voice yet')
+    expect(voiceLine(voiceStatus({ available: false, reason: 'os-too-old' }), here)).to.equal('Needs macOS 15 or later')
+    expect(voiceLine(voiceStatus(), here, {}, new Map([['kokoro-en', { received: 1, total: 2, state: 'downloading' }]]))).to.equal('Downloading Kokoro, 50%')
   })
 })
 
@@ -239,6 +275,33 @@ describe('Settings, Pictures and Voice: the page', function () {
     for (const id of ['ai-pictures', 'ai-voice']) expect(config).to.contain(`id="${id}"`)
   })
 
+  it('puts them in the model area as two closed rows, keyboard ready, with no section or heading of their own', function () {
+    const modelArea = html.slice(html.indexOf('<select id="ai-model-select"'), html.indexOf('<!-- The local API'))
+    expect(modelArea).to.contain('<div id="ai-media" class="aim-media-rows">')
+    for (const id of ['ai-pictures', 'ai-voice']) {
+      // details and summary: Tab reaches the row, Enter and Space open it.
+      expect(modelArea).to.match(new RegExp(`<details id="${id}" class="setting-row aim-media-row">\\s*<summary>`))
+      expect(modelArea).to.not.match(new RegExp(`<details id="${id}"[^>]*\\sopen`))
+    }
+    expect(html).to.not.match(/<h1 class="section-title">(Pictures|Voice)<\/h1>/)
+    // With Another server they move under its fields.
+    const custom = html.slice(html.indexOf('<div id="llm-custom"'), html.indexOf('<div id="llm-custom-setup"'))
+    expect(custom).to.contain('<div id="ai-media-custom-slot"></div>')
+    // The same arrow as Advanced: the summary's own marker, which the theme
+    // colors, not one drawn here or hidden.
+    const css = readFileSync(path.join(ROOT, 'src/pages/theme/settings.css'), 'utf8')
+    const rules = [...css.matchAll(/([^{}]*aim-media-row[^{}]*)\{([^}]*)\}/g)].map((m) => [m[1].trim(), m[2]])
+    expect(rules.length).to.be.greaterThan(0)
+    for (const [selector, body] of rules) {
+      expect(selector, selector).to.not.match(/::before|::-webkit-details-marker|::marker/)
+      expect(body, selector).to.not.match(/list-style|display:\s*flex/)
+    }
+    expect(read('src/pages/theme/style.css')).to.match(/details summary::marker,\s*details summary::-webkit-details-marker \{\s*color: var\(--browser-theme-primary-highlight\);/)
+    // Open or closed is kept for the session only.
+    expect(script).to.contain('sessionStorage')
+    expect(script).to.not.contain('localStorage')
+  })
+
   it('loads as a module after settings.js', function () {
     const settingsAt = html.indexOf('<script src="peersky://static/js/settings.js" defer></script>')
     const mediaAt = html.indexOf('<script src="peersky://static/js/ai-media-settings.js" type="module"></script>')
@@ -248,7 +311,7 @@ describe('Settings, Pictures and Voice: the page', function () {
 
   it('puts names and errors in as text only, never alerts, and has no em dashes', function () {
     for (const pattern of [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /document\.write/, /\balert\(/]) expect(script, String(pattern)).to.not.match(pattern)
-    const section = html.slice(html.indexOf('<div id="ai-pictures"'), html.indexOf('<div id="ai-mesh"'))
+    const section = html.slice(html.indexOf('<details id="ai-pictures"'), html.indexOf('<div id="ai-media-custom-slot"'))
     for (const text of [script, section]) expect(text).to.not.include('\u2014')
     const words = section.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
     for (const text of ['Pictures', 'Model for AI Chat', 'Voice', 'Speech to text', 'Play sample', 'the microphone is used only while you use voice in AI Chat']) expect(words, text).to.contain(text)

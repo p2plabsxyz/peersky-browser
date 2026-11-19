@@ -1815,11 +1815,88 @@ html[data-theme="light"] .archive-hash {
   flex: none;
 }
 
-#ai-image-reason[hidden] + .aim-list {
+/* Pictures and Voice: two closed rows in the model area, one line each,
+   opening to their models in a compact list. */
+.setting-row.aim-media-row {
+  display: block;
+  min-height: 0;
+}
+
+/* The rows sit in a wrapper of their own, after the section's other rows:
+   the first is not the section's first. */
+.aim-media-rows > .setting-row.aim-media-row:first-child {
   margin-top: 0;
 }
 
-#ai-voice-select {
+/* The same arrow as Advanced and Public mesh: the summary's own marker,
+   colored by the theme (style.css), so it turns open the same way. */
+.aim-media-row > summary {
+  overflow: hidden;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  color: var(--settings-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.aim-media-row > summary:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.aim-media-name {
+  font-weight: 500;
+}
+
+.aim-media-row > summary:has(.aim-media-line:not(:empty)) .aim-media-name::after {
+  content: ':';
+}
+
+.aim-media-line {
+  margin-left: 6px;
+  font-size: 0.84rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-media-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0 0 18px;
+}
+
+.aim-media-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.aim-media-field > label {
+  min-width: 120px;
+  font-size: 0.82rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-media-field > .aim-select {
   flex: 1;
-  min-width: 0;
+  min-width: 160px;
+  max-width: 320px;
+}
+
+.aim-media-body .aim-list > * {
+  padding: 6px 0;
+}
+
+.aim-media-body .aim-item-title {
+  font-size: 0.84rem;
+}
+
+.aim-media-body .aim-item-desc {
+  font-size: 0.74rem;
+}
+
+.aim-media-body .aim-actions .btn {
+  padding: 4px 10px;
+  font-size: 0.78rem;
 }

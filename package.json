@@ -158,6 +158,10 @@
         {
           "from": "vendor/sd/darwin-${arch}",
           "to": "sd"
+        },
+        {
+          "from": "assets/voice",
+          "to": "voice"
         }
       ]
     },
@@ -193,6 +197,10 @@
         {
           "from": "vendor/sd/win32-${arch}",
           "to": "sd"
+        },
+        {
+          "from": "assets/voice",
+          "to": "voice"
         }
       ]
     },
@@ -223,6 +231,10 @@
         {
           "from": "vendor/sd/linux-${arch}",
           "to": "sd"
+        },
+        {
+          "from": "assets/voice",
+          "to": "voice"
         }
       ]
     },

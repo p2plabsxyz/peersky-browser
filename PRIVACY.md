@@ -227,13 +227,12 @@ mesh, which reads what you asked for, never on a stranger's. Your voice is
 turned into text on your computer, and that text then goes where your prompts
 go. The microphone is used only while you use voice in AI Chat, after you
 allow it. The picture and voice models download only when you choose them in
-Settings, AI / LLMs: from Hugging Face, and the model that hears when you stop
-talking from GitHub. Those sites see which model you download and your IP
-address. These downloads go the way your tabs go, without cookies, so a VPN or
-proxy extension covers them. The pictures and audio AI Chat makes stay with the
-chat in AI Chat's own storage on this computer, never in AI memory or on your
-other devices; AI memory keeps only a line saying what was made. A chat
-started with the ghost button keeps none.
+Settings, AI / LLMs: from Hugging Face, which sees which model you download
+and your IP address. These downloads go the way your tabs go, without cookies,
+so a VPN or proxy extension covers them. The pictures and audio AI Chat makes
+stay with the chat in AI Chat's own storage on this computer, never in AI
+memory or on your other devices; AI memory keeps only a line saying what was
+made. A chat started with the ghost button keeps none.
 
 ## Preinstalled Extensions
 
