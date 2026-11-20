@@ -97,6 +97,14 @@ export const IMAGE_MODELS = Object.freeze([
   }
 ].map((m) => Object.freeze({ ...m, files: Object.freeze(m.files), run: Object.freeze(m.run), license: Object.freeze(m.license) })))
 
+// Why pictures cannot be made on this computer, as Settings and AI Chat say
+// it, or null: both show the status's `message`, so they say the same.
+export function imageReasonText (reason) {
+  if (reason === 'os-too-old') return 'Making pictures needs macOS 26 or later. Update macOS to use it.'
+  if (reason === 'no-build') return 'Pictures cannot be made on this kind of computer yet.'
+  return null
+}
+
 export function imageModel (id) {
   return IMAGE_MODELS.find((m) => m.id === id) || null
 }

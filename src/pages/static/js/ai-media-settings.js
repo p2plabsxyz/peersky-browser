@@ -42,6 +42,14 @@ export function voiceReasonText (reason) {
   }
 }
 
+// The error line for a computer that cannot make pictures or use voice: the
+// words the main process sends (status.message, the ones AI Chat shows
+// too), else the same words from here. '' while it can.
+export function unsupportedText (status, reasonText) {
+  if (!status || status.available) return ''
+  return plain(status.message, 300) || reasonText(status.reason)
+}
+
 // A license's page, only when it is an https address.
 export function licenseUrl (value) {
   try {
@@ -200,7 +208,7 @@ export function picturesLine (status, downloads = new Map()) {
     const m = models.find((x) => x?.id === id)
     return `Downloading ${plain(m?.name, 60) || 'a model'}${entry.total > 0 ? `, ${progressPercent(entry)}%` : ''}`
   }
-  if (!status.available) return status.reason === 'os-too-old' ? 'Needs macOS 26 or later' : 'Not on this kind of computer'
+  if (!status.available) return status.reason === 'os-too-old' ? 'Needs macOS 26 or later. Update macOS.' : 'Not on this kind of computer'
   const used = models.find((m) => m?.id === status.selected)
   if (used) return `${plain(used.name, 60)} on this computer`
   return models.some((m) => m?.installed) ? 'No model that fits this computer' : 'No model yet'
@@ -331,7 +339,7 @@ export function voiceLine (status, voices = [], { stt = '', voice = '' } = {}, d
     const p = packs.find((x) => x?.id === id)
     return `Downloading ${plain(p?.name, 60) || 'a model'}${entry.total > 0 ? `, ${progressPercent(entry)}%` : ''}`
   }
-  if (!status.available) return status.reason === 'os-too-old' ? 'Needs macOS 15 or later' : 'Not on this computer'
+  if (!status.available) return status.reason === 'os-too-old' ? 'Needs macOS 15 or later. Update macOS.' : 'Not on this computer'
   const s = sttInUse(packs, stt, status.recommended?.stt)
   const v = sampleVoice(voices, voice, status.defaultVoice) || sampleVoice(voices, '', status.defaultVoice) ||
     (Array.isArray(voices) ? voices.find((x) => x?.installed)?.id : null)
@@ -574,9 +582,10 @@ function start () {
     if (select.value !== selected) select.value = selected
     select.disabled = !images
     setText('ai-image-hint', images ? imageHint(status) : 'Pictures cannot be set up from this page.')
-    const reason = status && !status.available ? imageReasonText(status.reason) : ''
+    const reason = unsupportedText(status, imageReasonText)
     setText('ai-image-reason', reason)
     $('ai-image-reason').hidden = !reason
+    $('ai-pictures-line').classList.toggle('aim-media-problem', !!reason)
     setText('ai-image-note', status ? imageNote(status) : '')
     const rows = imageRows(status, state.imageDownloads)
     drawRows($('ai-image-list'), rows, imageNodes, { download: downloadImage, cancel: cancelImage, remove: removeImage })
@@ -634,9 +643,10 @@ function start () {
 
   function renderVoice () {
     const status = state.voice
-    const reason = !voice ? 'Voice cannot be set up from this page.' : status && !status.available ? voiceReasonText(status.reason) : ''
+    const reason = !voice ? 'Voice cannot be set up from this page.' : unsupportedText(status, voiceReasonText)
     setText('ai-voice-reason', reason)
     $('ai-voice-reason').hidden = !reason
+    $('ai-voice-line').classList.toggle('aim-media-problem', !!reason)
 
     const stt = $('ai-stt-select')
     const savedStt = $('llm-stt-model').value || ''

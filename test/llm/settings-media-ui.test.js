@@ -18,12 +18,15 @@ import {
   progressText,
   sampleVoice,
   sttOptions,
+  unsupportedText,
   voiceLabel,
   voiceOptions,
   voiceLine,
   voiceReasonText,
   voiceSummary
 } from '../../src/pages/static/js/ai-media-settings.js'
+import { imageReasonText as mainImageReason } from '../../src/llm/image/catalog.js'
+import { voiceReasonText as mainVoiceReason } from '../../src/llm/voice/catalog.js'
 
 // Settings > AI / LLMs, Pictures and Voice (src/pages/static/js/
 // ai-media-settings.js): what the page shows from the main process's
@@ -80,6 +83,23 @@ describe('Settings, Pictures and Voice: why not here', function () {
     expect(voiceReasonText('no-build')).to.match(/not available on this kind of computer/)
     expect(voiceReasonText('not-included')).to.match(/no voice engine/)
     expect(voiceReasonText('anything else')).to.equal('')
+  })
+
+  it('asks the person to update macOS, in the words the main process sends AI Chat too', function () {
+    // The page's own words are the same ones the status carries.
+    for (const reason of ['os-too-old', 'no-build']) expect(imageReasonText(reason)).to.equal(mainImageReason(reason))
+    for (const reason of ['os-too-old', 'no-build', 'not-included']) expect(voiceReasonText(reason)).to.equal(mainVoiceReason(reason))
+    expect(mainImageReason('os-too-old')).to.equal('Making pictures needs macOS 26 or later. Update macOS to use it.')
+    expect(mainVoiceReason('os-too-old')).to.equal('Voice needs macOS 15 or later. Update macOS to use it.')
+    expect(unsupportedText({ available: false, reason: 'os-too-old', message: 'From the main process.' }, imageReasonText)).to.equal('From the main process.')
+    expect(unsupportedText({ available: false, reason: 'os-too-old' }, voiceReasonText)).to.equal('Voice needs macOS 15 or later. Update macOS to use it.')
+    expect(unsupportedText({ available: true, reason: null, message: null }, imageReasonText)).to.equal('')
+    expect(unsupportedText(null, imageReasonText)).to.equal('')
+    // An error line, not a note, in each open row; the closed row's line turns the error color.
+    const html = read('src/pages/settings.html')
+    for (const id of ['ai-image-reason', 'ai-voice-reason']) expect(html).to.contain(`<p id="${id}" class="aim-error" role="alert" hidden></p>`)
+    expect(read('src/pages/static/js/ai-media-settings.js')).to.contain("classList.toggle('aim-media-problem', !!reason)")
+    expect(read('src/pages/theme/settings.css')).to.match(/\.aim-media-line\.aim-media-problem \{\s*color: var\(--settings-danger-color\);/)
   })
 
   it('opens only https license pages', function () {
@@ -228,7 +248,7 @@ describe('Settings, Voice: models and voices', function () {
 describe('Settings, Pictures and Voice: the closed rows', function () {
   it('names the picture model in use in one short line, or why there is none', function () {
     expect(picturesLine(imageStatus())).to.equal('SDXS 512 on this computer')
-    expect(picturesLine(imageStatus({ available: false, reason: 'os-too-old' }))).to.equal('Needs macOS 26 or later')
+    expect(picturesLine(imageStatus({ available: false, reason: 'os-too-old' }))).to.equal('Needs macOS 26 or later. Update macOS.')
     expect(picturesLine(imageStatus({ available: false, reason: 'no-build' }))).to.equal('Not on this kind of computer')
     expect(picturesLine(imageStatus({ selected: null }))).to.equal('No model that fits this computer')
     const none = imageStatus({ selected: null, models: imageStatus().models.map((m) => ({ ...m, installed: false })) })
@@ -251,7 +271,7 @@ describe('Settings, Pictures and Voice: the closed rows', function () {
     expect(voiceLine(noStt, here)).to.equal('No speech to text model yet')
     const noTts = voiceStatus({ packs: voiceStatus().packs.map((p) => ({ ...p, installed: p.kind === 'stt' && p.installed })) })
     expect(voiceLine(noTts, voices.map((v) => ({ ...v, installed: false })))).to.equal('No voice yet')
-    expect(voiceLine(voiceStatus({ available: false, reason: 'os-too-old' }), here)).to.equal('Needs macOS 15 or later')
+    expect(voiceLine(voiceStatus({ available: false, reason: 'os-too-old' }), here)).to.equal('Needs macOS 15 or later. Update macOS.')
     expect(voiceLine(voiceStatus(), here, {}, new Map([['kokoro-en', { received: 1, total: 2, state: 'downloading' }]]))).to.equal('Downloading Kokoro, 50%')
   })
 })
@@ -332,6 +352,16 @@ describe('Settings, Pictures and Voice: the page', function () {
   it('links the third-party notices from About, and they name each engine and model license', function () {
     expect(html).to.contain('href="peersky://static/licenses/third-party-notices.html"')
     const notices = read('src/pages/static/licenses/third-party-notices.html')
+    // What sherpa-onnx 2.0.1 links, with each one's own copyright line. The
+    // one place the OpenFst holder's name may appear: its license asks for it.
+    for (const text of ['OpenFst 1.8.5', 'simple-sentencepiece 0.7', 'Copyright 2024 Wei Kang',
+      'Copyright (c) 2008-2014, Susumu Yata All rights reserved.', 'BSD 2-Clause License']) expect(notices, text).to.contain(text)
+    // OpenFst's own copyright line, matched by its shape: the holder is
+    // named on the notices page only, and only once.
+    const holder = notices.match(/Apache License 2\.0\. Copyright 2005-2026 (\w+) LLC\./)
+    expect(holder).to.not.equal(null)
+    expect(notices.split(holder[1])).to.have.length(2)
+    expect(notices).to.not.contain('cppjieba')
     for (const text of ['stable-diffusion.cpp', 'ggml', 'whisper.cpp', '@fugood/whisper.node 1.1.3', 'sherpa-onnx 2.0.1', 'ONNX Runtime', 'Eigen',
       'SDXS 512', 'CreativeML Open RAIL++-M', 'FLUX.2 klein 4B', 'Z-Image Turbo', 'Whisper', 'Silero VAD', 'Supertonic 3', 'OpenRAIL-M', 'Kokoro',
       'Apache License', 'Version 2.0, January 2004', 'Mozilla Public License Version 2.0', 'Permission is hereby granted']) {

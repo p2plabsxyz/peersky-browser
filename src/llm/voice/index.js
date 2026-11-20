@@ -15,7 +15,7 @@ import { createRequire } from 'module'
 import { fileURLToPath } from 'url'
 import { app } from 'electron'
 import { createLogger } from '../../logger.js'
-import { DEFAULT_VOICE, PACKS, nativePackages, packBytes, recommendedStt, voiceById, voiceSupport } from './catalog.js'
+import { DEFAULT_VOICE, PACKS, nativePackages, packBytes, recommendedStt, voiceById, voiceReasonText, voiceSupport } from './catalog.js'
 import { downloadPack, isInstalled, removePack } from './download.js'
 import { encodeWav } from './wav.js'
 
@@ -219,12 +219,20 @@ async function call (method, args = [], timeout = CALL_TIMEOUT) {
   })
 }
 
+// What a missing pack asks for, in whole sentences: never built from a
+// pack's title, which once read "Download hears when you stop talking first."
+const GET_FIRST = {
+  stt: 'Get a speech to text model first, in Settings > AI / LLMs, under Voice.',
+  tts: 'Get a voice first, in Settings > AI / LLMs, under Voice.'
+}
+
 async function needPack (id) {
-  if (!(await isInstalled(dataDir(), id))) throw fail(`Download ${PACKS[id].title.toLowerCase()} first.`, 'ERR_NOT_DOWNLOADED')
+  if (!(await isInstalled(dataDir(), id))) throw fail(GET_FIRST[PACKS[id]?.kind] || 'Voice is not ready on this computer.', 'ERR_NOT_DOWNLOADED')
 }
 
 // What Settings or AI Chat shows: each pack, its size and whether it is
 // here or downloading, the voices that can speak now, and the defaults.
+// message: the reason in words, for Settings and AI Chat alike.
 // reason, when voice cannot run here: 'os-too-old', 'no-build' or
 // 'not-included' (this build has no engines for this computer).
 export async function voiceStatus () {
@@ -253,6 +261,7 @@ export async function voiceStatus () {
   return {
     available,
     reason: available ? null : (support.reason || 'not-included'),
+    message: available ? null : voiceReasonText(support.reason || 'not-included'),
     running: !!worker,
     packs,
     recommended: { stt: recommendedStt(), tts: 'supertonic-3', vad: 'silero-vad' },

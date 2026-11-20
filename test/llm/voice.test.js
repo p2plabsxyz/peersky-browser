@@ -626,8 +626,21 @@ describe('voice: the main process side', function () {
     expect(status.packs.find((p) => p.id === 'whisper-small').why).to.be.a('string').and.not.equal('')
     const missing = await loadVoice({ engines: false })
     await missing.install('whisper-base')
-    expect(await missing.voice.voiceStatus()).to.include({ available: false, reason: 'not-included' })
+    expect(await missing.voice.voiceStatus()).to.include({ available: false, reason: 'not-included', message: 'This copy of PeerSky has no voice engine for this computer.' })
+    expect(status.message).to.equal(null)
     expect((await rejection(missing.voice.transcribe(tone(1)))).code).to.equal('ERR_VOICE_UNAVAILABLE')
+  })
+
+  it('says a Mac before macOS 15 must update, in the status AI Chat and Settings both get', async function () {
+    if (process.platform !== 'darwin') this.skip()
+    const voice = await esmock('../../src/llm/voice/index.js', {
+      os: { default: { ...os, release: () => '23.6.0' } },
+      module: { createRequire: () => ({ resolve: (name) => name }) },
+      '../../src/logger.js': { createLogger: () => ({ debug () {}, info () {}, warn () {}, error () {} }) }
+    }, {
+      electron: { app: { getPath: () => os.tmpdir() }, net: {}, session: {} }
+    })
+    expect(await voice.voiceStatus()).to.include({ available: false, reason: 'os-too-old', message: 'Voice needs macOS 15 or later. Update macOS to use it.' })
   })
 
   it('looks for each engine\'s native package for this computer, not just the wrappers', async function () {
@@ -698,7 +711,10 @@ describe('voice: the main process side', function () {
     expect(sampleRate).to.equal(44100)
     expect(wav.byteLength).to.equal(44 + 6)
     expect(seconds).to.equal(3 / 44100)
-    expect((await rejection(voice.speak('Hi.', { voice: 'kokoro-en:af_heart' }).next())).code).to.equal('ERR_NOT_DOWNLOADED')
+    const missing = await rejection(voice.speak('Hi.', { voice: 'kokoro-en:af_heart' }).next())
+    expect(missing.code).to.equal('ERR_NOT_DOWNLOADED')
+    // A whole sentence, never one built from a pack's title.
+    expect(missing.message).to.equal('Get a voice first, in Settings > AI / LLMs, under Voice.')
     expect((await rejection(voice.speak('Hola.', { voice: 'supertonic-3:F1', lang: 'zh' }).next())).code).to.equal('ERR_LANGUAGE')
     await voice.stopVoice()
   })

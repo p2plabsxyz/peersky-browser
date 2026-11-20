@@ -188,6 +188,15 @@ export function voiceSupport ({ platform = process.platform, arch = process.arch
   return { ok: true, reason: null }
 }
 
+// Why voice does not run on this computer, as Settings and AI Chat say it,
+// or null: both show the status's `message`, so they say the same.
+export function voiceReasonText (reason) {
+  if (reason === 'os-too-old') return 'Voice needs macOS 15 or later. Update macOS to use it.'
+  if (reason === 'no-build') return 'Voice is not available on this kind of computer yet.'
+  if (reason === 'not-included') return 'This copy of PeerSky has no voice engine for this computer.'
+  return null
+}
+
 // What a person may choose in Settings: a speech to text model and a voice,
 // or '' for the one PeerSky picks.
 export function isSttChoice (value) {

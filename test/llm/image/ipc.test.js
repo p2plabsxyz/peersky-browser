@@ -25,7 +25,7 @@ function fakePage (url) {
 
 const from = (page) => ({ senderFrame: { url: page.url }, sender: page })
 
-async function load ({ settings = {}, installed = ['sdxs-512'], engineRun = null } = {}) {
+async function load ({ settings = {}, installed = ['sdxs-512'], engineRun = null, support = { ok: true, key: 'darwin-arm64' } } = {}) {
   const userData = await mkdtemp(path.join(os.tmpdir(), 'peersky-image-ipc-'))
   const handlers = new Map()
   const chat = fakePage('peersky://p2p/ai-chat/')
@@ -73,7 +73,7 @@ async function load ({ settings = {}, installed = ['sdxs-512'], engineRun = null
     '../../../src/llm/search.js': { onlyThroughProxy: async () => false, resolvesPublic: async () => true },
     '../../../src/llm/image/models.js': { ImageModels: FakeModels },
     '../../../src/llm/image/binaries.js': {
-      sdSupport: () => ({ ok: true, key: 'darwin-arm64' }),
+      sdSupport: () => support,
       findSd: async () => ({ cli: '/sd/sd-cli' }),
       ensureSd: async () => ({ cli: '/sd/sd-cli' })
     },
@@ -278,6 +278,17 @@ describe('AI pictures: IPC', function () {
     await m.cleanup()
     m = await load({ installed: ['sdxs-512'] })
     expect(await m.ipc.canMakePictures()).to.equal(true)
+  })
+
+  it('tells AI Chat and Settings alike why this computer cannot make pictures', async () => {
+    m = await load({ support: { ok: false, key: 'darwin-arm64', reason: 'os-too-old' } })
+    for (const page of [m.chat, m.settingsPage]) {
+      expect(await m.call('ai-image-status', page)).to.include({ available: false, reason: 'os-too-old', message: 'Making pictures needs macOS 26 or later. Update macOS to use it.' })
+    }
+    expect(await m.ipc.canMakePictures()).to.equal(false)
+    await m.cleanup()
+    m = await load()
+    expect(await m.call('ai-image-status', m.chat)).to.include({ available: true, reason: null, message: null })
   })
 
   it('answers status to AI Chat and Settings only', async () => {

@@ -16,7 +16,7 @@ import settingsManager from '../../settings-manager.js'
 import { isPeerskyAppPage, isPeerskyPage } from '../../backup/ipc-caller.js'
 import { onlyThroughProxy, resolvesPublic } from '../search.js'
 import { applyAiMeshSettings } from '../mesh.js'
-import { SD_RELEASE, imageModel } from './catalog.js'
+import { SD_RELEASE, imageModel, imageReasonText } from './catalog.js'
 import { ensureSd, findSd, sdSupport } from './binaries.js'
 import { netGet } from './download.js'
 import { createImageEngine } from './engine.js'
@@ -115,7 +115,8 @@ function getEngine () {
 }
 
 // Whether pictures can be made here, and the models: { available, reason,
-// engine, models, selected, busy }. reason: 'no-build' (no engine for this
+// message, engine, models, selected, busy }. message: the reason in words,
+// for Settings and AI Chat alike. reason: 'no-build' (no engine for this
 // computer), 'os-too-old' (macOS before 26) or null.
 export async function imageStatus () {
   const support = sdSupport()
@@ -126,6 +127,7 @@ export async function imageStatus () {
   return {
     available: support.ok,
     reason: support.ok ? null : support.reason,
+    message: support.ok ? null : imageReasonText(support.reason),
     engine: { release: SD_RELEASE, present, downloads: !present && !app.isPackaged },
     models: list,
     selected: await selectedModel(list),

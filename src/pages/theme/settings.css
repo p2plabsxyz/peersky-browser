@@ -1900,3 +1900,8 @@ html[data-theme="light"] .archive-hash {
   padding: 4px 10px;
   font-size: 0.78rem;
 }
+
+/* A row that cannot work on this computer says so in the error color. */
+.aim-media-line.aim-media-problem {
+  color: var(--settings-danger-color);
+}
