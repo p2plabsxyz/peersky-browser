@@ -433,8 +433,13 @@ cook tonight?") gets one short question first: AI Chat decides by the words
 (`start.js` `asksFirst`) and adds one line to the system message for that
 answer only, and nothing is searched until the person has answered. An ask
 with its details, a place, numbers, or any other kind of question is
-answered at once, and the reply to the model's question always is. A few of
-the suggestions on a new chat are of this kind.
+answered at once, and the reply to the model's question always is: for that
+turn the system message says "The person has answered your question. Give
+the answer for exactly those details now. Do not ask anything more."
+(`answersAsk`), and a place the reply names ("Near Pune, this Sunday")
+counts for the map and, with the globe off, for the web (the search gets the
+first question as `about`, the map `{ reply: true }`). A few of the
+suggestions on a new chat are of this kind.
 
 The gear in the header opens Settings > AI / LLMs in a new tab. The first
 time AI Chat opens with no model to answer, its welcome's button reads "Get
@@ -580,7 +585,10 @@ is on: OpenStreetMap tiles with a pin and the place's name, marked
 tab. The place is found in the ways people ask: "where is pune", "best cafes
 in Pune", "plan a hike near Seattle", "directions from Pune to Mumbai" (the
 full map opens the way there), "things to do in Lisbon this weekend", "I am
-visiting Barcelona next week, what should I see?", "show me Tokyo on a map".
+visiting Barcelona next week, what should I see?", "show me Tokyo on a map",
+"good pizza in Brooklyn", "Taj Mahal location". "Tell me about Mumbai" gets
+one only when a well-known town, region or country has the name, and is
+never searched for on that account.
 With the globe off, such a question counts as needing the web (`webNeed`),
 so the globe turns on and the map shows. A name that may be any word ("where
 is the remote", "route to success") is not searched for, and gets a map only

@@ -387,7 +387,7 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     ...(isAiChatApp && {
       intent: (text) => ipcRenderer.invoke('llm-intent', typeof text === 'string' ? text.slice(0, 4000) : ''),
       webIcons: (hosts) => ipcRenderer.invoke('llm-web-icons', Array.isArray(hosts) ? hosts.filter((h) => typeof h === 'string').slice(0, 12) : []),
-      webMap: (question) => ipcRenderer.invoke('llm-web-map', typeof question === 'string' ? question.slice(0, 400) : ''),
+      webMap: (question, options) => ipcRenderer.invoke('llm-web-map', typeof question === 'string' ? question.slice(0, 400) : '', { reply: options?.reply === true }),
       imageStatus: () => ipcRenderer.invoke('ai-image-status'),
       makeImage: (args) => ipcRenderer.invoke('ai-image-generate', args),
       stopImage: (job) => ipcRenderer.invoke('ai-image-cancel', job),

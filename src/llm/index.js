@@ -727,7 +727,10 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   // strict: a question sent with web search off, searched only when it
   // needs the web (the SDK's webNeed, then the model).
   const strict = args?.strict === true
-  const iterator = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars, strict, listen: (fn) => { tell = fn } })
+  // The question this one replies to, when AI Chat asked one of its own
+  // first: its reply naming a place is searched as that question would be.
+  const about = typeof args?.about === 'string' ? args.about.slice(0, 400) : ''
+  const iterator = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars, strict, about, listen: (fn) => { tell = fn } })
   return track(event, iterator, controller)
 })
 
@@ -741,10 +744,11 @@ ipcMain.handle('llm-web-icons', async (event, hosts) => {
 
 // A small OpenStreetMap map for a question about a place, or null. AI Chat
 // only; it asks only while web search is on.
-ipcMain.handle('llm-web-map', async (event, question) => {
+ipcMain.handle('llm-web-map', async (event, question, options) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled || !isAiChat(event) || typeof question !== 'string') return null
-  return (await webMediaFor()).map(question.slice(0, 400))
+  // reply: the question answers AI Chat's own "where are you?".
+  return (await webMediaFor()).map(question.slice(0, 400), { reply: options?.reply === true })
 })
 
 // Whether a message asks to make a picture or audio, and whether PeerSky

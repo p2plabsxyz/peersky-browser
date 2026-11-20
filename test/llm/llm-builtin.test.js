@@ -126,8 +126,8 @@ async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
         icons: async (hosts) => { search.media.push(['icons', hosts]); return Object.fromEntries(hosts.map((h) => [h, null])) },
         map: async (question) => { search.media.push(['map', question]); return null }
       }),
-      searchAndAnswer: async function * ({ messages, chatOnce, answer, signal, maxChars, strict, listen }) {
-        search.calls.push({ messages, signal, maxChars, strict })
+      searchAndAnswer: async function * ({ messages, chatOnce, answer, signal, maxChars, strict, about, listen }) {
+        search.calls.push({ messages, signal, maxChars, strict, about })
         const told = []
         listen?.((value) => told.push(value))
         search.queries.push(await chatOnce([{ role: 'user', content: 'queries for: ' + messages.at(-1).content }], { maxTokens: 96, temperature: 0.1, signal }))
@@ -951,6 +951,27 @@ describe('AI Chat: the model named while it thinks is the one planned for that c
     const own = pageEvent(OWN)
     const fourth = await handlers['llm-chat-stream'](own, { messages })
     expect((await handlers.raw(own, { id: fourth.id })).value).to.deep.equal({ route: ROUTE })
+  })
+
+  it('passes the question a reply answers to the search, and that it is a reply to the map, bounded', async function () {
+    const { handlers, search } = await loadLLM()
+    const own = pageEvent(OWN)
+    const asked = [{ role: 'user', content: 'Plan a day hike for me.' }, { role: 'assistant', content: 'Where are you?' }, { role: 'user', content: 'Near Pune, this Sunday' }]
+    const first = await handlers['llm-search-stream'](own, { messages: asked, strict: true, about: 'Plan a day hike for me.' })
+    await readAll(handlers, own, first.id)
+    expect(search.calls.at(-1)).to.include({ strict: true, about: 'Plan a day hike for me.' })
+    for (const bad of [42, null, { text: 'x' }]) {
+      const { id } = await handlers['llm-search-stream'](own, { messages: asked, strict: true, about: bad })
+      await readAll(handlers, own, id)
+      expect(search.calls.at(-1).about).to.equal('')
+    }
+    const long = await handlers['llm-search-stream'](own, { messages: asked, strict: true, about: 'x'.repeat(5000) })
+    await readAll(handlers, own, long.id)
+    expect(search.calls.at(-1).about).to.have.length(400)
+    const src = fs.readFileSync(new URL('../../src/llm/index.js', import.meta.url), 'utf8')
+    expect(src).to.include('return (await webMediaFor()).map(question.slice(0, 400), { reply: options?.reply === true })')
+    const preload = fs.readFileSync(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
+    expect(preload).to.include("webMap: (question, options) => ipcRenderer.invoke('llm-web-map', typeof question === 'string' ? question.slice(0, 400) : '', { reply: options?.reply === true }),")
   })
 
   it('says it for a web search\'s answer too, planned with the pages it read', async function () {

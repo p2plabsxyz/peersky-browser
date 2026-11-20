@@ -270,7 +270,10 @@ function shownStep (step) {
 // the web (the SDK's webSearch strict). listen(tell) hands the caller a way
 // to put values in the stream while the search runs, such as { waiting }
 // while the model's short replies wait for another answer to finish.
-export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, listen = null }) {
+// about: the question this one replies to, when AI Chat answered that one
+// with a question of its own ("Plan a day hike for me." "Where are you?").
+// With strict, a reply that names a place is then searched (webNeed).
+export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, about = '', listen = null }) {
   const queue = []
   let wake = null
   let done = false
@@ -287,7 +290,7 @@ export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText
     poke()
   })
   const room = Number.isFinite(maxChars) && maxChars > 0 ? { maxChars: Math.floor(maxChars) } : {}
-  const run = webSearch({ messages, chat: chatOnce, fetchText, signal, date, strict: strict === true, ...room, onStep: (step) => { queue.push({ search: shownStep(step) }); poke() } })
+  const run = webSearch({ messages, chat: chatOnce, fetchText, signal, date, strict: strict === true, about: typeof about === 'string' ? about.slice(0, 400) : '', ...room, onStep: (step) => { queue.push({ search: shownStep(step) }); poke() } })
     .then((r) => { result = r }, (err) => { failure = err })
     .finally(() => { done = true; poke() })
   for (;;) {
@@ -456,8 +459,9 @@ export function makeWebMedia ({ fetchText, userAgent = osmUserAgent(), maxIcons 
     // the problem is logged and a question that is surely about a place
     // still gets its link to the full map: { failed: 'place' | 'tiles' }
     // with no tiles.
-    async map (question) {
-      const asked = askedForPlace(question)
+    // reply: the question answers AI Chat's own "where are you?".
+    async map (question, { reply = false } = {}) {
+      const asked = askedForPlace(question, { reply: reply === true })
       if (!asked) return null
       const linkOnly = (failed, found = null) => ({
         place: asked.place,

@@ -542,6 +542,28 @@ describe('AI Chat web search: pictures', function () {
     expect(await web.map('where is the remote')).to.equal(null)
   })
 
+  it('shows "tell me about Mumbai" a map only for a town, region or country, and takes a reply that names a place', async function () {
+    this.timeout(8000)
+    const json = { 'content-type': ['application/json'] }
+    const at = (q) => `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(q)}`
+    const place = (name, importance, category) => JSON.stringify([{ lat: '19.07', lon: '72.87', name, display_name: `${name}, Somewhere`, importance, category }])
+    const places = {
+      [at('Mumbai')]: { headers: json, chunks: [place('Mumbai', 0.715, 'place')] },
+      [at('Amazon')]: { headers: json, chunks: [place('Amazon Fulfillment Center', 0.677, 'building')] },
+      [at('pune')]: { headers: json, chunks: [place('Pune', 0.64, 'place')] }
+    }
+    const routes = new Proxy(places, { get: (all, url) => all[url] || (String(url).startsWith('https://tile.openstreetmap.org/') ? { headers: { 'content-type': ['image/png'] }, chunks: [PNG] } : undefined) })
+    const { request, web } = await media(routes)
+    expect((await web.map('tell me about Mumbai')).name).to.equal('Mumbai')
+    expect(await web.map('tell me about Amazon')).to.equal(null)
+    // A reply to AI Chat's own "where are you?" names a place; as a question
+    // of its own the same words do not, and nothing is asked of OpenStreetMap.
+    const made = request.made.length
+    expect(await web.map('near pune this sunday')).to.equal(null)
+    expect(request.made).to.have.length(made)
+    expect((await web.map('near pune this sunday', { reply: true })).name).to.equal('Pune')
+  })
+
   it('says so when OpenStreetMap cannot be reached, and still links the full map', async function () {
     const json = { 'content-type': ['application/json'] }
     const { problems, web } = await media({
