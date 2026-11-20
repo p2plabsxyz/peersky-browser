@@ -190,8 +190,9 @@ chat and the answer stay with your model. With no model to answer, nothing is
 sent.
 
 With the globe off, a question that clearly needs the web, such as news,
-weather or prices, or one where you ask to search, turns web search on and is
-searched as above. AI Chat says so above the answer, and the globe stays on
+weather or prices, one about a place (where it is, the way there, what to do
+there), or one where you ask to search, turns web search on and is searched
+as above. AI Chat says so above the answer, and the globe stays on
 until you turn it off. Small talk, writing, translation, math and code never
 leave your computer.
 
@@ -203,7 +204,8 @@ OpenStreetMap's Nominatim to find it, and fetches map pictures of the area
 around it, so OpenStreetMap sees the place, the area and your IP address, or
 the VPN's address when a VPN or proxy extension is on. These go without your
 cookies and name PeerSky as the app asking. Clicking the map opens DuckDuckGo
-Maps in a new tab.
+Maps in a new tab. The map's pictures are kept with the chat on this computer,
+so opening the chat again asks OpenStreetMap for nothing.
 
 If you choose Another server, what you ask goes to that server: to Ollama on
 your computer, or to a cloud service such as OpenRouter under its own policy.

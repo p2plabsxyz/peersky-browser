@@ -447,7 +447,9 @@ describe('AI Chat web search: pictures', function () {
     return load().then(({ makeSearchFetch, makeWebMedia }) => {
       const request = fakeRequest(routes)
       const fetchText = makeSearchFetch({ request, lookup: fakeLookup() })
-      return { request, web: makeWebMedia({ fetchText, userAgent: 'PeerSky/9.9.9 (+https://peersky.p2plabs.xyz)' }) }
+      // What could not be made is said, never dropped in silence.
+      const problems = []
+      return { request, problems, web: makeWebMedia({ fetchText, userAgent: 'PeerSky/9.9.9 (+https://peersky.p2plabs.xyz)', onProblem: (step, err) => problems.push([step, String(err?.message || err)]) }) }
     })
   }
 
@@ -505,17 +507,59 @@ describe('AI Chat web search: pictures', function () {
     expect(request.made).to.have.length(made)
   })
 
-  it('makes no map for a question that is not about a place, a place not found, or tiles that are not PNG', async function () {
-    const { request, web } = await media({
-      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=Nowhere%20Land': { headers: { 'content-type': ['application/json'] }, chunks: ['[]'] },
-      [NOMINATIM]: { headers: { 'content-type': ['application/json'] }, chunks: [PLACE] }
+  it('makes no map for a question that is not about a place, or a place not found', async function () {
+    const { request, problems, web } = await media({
+      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=Nowhere%20Land': { headers: { 'content-type': ['application/json'] }, chunks: ['[]'] }
     })
     expect(await web.map('Where is the settings page?')).to.equal(null)
     expect(await web.map('Explain how maps work')).to.equal(null)
     expect(request.made).to.have.length(0)
     expect(await web.map('Where is Nowhere Land?')).to.equal(null)
-    // The tiles are missing here (404s): no map.
-    expect(await web.map('Where is the Eiffel Tower?')).to.equal(null)
+    // Nothing went wrong: there is no such place.
+    expect(problems).to.deep.equal([])
+  })
+
+  it('finds the place in everyday questions, and shows a name that may be any word only for a well-known place', async function () {
+    this.timeout(8000)
+    const place = (name, importance) => JSON.stringify([{ lat: '18.52', lon: '73.85', name, display_name: `${name}, Somewhere`, importance }])
+    const json = { 'content-type': ['application/json'] }
+    const at = (q) => `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(q)}`
+    const places = {
+      [at('pune')]: { headers: json, chunks: [place('Pune', 0.64)] },
+      [at('Seattle')]: { headers: json, chunks: [place('Seattle', 0.73)] },
+      [at('Mumbai')]: { headers: json, chunks: [place('Mumbai', 0.7)] },
+      [at('remote')]: { headers: json, chunks: [place('Remote', 0.31)] }
+    }
+    // Every tile asked for is there.
+    const routes = new Proxy(places, { get: (all, url) => all[url] || (String(url).startsWith('https://tile.openstreetmap.org/') ? { headers: { 'content-type': ['image/png'] }, chunks: [PNG] } : undefined) })
+    const { web } = await media(routes)
+    const pune = await web.map('where is pune')
+    expect(pune).to.include({ place: 'pune', name: 'Pune' })
+    expect((await web.map('plan a hike near Seattle')).name).to.equal('Seattle')
+    // From one place to another: the full map opens the way there.
+    expect((await web.map('directions from Pune to Mumbai')).link).to.equal('https://duckduckgo.com/?q=Pune%20to%20Mumbai&iaxm=maps')
+    // "remote" is a hamlet in Oregon, and no map for "where is the remote".
+    expect(await web.map('where is the remote')).to.equal(null)
+  })
+
+  it('says so when OpenStreetMap cannot be reached, and still links the full map', async function () {
+    const json = { 'content-type': ['application/json'] }
+    const { problems, web } = await media({
+      [NOMINATIM]: { headers: json, chunks: [PLACE] },
+      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=Kyoto': { status: 403, headers: json, chunks: ['{}'] },
+      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=remote': { status: 403, headers: json, chunks: ['{}'] }
+    })
+    // The tiles do not load here: the place and its link, no picture.
+    const tower = await web.map('Where is the Eiffel Tower?')
+    expect(tower).to.deep.equal({ place: 'Eiffel Tower', name: 'Tour Eiffel', label: 'Tour Eiffel, Paris, France', link: 'https://duckduckgo.com/?q=Tour%20Eiffel%2C%20Paris%2C%20France&iaxm=maps', failed: 'tiles' })
+    expect(problems.at(-1)[0]).to.equal('tiles')
+    // Nominatim refuses (a VPN it blocks, too many requests): the same.
+    const kyoto = await web.map('Where is Kyoto?')
+    expect(kyoto).to.deep.equal({ place: 'Kyoto', name: 'Kyoto', label: '', link: 'https://duckduckgo.com/?q=Kyoto&iaxm=maps', failed: 'place' })
+    expect(problems.at(-1)).to.deep.equal(['place', 'Nominatim answered 403'])
+    // Words that may not be a place at all get nothing, but it is still said.
+    expect(await web.map('where is the remote')).to.equal(null)
+    expect(problems).to.have.length(3)
   })
 
   it('asks Nominatim one place a second', async function () {

@@ -13,6 +13,7 @@ import { createNodeMesh, createHttpServer, pickProjector, projectorNeed } from '
 import { ImageModels } from './image/models.js'
 import { IMAGE_MODELS } from './image/catalog.js'
 import { findSd, sdSupport } from './image/binaries.js'
+import { planRequest } from './plan-request.js'
 
 const CALLS = new Set([
   'status', 'create', 'join', 'invite', 'leave', 'setPublic', 'configure', 'setNetwork',
@@ -340,7 +341,8 @@ async function call (method, args = []) {
     case 'removeModel': return store.remove(args[0])
     case 'importModel': return store.importFile(args[0])
     case 'plan': {
-      const plan = mesh.plan(args[0] || {})
+      // The model, and the chat's messages when the caller has them.
+      const plan = mesh.plan(planRequest(args[0]))
       const out = {
         ok: plan.ok,
         reason: plan.reason || null,

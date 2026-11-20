@@ -131,9 +131,19 @@ export function friendlyMeshError (error) {
 // Thinking is off unless the page asks with think: true. Pages written for
 // answer-only models would otherwise wait while a thinking model spends the
 // whole token budget before it answers.
-async function * builtinChatStream ({ messages = [], temperature, maxTokens, stop, think, model } = {}, signal, withRoute = false) {
+// plan: true (AI Chat's answers) first yields { planned: route }: the model
+// and devices planned for this very chat, so the Thinking line names the
+// model that will answer and not the one a short question would get. The
+// answer's own route still follows with its first words.
+async function * builtinChatStream ({ messages = [], temperature, maxTokens, stop, think, model, plan = false } = {}, signal, withRoute = false) {
   const settings = settingsManager.settings || {}
-  const { aiMeshChat } = await aiMesh()
+  const { aiMeshChat, aiMeshPlan } = await aiMesh()
+  if (plan && withRoute) {
+    try {
+      const planned = await aiMeshPlan(typeof model === 'string' && model ? model : (settings.llm?.builtinModel || AUTO_MODEL), messages)
+      if (planned?.route && !signal?.aborted) yield { planned: planned.route }
+    } catch {}
+  }
   const body = { messages, temperature: temperature ?? DEFAULT_TEMPERATURE, max_tokens: maxTokens ?? DEFAULT_MAX_TOKENS }
   body.chat_template_kwargs = { enable_thinking: think === true }
   if (stop) body.stop = stop
@@ -609,7 +619,7 @@ ipcMain.handle('llm-chat-stream', async (event, args) => {
   args = await withHelpFor(event, args, settings)
   const controller = new AbortController()
   const own = isOwnPage(event)
-  const stream = isBuiltin(settings) ? builtinChatStream({ ...args, model: modelFor(event, args, settings) }, controller.signal, own) : chatStream(args, controller.signal)
+  const stream = isBuiltin(settings) ? builtinChatStream({ ...args, model: modelFor(event, args, settings), plan: isAiChat(event) }, controller.signal, own) : chatStream(args, controller.signal)
   return track(event, own ? stream : withWords(stream), controller)
 })
 
@@ -706,7 +716,7 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
     return text
   }
   const answer = (messages) => builtin
-    ? builtinChatStream({ ...args, messages, model }, controller.signal, true)
+    ? builtinChatStream({ ...args, messages, model, plan: true }, controller.signal, true)
     : chatStream({ ...args, messages }, controller.signal)
   const { searchAndAnswer, sourceRoom, fetchText } = await webSearchFor()
   const messages = Array.isArray(args?.messages) ? args.messages : []
@@ -773,17 +783,50 @@ export const makers = {
   }
 }
 
+// Why this computer cannot make pictures or speak, whatever models it has,
+// in the words Settings uses (the statuses' `message`: "Making pictures
+// needs macOS 26 or later. Update macOS to use it."), or null when it can.
+export const cannot = {
+  image: async () => {
+    try {
+      const { imageStatus } = await import('./image/ipc.js')
+      const status = await imageStatus()
+      return status?.available === false && typeof status.message === 'string' ? status.message.slice(0, 200) : null
+    } catch {
+      return null
+    }
+  },
+  speech: async () => {
+    try {
+      const { voiceStatus } = await import('./voice/index.js')
+      const status = await voiceStatus()
+      return status?.available === false && typeof status.message === 'string' ? status.message.slice(0, 200) : null
+    } catch {
+      return null
+    }
+  }
+}
+
 ipcMain.handle('llm-intent', async (event, text) => {
   if (!isAiChat(event)) return { make: null, can: false }
   const words = typeof text === 'string' ? text.slice(0, 4000) : ''
   const make = askedToMake(words)
   if (make === 'image') {
     const where = await makers.image()
-    return { make, can: !!where, where: where || null, prompt: picturePrompt(words) }
+    const out = { make, can: !!where, where: where || null, prompt: picturePrompt(words) }
+    // Not for want of a model: this computer cannot make pictures at all
+    // (its macOS is too old). AI Chat says that, not "get a model".
+    const why = where ? null : await cannot.image()
+    if (why) out.why = why
+    return out
   }
   if (make === 'audio') {
     const audio = audioKind(words)
-    return { make, can: audio === 'speech' && await makers.speech(), audio, text: speechText(words) }
+    const can = audio === 'speech' && await makers.speech()
+    const out = { make, can, audio, text: speechText(words) }
+    const why = can || audio !== 'speech' ? null : await cannot.speech()
+    if (why) out.why = why
+    return out
   }
   return { make: null, can: false }
 })

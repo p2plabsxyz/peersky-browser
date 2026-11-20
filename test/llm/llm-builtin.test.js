@@ -38,6 +38,8 @@ function fakeMesh () {
     plan: { ok: true, model: { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B' }, route: ROUTE },
     chats: [],
     plans: [],
+    // Plans asked with a chat's messages, for the answer about to come.
+    planned: [],
     applied: 0,
     async * aiMeshChat (request, { signal } = {}) {
       const chat = { request, signal }
@@ -62,8 +64,9 @@ function fakeMesh () {
     async aiMeshModels () {
       return mesh.list
     },
-    async aiMeshPlan (model) {
+    async aiMeshPlan (model, messages) {
       mesh.plans.push(model)
+      if (messages !== undefined) mesh.planned.push({ model, messages })
       if (mesh.plan instanceof Error) throw mesh.plan
       return mesh.plan
     },
@@ -135,7 +138,20 @@ async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
     }
   })
   loaded.push(module)
-  return { handlers, mesh, env, module, search }
+  // AI Chat's answers start with { planned }, the route planned for that
+  // very chat. The tests read what comes after it, as before; `planned`
+  // keeps each one, and handlers.raw reads a stream with nothing skipped.
+  const planned = []
+  const next = handlers['llm-iterate-next']
+  handlers.raw = next
+  handlers['llm-iterate-next'] = async (event, args) => {
+    for (;;) {
+      const result = await next(event, args)
+      if (result?.done || !result?.value || typeof result.value !== 'object' || !('planned' in result.value)) return result
+      planned.push(result.value.planned)
+    }
+  }
+  return { handlers, mesh, env, module, search, planned }
 }
 
 const loaded = []
@@ -362,6 +378,35 @@ describe('window.llm on the built-in engine', function () {
     } finally {
       Object.assign(module.makers, saved)
     }
+  })
+
+  it('says when this computer cannot make pictures or speak at all, such as a macOS that is too old', async function () {
+    const { handlers, module } = await loadLLM()
+    const own = pageEvent(OWN)
+    const makers = { ...module.makers }
+    const cannot = { ...module.cannot }
+    try {
+      module.makers.image = async () => false
+      module.makers.speech = async () => false
+      module.cannot.image = async () => 'Making pictures needs macOS 26 or later. Update macOS to use it.'
+      module.cannot.speech = async () => 'Voice needs macOS 15 or later. Update macOS to use it.'
+      expect(await handlers['llm-intent'](own, 'draw a cat in the snow')).to.deep.equal({ make: 'image', can: false, where: null, prompt: 'a cat in the snow', why: 'Making pictures needs macOS 26 or later. Update macOS to use it.' })
+      expect(await handlers['llm-intent'](own, 'read this aloud')).to.deep.equal({ make: 'audio', can: false, audio: 'speech', text: null, why: 'Voice needs macOS 15 or later. Update macOS to use it.' })
+      // Music is not for want of macOS.
+      expect(await handlers['llm-intent'](own, 'make a song about rain')).to.not.have.property('why')
+      // Another of the person's devices can draw it: nothing is wrong.
+      module.makers.image = async () => 'mesh'
+      expect(await handlers['llm-intent'](own, 'draw a cat')).to.not.have.property('why')
+      // It can, with a model: the usual answer.
+      module.makers.image = async () => false
+      module.cannot.image = async () => null
+      expect(await handlers['llm-intent'](own, 'draw a cat')).to.not.have.property('why')
+    } finally {
+      Object.assign(module.makers, makers)
+      Object.assign(module.cannot, cannot)
+    }
+    const src = fs.readFileSync(new URL('../../src/llm/index.js', import.meta.url), 'utf8')
+    expect(src).to.include("return status?.available === false && typeof status.message === 'string' ? status.message.slice(0, 200) : null")
   })
 
   it('finds a picture model on the person\'s other devices, and makes a picture there for AI Chat only', async function () {
@@ -862,5 +907,67 @@ describe('AI Chat: when a model could read more at once', function () {
     const src = fs.readFileSync(new URL('../../src/llm/index.js', import.meta.url), 'utf8')
     expect(src).to.include('const more = await moreContextFor(plan, info.contextTokens)\n        if (more) info.moreContext = more')
     expect(src.slice(src.indexOf('export async function moreContextFor'), src.indexOf('async function readModelIndex'))).to.not.match(/saveSettings|contextLength\s*=/)
+  })
+})
+
+describe('AI Chat: the model named while it thinks is the one planned for that chat', function () {
+  afterEach(purgeLoaded)
+
+  it('plans with the chat\'s own messages and says the route before the answer starts', async function () {
+    const { handlers, mesh } = await loadLLM()
+    const own = pageEvent(OWN)
+    const asked = [{ role: 'user', content: 'Compare three database designs for a ledger, with trade-offs.' }]
+    const { id } = await handlers['llm-chat-stream'](own, { messages: asked })
+    const values = []
+    for (;;) {
+      const { done, value } = await handlers.raw(own, { id })
+      if (done) break
+      values.push(value)
+    }
+    // First the plan for this chat, then the answer with the route it took.
+    expect(values[0]).to.deep.equal({ planned: ROUTE })
+    expect(values[1]).to.deep.equal({ route: ROUTE })
+    // The plan was asked with what the chat is asked with, and the same model.
+    expect(mesh.planned).to.have.length(1)
+    expect(mesh.planned[0].model).to.equal(mesh.chats[0].request.model)
+    expect(mesh.planned[0].messages).to.deep.equal(mesh.chats[0].request.body.messages)
+    expect(mesh.planned[0].messages.at(-1)).to.deep.equal(asked[0])
+  })
+
+  it('is for AI Chat only, and an answer comes even when no plan can be made', async function () {
+    const { handlers, mesh } = await loadLLM()
+    // Another of PeerSky's own pages reads its stream as before.
+    const pad = pageEvent('peersky://p2p/p2pmd/')
+    const first = await handlers['llm-chat-stream'](pad, { messages })
+    expect((await handlers.raw(pad, { id: first.id })).value).to.deep.equal({ route: ROUTE })
+    const site = pageEvent(SITE)
+    const second = await handlers['llm-chat-stream'](site, { messages })
+    expect((await handlers.raw(site, { id: second.id })).value).to.not.have.any.keys('planned', 'route')
+    expect(mesh.planned).to.have.length(0)
+    // A page cannot ask for it either.
+    const third = await handlers['llm-chat-stream'](pad, { messages, plan: true })
+    expect((await handlers.raw(pad, { id: third.id })).value).to.deep.equal({ route: ROUTE })
+    mesh.plan = new Error('no plan')
+    const own = pageEvent(OWN)
+    const fourth = await handlers['llm-chat-stream'](own, { messages })
+    expect((await handlers.raw(own, { id: fourth.id })).value).to.deep.equal({ route: ROUTE })
+  })
+
+  it('says it for a web search\'s answer too, planned with the pages it read', async function () {
+    const { handlers, mesh } = await loadLLM()
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-search-stream'](own, { messages: [{ role: 'user', content: 'What is the latest news about the Mars mission?' }] })
+    const values = []
+    for (;;) {
+      const { done, value } = await handlers.raw(own, { id })
+      if (done) break
+      values.push(value)
+    }
+    const at = values.findIndex((v) => v.planned)
+    expect(values[at]).to.deep.equal({ planned: ROUTE })
+    expect(values[at + 1]).to.deep.equal({ route: ROUTE })
+    // Once, for the answer: not for the search words.
+    expect(mesh.planned).to.have.length(1)
+    expect(mesh.planned[0].messages[0]).to.deep.equal({ role: 'system', content: 'sources' })
   })
 })

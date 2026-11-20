@@ -11,7 +11,7 @@ import { app, net, session as electronSession } from 'electron'
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import {
-  isPublicHttpUrl, isPublicAddress, webSearch, askedForPlace, nominatimRequest, parseNominatim, mapTiles, duckDuckGoMapsUrl, mapsSearch,
+  isPublicHttpUrl, isPublicAddress, webSearch, askedForPlace, placeFits, nominatimRequest, parseNominatim, mapTiles, duckDuckGoMapsUrl, mapsSearch,
   oneAtATime, faviconUrl, imageDataUrl, OSM_ATTRIBUTION, OSM_COPYRIGHT_URL, MAX_ICON_BYTES
 } from '@p2plabs/ai-mesh/web'
 
@@ -400,12 +400,19 @@ function timeout (ms) {
   return AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined
 }
 
+// A map that could not be made is said in the log, never dropped in
+// silence: which step, and why, without the place asked for.
+function logMapProblem (step, err) {
+  const why = String(err?.code || err?.name || 'error').slice(0, 40) + ': ' + String(err?.message || err).slice(0, 160)
+  console.warn(`AI Chat map: ${step === 'place' ? 'OpenStreetMap could not look the place up' : 'OpenStreetMap map tiles did not load'} (${why})`)
+}
+
 /**
  * Site icons and place maps for AI Chat. fetchText is makeSearchFetch's.
  * @returns {{ icons: (hosts: string[]) => Promise<Object<string, string|null>>,
  *   map: (question: string) => Promise<object|null> }}
  */
-export function makeWebMedia ({ fetchText, userAgent = osmUserAgent(), maxIcons = 500, maxPlaces = 200, maxTiles = 300 } = {}) {
+export function makeWebMedia ({ fetchText, userAgent = osmUserAgent(), maxIcons = 500, maxPlaces = 200, maxTiles = 300, onProblem = logMapProblem } = {}) {
   const icons = cache(maxIcons)
   const places = cache(maxPlaces)
   const tiles = cache(maxTiles)
@@ -442,17 +449,37 @@ export function makeWebMedia ({ fetchText, userAgent = osmUserAgent(), maxIcons 
       const got = await inTurns(list, 4, (h) => icon(h).catch(() => null))
       return Object.fromEntries(list.map((h, i) => [h, got[i] || null]))
     },
-    // A map for a place question, or null: not one, not found, or no tile
-    // could be fetched. Two tiles at a time, as OpenStreetMap asks.
+    // A map for a place question, or null: not one, or no such place (a
+    // name that may be any word counts only when a well-known place has
+    // it, placeFits). Two tiles at a time, as OpenStreetMap asks. When
+    // OpenStreetMap cannot be reached (offline, refused, a VPN it blocks),
+    // the problem is logged and a question that is surely about a place
+    // still gets its link to the full map: { failed: 'place' | 'tiles' }
+    // with no tiles.
     async map (question) {
       const asked = askedForPlace(question)
       if (!asked) return null
-      const found = await spot(asked.place).catch(() => null)
-      if (!found) return null
+      const linkOnly = (failed, found = null) => ({
+        place: asked.place,
+        name: found?.name || asked.place,
+        label: found?.label || '',
+        link: duckDuckGoMapsUrl(mapsSearch(asked, found)),
+        failed
+      })
+      let found
+      try {
+        found = await spot(asked.place)
+      } catch (err) {
+        onProblem('place', err)
+        return asked.sure ? linkOnly('place') : null
+      }
+      if (!found || !placeFits(asked, found)) return null
       const view = mapTiles(found, { width: MAP_WIDTH, height: MAP_HEIGHT })
-      const drawn = await inTurns(view.tiles, 2, (t) => tile(t.url).catch(() => null))
+      let problem = null
+      const drawn = await inTurns(view.tiles, 2, (t) => tile(t.url).catch((err) => { problem = err; return null }))
       const shown = view.tiles.map((t, i) => drawn[i] && { left: t.left, top: t.top, src: drawn[i] }).filter(Boolean)
-      if (!shown.length) return null
+      if (problem) onProblem('tiles', problem)
+      if (!shown.length) return linkOnly('tiles', found)
       return {
         place: asked.place,
         name: found.name || asked.place,

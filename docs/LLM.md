@@ -278,7 +278,10 @@ download left; quitting keeps it, and the download carries on next time.
 
 The engine is release `master-1043-3be2378`, in `Resources/sd` in a packaged
 app (`vendor/sd/<platform>-<arch>`, from `npm run fetch:sd` and beforePack).
-The Mac build needs macOS 26 or later, and Settings says so on older Macs.
+The Mac build needs macOS 26 or later. On an older Mac the status says why
+(`reason: 'os-too-old'`, and `message`: "Making pictures needs macOS 26 or
+later. Update macOS to use it."), and Settings and AI Chat show that
+message as an error. Voice does the same below macOS 15.
 Linux and Windows on arm64 have no build. A development checkout without
 `vendor/sd` downloads it into `<userData>/ai-mesh/cache/sd` the first time a
 picture is made.
@@ -393,10 +396,17 @@ each request as `model`. When that model is on none of the person's devices,
 Automatic answers and the page says so. With another server than the
 built-in engine, the menu is only that server's model by name. While an
 answer comes, the model and where it runs show next to Thinking: the one
-picked in the menu, or with Automatic the one PeerSky plans for a question
-(`llm-model-info`), then the one the answer's route names. Under the answer,
-while it runs, are the devices running it and the memory each holds for it,
-such as "MacBook 3.1 GB · Studio 5.2 GB" (the route's `devices`). An answer
+picked in the menu, or with Automatic the one PeerSky plans. Automatic picks
+a model by the question, so the plan is made with the chat's own messages
+(`aiMeshPlan(model, messages)`, bounded in `src/llm/plan-request.js`) and
+comes as the stream's first chunk, `{ planned: route }`, for AI Chat only;
+the answer's own route follows with its first words and names the model
+that answers. The Thinking line, the answer's label and the model menu use
+one name for a model, the menu's. Under the answer, while it runs, are the
+devices running it and the memory each uses for it, said as memory so it is
+not read as the model's size: "MacBook · 3.1 GB memory in use", or with
+several "Memory in use: MacBook 3.1 GB · Studio 5.2 GB" (the route's
+`devices`). An answer
 that has to wait for another one to finish says "Waiting for another answer
 to finish…" until it starts; PeerSky passes the AI mesh's `waiting` chunks
 to its own pages only. The answer is drawn as it comes, once a frame, with
@@ -407,6 +417,28 @@ A message sent while an answer comes starts the answer over when the model
 has not begun writing it, so one answer covers both. Once it writes, the
 message waits, marked Queued, and gets the next answer. Stop ends the answer
 and leaves waiting messages unanswered.
+
+A stopped answer keeps what was written, with "Stopped." and Retry under it;
+stopped before any words, only that note shows. The same holds when the page
+is closed or refreshed while an answer comes: what is written so far is saved
+as it comes (every few seconds, and as the page goes), marked stopped. The
+message is never a warning. While an answer is written the list follows it
+down only while the person is at the bottom: scrolling up to read, however
+little, lets go of it, and Jump to latest (or scrolling back down) takes hold
+again.
+
+A short ask about the person's own plan or choice that says too little to
+answer well ("plan a day hike for me", "recommend a laptop", "what should I
+cook tonight?") gets one short question first: AI Chat decides by the words
+(`start.js` `asksFirst`) and adds one line to the system message for that
+answer only, and nothing is searched until the person has answered. An ask
+with its details, a place, numbers, or any other kind of question is
+answered at once, and the reply to the model's question always is. A few of
+the suggestions on a new chat are of this kind.
+
+The gear in the header opens Settings > AI / LLMs in a new tab. The first
+time AI Chat opens with no model to answer, its welcome's button reads "Get
+a model in Settings > AI / LLMs" and opens it.
 
 Each chat keeps its own things (`chats.js`): the files in its message box,
 its draft (localStorage `ai-chat-draft-<chat id>`; a ghost chat's only while
@@ -419,7 +451,7 @@ person comes back. A message whose files were still being read stays in its
 own box when the person switches before they are.
 
 Models run on the person's own devices, so answers can take longer than
-with cloud AI, and the line under a new chat says so. When no words have
+with cloud AI. When no words have
 come 10 seconds after sending (20 seconds for the first answer on the page,
 another model or none for 5 minutes, while the model may be loading), a
 quiet line under Thinking says "Local models run on your devices, so this
@@ -452,7 +484,12 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
   sentence at a time as it streams. Talking over the answer stops it at
   once, and it listens. The voice is the one chosen in Settings. With
   reduced motion the circle does not grow or breathe. Without the models it
-  says to get them in Settings > AI / LLMs, under Voice.
+  says what is missing and offers it right there: the speech to text model
+  PeerSky recommends for this computer and the default voice, with their
+  sizes, and one "Download voice (N MB)" button with a progress bar and
+  Cancel (`voice-download` and `voice-download-cancel`, by a pack's id from
+  PeerSky's own list); then voice mode starts. Other voices and models stay
+  in Settings > AI / LLMs.
 - An ask for a picture ("draw a cat in the snow") is drawn from the
   person's own words without the ask ("a cat in the snow", the AI mesh's
   `picturePrompt`): "Generating…" with its progress shows in place of
@@ -476,7 +513,12 @@ here can make it, answers itself: "This model writes text. It can't make
 pictures or audio. Get a picture or voice model in Settings > AI / LLMs.",
 with a link to the settings. Nothing goes to the model, and PeerSky's docs
 are never added to such a question. Questions about pictures, such as
-"describe this image", go to the model as usual.
+"describe this image", go to the model as usual. When this computer cannot
+make pictures or speak whatever models it has, AI Chat says that in
+PeerSky's own words (the statuses' `message`, as `why` in the intent):
+"Making pictures needs macOS 26 or later. Update macOS to use it." or "Voice
+needs macOS 15 or later. Update macOS to use it.", and the microphone, read
+aloud and voice mode say the same.
 
 ## Web search
 
@@ -513,8 +555,9 @@ title and the new-chat screen say to turn on a VPN so DuckDuckGo and the sites
 don't see the IP address.
 
 With the globe off, a question that clearly needs the web turns it on: news,
-weather, prices, scores, recent events, opening hours, a website by its
-address, or an ask to search. AI Chat sends it with `strict: true`, and the
+weather, prices, scores, recent events, opening hours, a place (where it is,
+the way there, what to do there), a website by its address, or an ask to
+search. AI Chat sends it with `strict: true`, and the
 AI mesh's `webSearch` decides strictly (`webNeed`): small talk, writing,
 translation, math and code never reach the model or the network, clear web
 words search, and the model decides the rest, asked to search only for live
@@ -531,18 +574,31 @@ GIF, JPEG and WebP up to 32 KB (never SVG), checks the bytes, and hands them
 to the page as data: URLs, kept per site for the session. A site without one
 keeps its letter. Icons are asked for only while web search is on.
 
-A question about a place, such as "where is the Eiffel Tower?", "cafes near
-Shibuya" or "directions to Central Park", gets a small map above the answer
-while web search is on: OpenStreetMap tiles with a pin and the place's name,
-marked "© OpenStreetMap contributors". Clicking it opens DuckDuckGo Maps in a
-new tab. The main process finds the place with Nominatim
+A question about a place gets a small map above the answer while web search
+is on: OpenStreetMap tiles with a pin and the place's name, marked
+"© OpenStreetMap contributors". Clicking it opens DuckDuckGo Maps in a new
+tab. The place is found in the ways people ask: "where is pune", "best cafes
+in Pune", "plan a hike near Seattle", "directions from Pune to Mumbai" (the
+full map opens the way there), "things to do in Lisbon this weekend", "I am
+visiting Barcelona next week, what should I see?", "show me Tokyo on a map".
+With the globe off, such a question counts as needing the web (`webNeed`),
+so the globe turns on and the map shows. A name that may be any word ("where
+is the remote", "route to success") is not searched for, and gets a map only
+when Nominatim finds a well-known place of that name (`placeFits`, by its
+`importance`). When OpenStreetMap cannot be reached (offline, refused, a VPN
+it blocks), the main process logs why ("AI Chat map: ...") and the answer
+gets one line in the map's place, "The map could not be loaded from
+OpenStreetMap. Open <place> in DuckDuckGo Maps". A map stays with its
+answer: the place and link in the chat's record, the tiles in the page's own
+database (`media.js`, kind `map`), so a chat opened again shows its maps
+without asking OpenStreetMap; an incognito chat keeps none. The main process finds the place with Nominatim
 (`nominatim.openstreetmap.org`, at most one request a second, never while
 typing) and fetches at most six tiles from `tile.openstreetmap.org`, both
 with the User-Agent `PeerSky/<version> (+https://peersky.p2plabs.xyz)`, no
 cookies, through a VPN extension's proxy, PNG tiles only, and keeps them in
 memory for the session. The page gets them as data: URLs and loads nothing
 itself. Questions about files, buttons or "my ..." never get a map. The pure
-parts are in the AI mesh's `@p2plabs/ai-mesh/web` (`askedForPlace`,
+parts are in the AI mesh's `@p2plabs/ai-mesh/web` (`askedForPlace`, `placeFits`,
 `nominatimRequest`, `mapTiles`, `duckDuckGoMapsUrl`, `faviconUrl`), for the
 phone too.
 

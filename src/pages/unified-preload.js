@@ -403,7 +403,13 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
         render: (args) => ipcRenderer.invoke('voice-render', args),
         listenStart: (options) => ipcRenderer.invoke('voice-listen-start', options),
         listenFeed: (id, pcm) => ipcRenderer.invoke('voice-listen-feed', { id, pcm }),
-        listenStop: (id) => ipcRenderer.invoke('voice-listen-stop', { id })
+        listenStop: (id) => ipcRenderer.invoke('voice-listen-stop', { id }),
+        // Voice mode gets what it needs right there: a pack from PeerSky's
+        // own list by its id (the main process checks it), its progress,
+        // and Cancel. Removing packs stays in Settings.
+        download: (pack) => ipcRenderer.invoke('voice-download', typeof pack === 'string' ? pack.slice(0, 64) : ''),
+        cancelDownload: (pack) => ipcRenderer.invoke('voice-download-cancel', typeof pack === 'string' ? pack.slice(0, 64) : ''),
+        onDownload: (callback) => createEventListener('voice-download-progress', callback)
       }
     })
   })

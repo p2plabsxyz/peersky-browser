@@ -17,6 +17,7 @@ import { assertCaller, isPeerskyPage } from '../backup/ipc-caller.js'
 import { readSealedJson, writeSealedJson } from '../backup/sealed-file.js'
 import { createLogger } from '../logger.js'
 import { sdVendorDir } from './image/binaries.js'
+import { planMessages } from './plan-request.js'
 
 const log = createLogger('ai-mesh')
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -502,8 +503,11 @@ export async function aiMeshModels () {
 }
 
 // Which model a chat would use and where it would run, for llm-model-info.
-export async function aiMeshPlan (model) {
-  return call('plan', { model: model || undefined })
+// With the chat's messages, the plan is the one that chat gets: Automatic
+// picks a model by the question (src/llm/plan-request.js).
+export async function aiMeshPlan (model, messages) {
+  const list = planMessages(messages)
+  return call('plan', { model: model || undefined, ...(list && { messages: list }) })
 }
 
 export async function warmupAiMesh () {
