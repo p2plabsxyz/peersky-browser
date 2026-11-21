@@ -1,0 +1,411 @@
+import { expect } from 'chai'
+import { FileProblem, problemLines } from '../../src/pages/p2p/ai-chat/files.js'
+import {
+  MAX_FILE_BYTES, MAX_LOCAL_BYTES, MAX_PARTS, MAX_REMOTE_BYTES, MIN_PICTURE_SIDE, PICTURE_SIDE,
+  budgetFor, cleanName, cutText, decodeText, extensionOf, fileBlock, fileKind, fileNoteLines, messageContent, nameList,
+  passagesOf, pickPassages, pictureSide, pictureTokens, planFiles, questionTerms, scaledSize, sniff, textTokens, utf8Length
+} from '../../src/pages/p2p/ai-chat/attachments.js'
+
+const bytes = (...list) => new Uint8Array(list.flat())
+const ascii = (text) => [...Buffer.from(text, 'latin1')]
+const utf8 = (text) => new Uint8Array(Buffer.from(text, 'utf8'))
+const kind = (name, head, extra = {}) => fileKind({ name, size: head.length || 1, ...extra }, head).kind
+
+describe('AI Chat: what kind a file is', function () {
+  it('knows pictures by their first bytes, whatever their name', function () {
+    expect(kind('a.png', bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).to.equal('image')
+    expect(kind('photo', bytes([0xff, 0xd8, 0xff, 0xe0]))).to.equal('image')
+    expect(kind('anim.dat', bytes(ascii('GIF89a')))).to.equal('image')
+    expect(kind('x.webp', bytes(ascii('RIFF'), [1, 2, 3, 4], ascii('WEBPVP8 ')))).to.equal('image')
+    expect(kind('x.avif', bytes([0, 0, 0, 0x1c], ascii('ftypavif')))).to.equal('image')
+    expect(kind('x.bmp', bytes(ascii('BM'), new Array(20).fill(0)))).to.equal('image')
+    expect(kind('favicon.ico', bytes([0, 0, 1, 0, 1, 0]))).to.equal('image')
+  })
+
+  it('reads an SVG as a picture, by its name or its start', function () {
+    expect(fileKind({ name: 'logo.svg', size: 40 }, utf8('<svg xmlns="http://www.w3.org/2000/svg"></svg>'))).to.deep.equal({ kind: 'image', svg: true })
+    expect(fileKind({ name: 'drawing', size: 80 }, utf8('<?xml version="1.0"?>\n<!-- made by hand -->\n<svg viewBox="0 0 1 1"/>'))).to.deep.equal({ kind: 'image', svg: true })
+  })
+
+  it('reads the start of an SVG in one pass, whatever comes before the tag', function () {
+    expect(fileKind({ name: 'd', size: 99 }, utf8('<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x.dtd">\n<svg/>'))).to.deep.equal({ kind: 'image', svg: true })
+    expect(fileKind({ name: 'd', size: 99 }, utf8('<!-- a --> <!-- b -->\n<svg width="1">'))).to.deep.equal({ kind: 'image', svg: true })
+    expect(fileKind({ name: 'd.txt', size: 99 }, utf8('<!-- never ends <svg>')).kind).to.equal('text')
+    expect(fileKind({ name: 'd.txt', size: 99 }, utf8('<svgfoo>')).kind).to.equal('text')
+    // Crafted starts: comments that merge, and declarations with no end.
+    for (const head of ['<!-- -->'.repeat(600) + '<x', '<!--'.repeat(2000), '<?'.repeat(4000), ' '.repeat(8000)]) {
+      const start = performance.now()
+      fileKind({ name: 'f', size: 8192 }, utf8(head))
+      expect(performance.now() - start).to.be.below(100)
+    }
+  })
+
+  it('knows PDFs, Office files and text', function () {
+    expect(kind('paper', bytes(ascii('%PDF-1.7\n')))).to.equal('pdf')
+    expect(kind('report.docx', bytes([0x50, 0x4b, 0x03, 0x04]))).to.equal('office')
+    for (const ext of ['xlsx', 'pptx', 'odt', 'ods', 'odp']) expect(kind('f.' + ext, bytes([0x50, 0x4b, 0x03, 0x04])), ext).to.equal('office')
+    expect(kind('notes.md', utf8('# Notes\n- one'))).to.equal('text')
+    expect(kind('data.csv', utf8('a,b\n1,2'))).to.equal('text')
+    expect(kind('main.rs', utf8('fn main() {}'))).to.equal('text')
+    // Text with no name it is known by.
+    expect(kind('README', utf8('Read me first.\n'))).to.equal('text')
+    expect(kind('notes.weird', utf8('Grüße, 你好, 🎉\n'))).to.equal('text')
+  })
+
+  it('reads older text by its name: Windows-1252 for a .csv, nothing for an unknown name', function () {
+    const latin = bytes(ascii('Caf\xe9,Na\xefve\n'))
+    expect(kind('prices.csv', latin)).to.equal('text')
+    expect(decodeText(latin, { known: true })).to.equal('Café,Naïve\n')
+    expect(kind('blob.bin2', latin)).to.equal('unsupported')
+  })
+
+  it('says audio, video, archives, programs and old Office files are not supported', function () {
+    expect(kind('song.mp3', bytes(ascii('ID3'), [4, 0]))).to.equal('unsupported')
+    expect(kind('clip.mp4', bytes([0, 0, 0, 0x20], ascii('ftypisom')))).to.equal('unsupported')
+    expect(kind('a.zip', bytes([0x50, 0x4b, 0x03, 0x04]))).to.equal('unsupported')
+    expect(kind('a.7z', bytes([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]))).to.equal('unsupported')
+    expect(kind('a.gz', bytes([0x1f, 0x8b, 8]))).to.equal('unsupported')
+    expect(kind('tool.exe', bytes(ascii('MZ'), [0x90, 0]))).to.equal('unsupported')
+    expect(kind('tool', bytes([0x7f, 0x45, 0x4c, 0x46]))).to.equal('unsupported')
+    expect(kind('old.doc', bytes([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))).to.equal('unsupported')
+    expect(kind('model.gguf', bytes(ascii('GGUF'), [3, 0]))).to.equal('unsupported')
+    expect(kind('photo.heic', bytes([0, 0, 0, 0x18], ascii('ftypheic')))).to.equal('unsupported')
+    // Bytes that are not text, under a name that says nothing.
+    expect(kind('thing', bytes([1, 2, 0, 0, 5, 6, 7, 8]))).to.equal('unsupported')
+    // A name for sound, with text in it, is still what its name says.
+    expect(kind('notes.wav', utf8('not sound'))).to.equal('unsupported')
+  })
+
+  it('lets the browser try a picture by its name when its start is unknown', function () {
+    expect(kind('odd.jpg', bytes([1, 2, 0, 0, 5]))).to.equal('image')
+  })
+
+  it('refuses files that are empty or too big, before reading them', function () {
+    expect(fileKind({ name: 'big.pdf', size: MAX_FILE_BYTES + 1 }, bytes(ascii('%PDF-')))).to.deep.equal({ kind: 'unsupported', reason: 'too-big' })
+    expect(fileKind({ name: 'none.txt', size: 0 }, new Uint8Array(0))).to.deep.equal({ kind: 'unsupported', reason: 'empty' })
+  })
+
+  it('reads UTF-8 and UTF-16 with their marks, and a start cut mid-character', function () {
+    expect(decodeText(bytes([0xef, 0xbb, 0xbf], [...utf8('hi')]))).to.equal('hi')
+    expect(decodeText(bytes([0xff, 0xfe], [...Buffer.from('hé', 'utf16le')]))).to.equal('hé')
+    const cut = utf8('ab€').subarray(0, 4)
+    expect(decodeText(cut, { partial: true })).to.equal('ab')
+    expect(decodeText(cut)).to.equal(null)
+    expect(decodeText(utf8('tab\tand\r\nlines\fand \u001b[0m colours'))).to.be.a('string')
+    expect(decodeText(bytes([0x61, 0, 0x62]))).to.equal(null)
+  })
+
+  it('names files without line breaks or control characters', function () {
+    expect(cleanName('a\nb\u0000c\u2028.txt')).to.equal('a b c .txt')
+    expect(cleanName('')).to.equal('file')
+    expect(cleanName('x'.repeat(300))).to.have.length(200)
+    expect(extensionOf('Archive.Tar.GZ')).to.equal('gz')
+    expect(extensionOf('Makefile')).to.equal('makefile')
+    expect(extensionOf('.env')).to.equal('.env')
+  })
+
+  it('sniffs nothing from nothing', function () {
+    expect(sniff(new Uint8Array(0))).to.equal(null)
+    expect(sniff(null)).to.equal(null)
+  })
+})
+
+describe('AI Chat: which files fit', function () {
+  const text = (name, length) => ({ kind: 'text', name, text: 'word '.repeat(Math.ceil(length / 5)).slice(0, length) })
+  const picture = (name, side = 1000, size = 200 * 1024) => ({ kind: 'image', name, width: side, height: side, dataUrl: 'data:image/jpeg;base64,' + 'A'.repeat(size) })
+
+  it('estimates tokens on the high side', function () {
+    expect(textTokens('a'.repeat(350))).to.equal(100)
+    expect(textTokens('漢'.repeat(100))).to.equal(Math.ceil(300 / 3.5))
+    expect(utf8Length('é🎉')).to.equal(6)
+    expect(pictureTokens(1568, 1568)).to.equal(56 * 56 + 16)
+    expect(pictureTokens(200, 100)).to.equal(576 + 16)
+  })
+
+  it('draws many pictures smaller, never below what a model still reads', function () {
+    expect(pictureSide(1, 10000)).to.equal(PICTURE_SIDE)
+    const four = pictureSide(4, 6000)
+    expect(four).to.be.below(PICTURE_SIDE)
+    expect(4 * pictureTokens(four, four)).to.be.at.most(6000)
+    expect(pictureSide(50, 1000)).to.equal(MIN_PICTURE_SIDE)
+    expect(scaledSize(4000, 2000, 1568)).to.deep.equal({ width: 1568, height: 784 })
+    expect(scaledSize(300, 200, 1568)).to.deep.equal({ width: 300, height: 200 })
+  })
+
+  it('leaves room for the answer and keeps a tenth back', function () {
+    expect(budgetFor({ contextTokens: 8192 })).to.deep.equal({ tokens: Math.floor(6144 * 0.9), bytes: MAX_LOCAL_BYTES, parts: MAX_PARTS - 1, text: 960000 })
+    expect(budgetFor({ contextTokens: 32768, usedTokens: 1000 }).tokens).to.equal(Math.floor((32768 - 2048) * 0.9) - 1000)
+    expect(budgetFor({ contextTokens: 1024 }).tokens).to.equal(Math.floor(768 * 0.9))
+    // A request to another device is 4 MB at most, with room for PeerSky's part.
+    expect(budgetFor({ remote: true, usedBytes: 1000 }).bytes).to.equal(MAX_REMOTE_BYTES - 1000)
+    expect(MAX_REMOTE_BYTES).to.be.below(4 * 1024 * 1024)
+    // Not a size: the default.
+    expect(budgetFor({ contextTokens: 'big' }).tokens).to.equal(Math.floor(6144 * 0.9))
+    expect(budgetFor({ contextTokens: 8192, usedTokens: 99999 }).tokens).to.equal(0)
+  })
+
+  it('takes every file that fits, in the order attached', function () {
+    const items = [text('a.txt', 1000), picture('b.png', 600), text('c.md', 500)]
+    const plan = planFiles(items, budgetFor({ contextTokens: 32768 }))
+    expect(plan.take.map((i) => i.name)).to.deep.equal(['a.txt', 'b.png', 'c.md'])
+    expect(plan.left).to.deep.equal([])
+    expect(plan.cut).to.deep.equal([])
+    expect(plan.rest.tokens).to.be.below(budgetFor({ contextTokens: 32768 }).tokens)
+  })
+
+  it('fits the short files first, so one long file cannot crowd them out, and reads the long one in part', function () {
+    const budget = { tokens: 2000, bytes: MAX_LOCAL_BYTES, parts: 10, text: 960000 }
+    const parts = Array.from({ length: 20 }, (_, i) => text(`part-${i}.txt`, 60))
+    const plan = planFiles([text('book.txt', 100000), ...parts, picture('photo.png', 448)], budget)
+    // Everything goes, in the order attached; the book in part.
+    expect(plan.take.map((i) => i.name)).to.deep.equal(['book.txt', ...parts.map((p) => p.name), 'photo.png'])
+    const book = plan.take[0]
+    expect(book.cut).to.equal(true)
+    expect(book.text.length).to.be.below(100000)
+    // Read in part here, not cut when attached.
+    expect(plan.cut).to.deep.equal([])
+    expect(plan.read.map((r) => r.name)).to.deep.equal(['book.txt'])
+    expect(plan.read[0].share).to.be.above(0).and.below(0.2)
+    expect(plan.left).to.deep.equal([])
+    // What went fits the budget.
+    const used = plan.take.reduce((n, i) => n + (i.kind === 'image' ? pictureTokens(i.width, i.height) + textTokens(i.name) + 2 : textTokens(fileBlock(i.name, i.text, i.cut)) + 4), 0)
+    expect(used).to.be.at.most(2000)
+    expect(plan.rest.tokens).to.equal(2000 - used)
+  })
+
+  it('names what is left out, and says a file read only in part was cut', function () {
+    const budget = { tokens: 1500, bytes: MAX_LOCAL_BYTES, parts: 10, text: 960000 }
+    const plan = planFiles([text('small.txt', 700), text('book.txt', 100000), text('huge.txt', 2000), picture('photo.png', 1000)], { ...budget })
+    expect(plan.take.map((i) => i.name)).to.deep.equal(['small.txt', 'book.txt', 'huge.txt'])
+    expect(plan.left).to.deep.equal(['photo.png'])
+    // huge.txt was cut when it was read, being longer than AI Chat keeps.
+    const read = planFiles([{ ...text('huge.txt', 2000), cut: true }], budget)
+    expect(read.cut).to.deep.equal(['huge.txt'])
+  })
+
+  it('leaves out a text file when too little room is left to be worth reading', function () {
+    const plan = planFiles([text('long.txt', 50000)], { tokens: 200, bytes: MAX_LOCAL_BYTES, parts: 10, text: 960000 })
+    expect(plan.take).to.deep.equal([])
+    expect(plan.left).to.deep.equal(['long.txt'])
+  })
+
+  it('keeps pictures within the tokens, the bytes and the parts', function () {
+    const pics = Array.from({ length: 5 }, (_, i) => picture(`p${i}.png`, 448, 100 * 1024))
+    expect(planFiles(pics, { tokens: 2 * (pictureTokens(448, 448) + 4), bytes: 1e9, parts: 10, text: 1e6 }).take).to.have.length(2)
+    expect(planFiles(pics, { tokens: 1e9, bytes: 250 * 1024, parts: 10, text: 1e6 }).take).to.have.length(2)
+    const byParts = planFiles(pics, { tokens: 1e9, bytes: 1e9, parts: 3, text: 1e6 })
+    expect(byParts.take).to.have.length(3)
+    expect(byParts.left).to.deep.equal(['p3.png', 'p4.png'])
+  })
+
+  it('cuts a file to a token count at a line end, never inside a character', function () {
+    const lines = Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n')
+    const cut = cutText(lines, 50)
+    expect(textTokens(cut)).to.be.at.most(50)
+    expect(lines.startsWith(cut)).to.equal(true)
+    expect(lines[cut.length]).to.equal('\n')
+    const emoji = cutText('🎉'.repeat(100), 10)
+    expect(/[\ud800-\udbff]$/.test(emoji)).to.equal(false)
+  })
+
+  it('builds a message: text alone, or text first and then each picture', function () {
+    expect(messageContent('Hi', [])).to.equal('Hi')
+    const withFile = messageContent('Sum it up', [{ kind: 'text', name: 'a.txt', text: 'Hello' }])
+    expect(withFile).to.equal('--- File: a.txt ---\nHello\n--- End of a.txt ---\n\nSum it up')
+    const parts = messageContent('Compare', [{ kind: 'image', name: 'a.png', dataUrl: 'data:image/png;base64,AA' }, { kind: 'text', name: 'n.md', text: 'x', cut: true }])
+    expect(parts).to.deep.equal([
+      { type: 'text', text: '--- File: n.md (cut short) ---\nx\n--- End of n.md ---\n\nPictures, in the order they come: a.png\n\nCompare' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } }
+    ])
+    // Pictures with no question ask what is in them, each named.
+    const two = [{ kind: 'image', name: 'a.png', dataUrl: 'data:image/png;base64,AA' }, { kind: 'image', name: 'r.pdf, page 2', dataUrl: 'data:image/jpeg;base64,BB' }]
+    expect(messageContent('', two.slice(0, 1))[0].text).to.equal('Pictures, in the order they come: a.png\n\nWhat is in this picture?')
+    expect(messageContent('', two)[0].text).to.equal('Pictures, in the order they come: a.png; r.pdf, page 2\n\nWhat is in these pictures?')
+    // With a text file and no question, the files are the question.
+    expect(messageContent('', [{ kind: 'text', name: 'a.txt', text: 'Hi' }])).to.equal('--- File: a.txt ---\nHi\n--- End of a.txt ---')
+    expect(messageContent('', [])).to.equal('')
+  })
+
+  it('names files in a short line', function () {
+    expect(nameList(['a.pdf'])).to.equal('a.pdf')
+    expect(nameList(['a.pdf', 'b.png'])).to.equal('a.pdf and b.png')
+    expect(nameList(['a', 'b', 'c'])).to.equal('a, b and c')
+    expect(nameList(['a', 'b', 'c', 'd', 'e'])).to.equal('a, b, c and 2 more')
+  })
+})
+
+// A 9-page paper as AI Chat reads a PDF's text (files.js): a [Page N] line
+// before each page, then its lines, wrapped as they were on the page.
+function paper () {
+  const wrap = (text) => text.match(/.{1,88}(?:\s|$)/g).map((l) => l.trim()).join('\n')
+  const topics = ['soil microbes', 'river sediment', 'coral reefs', 'glacier melt', 'urban heat', 'wheat yields', 'deep ocean currents', 'forest fires', 'bird migration']
+  let out = ''
+  for (let p = 1; p <= 9; p++) {
+    const lines = []
+    if (p === 1) {
+      lines.push('Soil Carbon and Microbial Networks in Alpine Meadows', 'A. Author, B. Author', 'Abstract')
+      lines.push(wrap('We study how microbial networks store carbon in alpine meadow soils across three seasons. Carbon storage rose with fungal diversity. ' + 'Short filler sentence about methods and sites. '.repeat(6)))
+    }
+    for (let k = 0; k < 5; k++) {
+      const t = topics[(p + k) % topics.length]
+      lines.push(`${p}.${k + 1} ${t[0].toUpperCase() + t.slice(1)}`)
+      lines.push(wrap(`Here we describe ${t} in detail. ` + `The ${t} measurements were repeated at each site and compared with earlier surveys. `.repeat(5) +
+        (p === 7 && k === 2 ? 'The fungal diversity index explained most of the variation in stored carbon, with a correlation of 0.81 at the high sites. ' : '')))
+    }
+    if (p === 9) lines.push('Conclusions', 'Microbial networks, and fungal diversity above all, decide how much carbon alpine soils keep.')
+    out += `\n[Page ${p}]\n` + lines.join('\n') + '\n'
+  }
+  return out.trim()
+}
+
+describe('AI Chat: the parts of a long file that matter', function () {
+  const PAPER = paper()
+  const QUESTION = 'What correlation did the fungal diversity index have with stored carbon?'
+  const pagesIn = (text) => [...text.matchAll(/^\[Page (\d+)\]$/gm)].map((m) => Number(m[1]))
+
+  it('is a long paper: a cut from its start would miss the finding on page 7', function () {
+    expect(textTokens(PAPER)).to.be.above(3000)
+    expect(cutText(PAPER, 1200)).to.not.include('0.81')
+  })
+
+  it('splits a PDF\'s text into passages by page, losing no words', function () {
+    const passages = passagesOf(PAPER)
+    expect(passages.length).to.be.above(18)
+    expect(passages[0].page).to.equal(1)
+    expect(passages[passages.length - 1].page).to.equal(9)
+    for (let i = 1; i < passages.length; i++) expect(passages[i].page).to.be.at.least(passages[i - 1].page)
+    for (const p of passages) expect(p.text.length).to.be.at.most(1100)
+    const words = (text) => text.replace(/\[Page \d+\]/g, '').split(/\s+/).filter(Boolean)
+    expect(words(passages.map((p) => p.text).join(' '))).to.deep.equal(words(PAPER))
+  })
+
+  it('matches the words of a question, not the little ones, whatever their ending', function () {
+    expect(questionTerms('What did the measurements say about Fungal diversity, in this PDF?')).to.deep.equal(['measurement', 'fungal', 'diversity'])
+    expect(questionTerms('Summarize this paper')).to.deep.equal([])
+    expect(questionTerms('')).to.deep.equal([])
+  })
+
+  it('keeps the start, then the passages that best match the question, in reading order', function () {
+    const picked = pickPassages(PAPER, QUESTION, 1200)
+    expect(textTokens(picked.text)).to.be.at.most(1200)
+    // The title and abstract first.
+    expect(picked.text.startsWith('[Page 1]\nSoil Carbon and Microbial Networks in Alpine Meadows')).to.equal(true)
+    expect(picked.text).to.include('Abstract')
+    // The finding the question is about, with its page.
+    expect(picked.text).to.include('correlation of 0.81')
+    expect(pagesIn(picked.text)).to.include(7)
+    // In reading order, with [...] where text was left out.
+    const pages = pagesIn(picked.text)
+    expect(pages).to.deep.equal([...pages].sort((a, b) => a - b))
+    expect(new Set(pages).size).to.equal(pages.length)
+    expect(picked.text).to.include('\n[...]\n')
+    expect(picked.matched).to.equal(true)
+    expect(picked.pages).to.equal(9)
+    expect(picked.share).to.be.above(0.1).and.below(0.6)
+  })
+
+  it('reads across the file for a question with no words to match, a summing up first', function () {
+    const picked = pickPassages(PAPER, 'Summarize this', 1200)
+    expect(picked.matched).to.equal(false)
+    expect(picked.text).to.include('Abstract')
+    expect(picked.text).to.include('Conclusions')
+    expect(pagesIn(picked.text).length).to.be.above(2)
+    expect(textTokens(picked.text)).to.be.at.most(1200)
+  })
+
+  it('fills the room it is given, and reads nothing when there is too little', function () {
+    for (const tokens of [300, 800, 2500]) {
+      const picked = pickPassages(PAPER, QUESTION, tokens)
+      expect(textTokens(picked.text), String(tokens)).to.be.at.most(tokens)
+      expect(textTokens(picked.text), String(tokens)).to.be.above(tokens * 0.6)
+    }
+    expect(pickPassages(PAPER, QUESTION, 100)).to.equal(null)
+    expect(pickPassages('', QUESTION, 1000)).to.equal(null)
+  })
+
+  it('reads the parts of a long PDF for the question, and its page pictures only after all text', function () {
+    const budget = { tokens: 1500, bytes: MAX_LOCAL_BYTES, parts: 10, text: 960000 }
+    const page2 = { kind: 'image', name: 'paper.pdf, page 2', page: 2, width: 448, height: 448, dataUrl: 'data:image/jpeg;base64,' + 'A'.repeat(4000) }
+    const notes = { kind: 'text', name: 'notes.txt', text: 'Field notes from the high sites.' }
+    const plan = planFiles([{ kind: 'text', name: 'paper.pdf', text: PAPER }, page2, notes], budget, { question: QUESTION })
+    expect(plan.take.map((i) => i.name)).to.deep.equal(['paper.pdf', 'notes.txt'])
+    expect(plan.take[0].cut).to.equal(true)
+    expect(plan.take[0].text).to.include('correlation of 0.81')
+    expect(plan.read).to.have.length(1)
+    expect(plan.read[0]).to.include({ name: 'paper.pdf', pages: 9, matched: true })
+    expect(plan.left).to.deep.equal(['paper.pdf, page 2'])
+    expect(plan.cut).to.deep.equal([])
+    // With room for all of it, it goes whole, pictures and all.
+    const whole = planFiles([{ kind: 'text', name: 'paper.pdf', text: PAPER }, page2], { ...budget, tokens: 100000 }, { question: QUESTION })
+    expect(whole.take.map((i) => i.name)).to.deep.equal(['paper.pdf', 'paper.pdf, page 2'])
+    expect(whole.take[0].text).to.equal(PAPER)
+    expect(whole.read).to.deep.equal([])
+  })
+
+  it('shares the room among several long files', function () {
+    const budget = { tokens: 3000, bytes: MAX_LOCAL_BYTES, parts: 10, text: 960000 }
+    const plan = planFiles([{ kind: 'text', name: 'a.pdf', text: PAPER }, { kind: 'text', name: 'b.pdf', text: PAPER }], budget, { question: QUESTION })
+    expect(plan.read.map((r) => r.name)).to.deep.equal(['a.pdf', 'b.pdf'])
+    const [a, b] = plan.take.map((i) => textTokens(i.text))
+    expect(Math.abs(a - b)).to.be.below(400)
+    expect(budget.tokens - plan.rest.tokens).to.be.at.most(3000)
+  })
+})
+
+describe('AI Chat: what the note under a question says about its files', function () {
+  const PDF = { name: 'paper.pdf', share: 0.33, pages: 9, matched: true }
+
+  it('says plainly that a long PDF was read in part, and how much', function () {
+    expect(fileNoteLines({ read: [PDF] })).to.deep.equal(['This PDF is long, so the model read the parts that best match your question (about 3 of 9 pages).'])
+    expect(fileNoteLines({ read: [{ name: 'book.txt', share: 0.2, pages: 0, matched: false }] }))
+      .to.deep.equal(['This file is long, so the model read its start and parts from across it (about 20% of it).'])
+  })
+
+  it('says when the model and this computer could read more at once, once', function () {
+    expect(fileNoteLines({ read: [PDF] }, { moreContext: 32768 })).to.deep.equal([
+      'This PDF is long, so the model read the parts that best match your question (about 3 of 9 pages). Your model and this computer can read more at once: raise Context length to 32,768 in Settings > AI / LLMs.'
+    ])
+    const two = fileNoteLines({ read: [PDF, { ...PDF, name: 'other.pdf' }] }, { moreContext: 32768 })
+    expect(two[0]).to.equal('paper.pdf is long, so the model read the parts that best match your question (about 3 of 9 pages).')
+    expect(two[1]).to.match(/^other\.pdf is long, .* raise Context length to 32,768 in Settings > AI \/ LLMs\.$/)
+  })
+
+  it('names each file left out once', function () {
+    const lines = fileNoteLines({ left: ['photo.png', 'a.txt', 'photo.png'], cut: ['big.csv', 'big.csv'] })
+    expect(lines).to.deep.equal([
+      'big.csv was cut short to fit what the model reads at once.',
+      'photo.png and a.txt did not fit what the model reads at once, so the model did not see them.'
+    ])
+  })
+
+  it('says pictures of a PDF\'s pages did not fit, without naming the PDF twice', function () {
+    expect(fileNoteLines({ left: ['paper.pdf, page 2', 'paper.pdf, page 5'] }))
+      .to.deep.equal(['Pictures of 2 pages of paper.pdf did not fit, so the model went by its text.'])
+    expect(fileNoteLines({ left: ['scan.pdf, page 1'] })).to.deep.equal(['Pictures of a page of scan.pdf did not fit, so the model went by its text.'])
+    expect(fileNoteLines({ left: ['scan.pdf', 'scan.pdf, page 1'] }))
+      .to.deep.equal(['scan.pdf did not fit what the model reads at once, so the model did not see it.'])
+  })
+})
+
+describe('AI Chat: files that could not be attached', function () {
+  it('names them in plain lines, by what went wrong', function () {
+    const lines = problemLines([
+      new FileProblem('song.mp3', 'unsupported'),
+      new FileProblem('archive.zip', 'unsupported'),
+      new FileProblem('huge.pdf', 'too-big'),
+      new FileProblem('photo.png', 'no-vision'),
+      new FileProblem('secret.docx', 'locked'),
+      new FileProblem('scan.pdf', 'no-text-scan'),
+      new FileProblem('Photos', 'folder')
+    ], nameList)
+    expect(lines).to.deep.equal([
+      'song.mp3 and archive.zip are not supported. AI Chat reads pictures, PDFs, text and Office files.',
+      'huge.pdf is too big to attach. Files can be up to 64 MB, pictures up to 100 megapixels.',
+      'photo.png: this model does not read pictures. Pick one that does in the model menu.',
+      'secret.docx is locked with a password.',
+      'scan.pdf has no text to read. A model that reads pictures can read its pages.',
+      'Photos is a folder. Attach the files in it instead.'
+    ])
+    expect(problemLines([new FileProblem('a.txt', 'odd')], nameList)).to.deep.equal(['a.txt could not be attached.'])
+  })
+})
