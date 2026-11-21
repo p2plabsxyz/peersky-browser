@@ -485,8 +485,11 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
   follows the person's voice while it listens, breathes while it thinks and
   follows the answer while it speaks, with what was heard and said as
   captions, and Mute, Stop and End (Esc ends it too). What was said goes as a
-  question as if typed, web search as set, and the answer is read aloud a
-  sentence at a time as it streams. Talking over the answer stops it at
+  question, asking for a short spoken answer (one to three sentences, 256
+  tokens at most), and the web is searched only when it clearly needs it, as
+  with the globe off: a search for each question kept the person waiting
+  before the first word. The answer is read aloud a sentence at a time as
+  it streams. Talking over the answer stops it at
   once, and it listens. The voice is the one chosen in Settings. With
   reduced motion the circle does not grow or breathe. Without the models it
   says what is missing and offers it right there: the speech to text model

@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import { REPEAT_NOTE, repeatCut } from '../../src/pages/p2p/ai-chat/repeat.js'
 import { RATE, SentenceFeed, downsample, levelOf, speechLang, toFloat32, toInt16 } from '../../src/pages/p2p/ai-chat/voice.js'
-import { VOICE_SETUP, downloadShare, heardWords, missingForVoice, sizeText, stateText, voiceDownloadPlan, voiceSetupText } from '../../src/pages/p2p/ai-chat/voice-mode.js'
+import { VOICE_ANSWERS, VOICE_MAX_TOKENS, VOICE_SETUP, downloadShare, heardWords, missingForVoice, sizeText, stateText, voiceDownloadPlan, voiceSetupText } from '../../src/pages/p2p/ai-chat/voice-mode.js'
 import { MAX_ITEMS, cleanMedia, fileName, overLimit, pictureCaption, seconds } from '../../src/pages/p2p/ai-chat/media.js'
 
 describe('AI Chat: an answer that keeps repeating itself', function () {
@@ -179,6 +179,21 @@ describe('AI Chat: voice mode', function () {
     expect(stateText('thinking')).to.equal('Thinking…')
     expect(stateText('speaking')).to.equal('Speaking…')
     expect(stateText('muted')).to.equal('Microphone off')
+  })
+
+  // Every spoken question went as a typed one: searched on the web first
+  // while the globe was on, and answered at full length, so the person
+  // waited long before the first word was said.
+  it('asks for a short spoken answer, searched only when it clearly needs the web', function () {
+    expect(VOICE_MAX_TOKENS).to.equal(256)
+    expect(VOICE_ANSWERS).to.include('one to three short sentences of plain speech')
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include('send: (text) => send(text, { voice: true }),')
+    expect(page).to.include('msgEl._voice = voice === true;')
+    expect(page).to.include("const spoken = [...chat].reverse().find(m => m.dataset.role === 'user')?._voice === true;")
+    expect(page).to.include('const search  = web && searchAvailable() && !fresh && !askFirst && !spoken;')
+    expect(page).to.include("SYSTEM_PROMPT + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + memCtx")
+    expect(page).to.include('if (spoken) args.maxTokens = VOICE_MAX_TOKENS;')
   })
 
   it('sends words, not a cough written down', function () {

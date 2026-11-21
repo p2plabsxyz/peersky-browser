@@ -124,7 +124,7 @@ describe('AI Chat: web search steps', function () {
     const { readFile } = await import('node:fs/promises')
     const src = await readFile(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
     expect(src).to.match(/const fresh\s*=\s*hasFreshFiles\(\);/)
-    expect(src).to.match(/const search\s*=\s*web && searchAvailable\(\) && !fresh && !askFirst;/)
+    expect(src).to.match(/const search\s*=\s*web && searchAvailable\(\) && !fresh && !askFirst && !spoken;/)
     expect(src).to.match(/const auto\s*=\s*!search && searchAvailable\(\) && !fresh && !askFirst;/)
     expect(src).to.match(/if \(web && searchAvailable\(\) && fresh\) setWebNote\(me\.msgEl, 'files'\);/)
   })
