@@ -750,6 +750,14 @@ stays on this computer, though a conversation an app picks up again goes
 with its next prompt, wherever that runs (see Where prompts go). An
 incognito window keeps nothing in it, and Reset P2P Data deletes it.
 
+AI Chat gives a question only the past prompts and answers that bear on
+it: an exchange that shares two words that say what it is about with the
+question, or a name ("Kyoto", "P2PMD"), or one word when the question
+points back ("what did I say about..."), at most four exchanges and 2,400
+characters (`src/pages/p2p/ai-chat/memory.js`). It used to send the newest
+entries with every question, and a small model took them for the subject:
+"Help me pick a gift" was asked to choose between P2PMD and PeerChat.
+
 ### `window.llmMemory`
 
 Available to PeerSky's own pages only: the built-in pages and the apps under
