@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AT_BOTTOM, followAfterScroll, phaseAfter, whenSent } from '../../src/pages/p2p/ai-chat/queue.js'
+import { AT_BOTTOM, followAfterScroll, phaseAfter, scrollsUp, whenSent } from '../../src/pages/p2p/ai-chat/queue.js'
 import { chooseModel, menuEntries, readSaved, saveChoice, storageKey } from '../../src/pages/p2p/ai-chat/model-menu.js'
 import { ANSWER_NOW, ASK_FIRST, SLOW_AFTER, SLOW_LOADING_AFTER, SLOW_NOTE, SUGGESTIONS, WARM_FOR, answersAsk, asksFirst, pickSuggestions, slowAfter, trustLine } from '../../src/pages/p2p/ai-chat/start.js'
 import { AI_CHAT_WELCOME, NO_MODEL_ACTION, SETTINGS_URL, needsModel } from '../../src/pages/p2p/ai-chat/app-welcome.js'
@@ -477,6 +477,12 @@ describe('AI Chat: the page', function () {
     // Scrolling down without reaching the bottom keeps reading; reaching it follows again.
     expect(followAfterScroll(false, { top: 600, lastTop: 470, gap: 170 })).to.equal(false)
     expect(followAfterScroll(false, { top: 770, lastTop: 600, gap: AT_BOTTOM - 1 })).to.equal(true)
+    // A trackpad's first small steps up, still near the bottom, let go too:
+    // the next words used to pull the view back before it got any further.
+    expect(followAfterScroll(true, { top: 485, lastTop: 500, gap: 15 })).to.equal(false)
+    expect(followAfterScroll(true, { top: 497, lastTop: 500, gap: 3 })).to.equal(false)
+    // The list getting shorter under the bottom is not a scroll up.
+    expect(followAfterScroll(true, { top: 450, lastTop: 500, gap: 0 })).to.equal(true)
     expect(page).to.include('function followDown() {\n  if (follow) messagesEl.scrollTop = messagesEl.scrollHeight;')
     expect(page).to.include('if (sessionId === currentSessionId) followDown();')
     expect(page).to.not.include('const atBottom = ')
@@ -484,6 +490,24 @@ describe('AI Chat: the page', function () {
     expect(page).to.include("follow = true;\n    const msgEl = addMessage('user', text, false, null, attached);")
     expect(html).to.include('<button type="button" id="jump-btn" aria-label="Jump to latest" title="Jump to latest" hidden>')
     expect(page).to.include("jumpBtn?.addEventListener('click', toBottom);")
+  })
+
+  it('lets go as a scroll up starts, by wheel, trackpad, keys or finger', function () {
+    // The wheel or a trackpad turned up; down never lets go.
+    expect(scrollsUp({ type: 'wheel', deltaY: -4 })).to.equal(true)
+    expect(scrollsUp({ type: 'wheel', deltaY: 40 })).to.equal(false)
+    // Keys that scroll up, unless typed into the message box.
+    for (const key of ['ArrowUp', 'PageUp', 'Home']) expect(scrollsUp({ type: 'key', key })).to.equal(true)
+    expect(scrollsUp({ type: 'key', key: ' ', shiftKey: true })).to.equal(true)
+    expect(scrollsUp({ type: 'key', key: ' ' })).to.equal(false)
+    expect(scrollsUp({ type: 'key', key: 'ArrowDown' })).to.equal(false)
+    expect(scrollsUp({ type: 'key', key: 'ArrowUp', typing: true })).to.equal(false)
+    // A finger moving down the screen scrolls the list up.
+    expect(scrollsUp({ type: 'touch', fromY: 300, toY: 320 })).to.equal(true)
+    expect(scrollsUp({ type: 'touch', fromY: 300, toY: 280 })).to.equal(false)
+    expect(page).to.include("messagesEl.addEventListener('wheel', (e) => letGo({ type: 'wheel', deltaY: e.deltaY }), { passive: true });")
+    expect(page).to.include("messagesEl.addEventListener('touchmove', (e) => {")
+    expect(page).to.include("letGo({ type: 'key', key: e.key, shiftKey: e.shiftKey, typing });")
   })
 
   it('hides scroll bars in answers, which still scroll', function () {
