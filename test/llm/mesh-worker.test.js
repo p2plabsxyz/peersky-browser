@@ -233,6 +233,11 @@ describe('the AI mesh worker', function () {
     expect(await w.call('invite', 'mesh-1')).to.deep.equal({ value: { code: CODE } })
     expect(await w.call('invite', 'mesh-9')).to.deep.equal({ error: { message: 'No such mesh', code: 'ERR_NO_MESH' } })
     expect(await w.call('leave', 'mesh-1')).to.deep.equal({ value: undefined })
+    // Names are this computer's own; a left mesh comes back, or goes for good.
+    expect(await w.call('rename', 'mesh-1', 'Home')).to.deep.equal({ value: { id: 'mesh-1', name: 'Home' } })
+    expect(await w.call('rename', 'mesh-9', 'Home')).to.deep.equal({ error: { message: 'No such mesh', code: 'ERR_NO_MESH' } })
+    expect(await w.call('rejoin', 'mesh-1')).to.deep.equal({ value: { id: 'mesh-1', name: 'Home' } })
+    expect(await w.call('forget', 'mesh-1')).to.deep.equal({ value: true })
     expect(await w.call('setPublic', { enabled: true, use: true, serve: false, topic: '' })).to.deep.equal({ value: undefined })
     expect(await w.call('setNetwork', 1)).to.deep.equal({ value: true })
 

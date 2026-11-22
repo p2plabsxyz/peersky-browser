@@ -388,6 +388,39 @@ export function meshName (mesh, index = 0, count = 1) {
   return plainName(mesh?.name) || (count > 1 ? `Mesh ${index + 1}` : 'Your mesh')
 }
 
+// The longest name a mesh may have, as the SDK keeps it (cleanMeshName).
+export const MESH_NAME_MAX = 40
+
+// The name a new mesh gets when none is typed: Home for the first, then
+// Mesh 2, Mesh 3 and so on, never one already taken.
+export function defaultMeshName (meshes = []) {
+  const taken = new Set((Array.isArray(meshes) ? meshes : []).map((m) => plainName(m?.name).toLowerCase()))
+  if (!taken.has('home')) return 'Home'
+  for (let n = 2; ; n++) if (!taken.has(`mesh ${n}`)) return `Mesh ${n}`
+}
+
+// The devices of one mesh: this computer, then the ones online that share
+// it, then the ones of it offline. A status from before devices said their
+// meshes lists every device under each mesh.
+export function meshDevicesFor (status, meshId, options = {}) {
+  const inMesh = (d) => !Array.isArray(d?.meshes) || d.meshes.includes(meshId)
+  return meshDevices({
+    ...status,
+    peers: (Array.isArray(status?.peers) ? status.peers : []).filter(inMesh),
+    offline: (Array.isArray(status?.offline) ? status.offline : []).filter(inMesh)
+  }, options)
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+// When a mesh was left: "Left Nov 21", with the year when it was another.
+export function leftText (leftAt, now = Date.now()) {
+  if (!Number.isFinite(leftAt) || leftAt <= 0) return 'Left'
+  const at = new Date(leftAt)
+  const day = `${MONTHS[at.getMonth()]} ${at.getDate()}`
+  return at.getFullYear() === new Date(now).getFullYear() ? `Left ${day}` : `Left ${day}, ${at.getFullYear()}`
+}
+
 function apiPort (aiMesh) {
   return Number.isInteger(aiMesh?.apiPort) ? aiMesh.apiPort : AI_MESH_DEFAULTS.apiPort
 }
@@ -665,7 +698,10 @@ function start () {
     projectors: new Map(),
     panelOpen: false,
     importing: false,
-    inviteCode: ''
+    inviteCode: '',
+    // The mesh being renamed, and what is typed so far.
+    renaming: null,
+    renameValue: ''
   }
 
   let live = false
@@ -693,7 +729,7 @@ function start () {
       if (value === undefined || value === null || value === false) continue
       if (key === 'class') node.className = value
       else if (key === 'text') node.textContent = value
-      else if (key === 'onclick') node.addEventListener('click', value)
+      else if (/^on[a-z]+$/.test(key) && typeof value === 'function') node.addEventListener(key.slice(2), value)
       else node.setAttribute(key, value === true ? '' : String(value))
     }
     for (const child of children.flat()) {
@@ -1225,11 +1261,81 @@ function start () {
 
   // A mesh joined with a secret the app supplies has no code to give out
   // and nothing to leave.
-  function meshActions (mesh) {
+  function meshActions (mesh, title) {
     if (mesh.linked) return null
+    if (state.renaming === mesh.id) {
+      return el('div', { class: 'aim-actions' },
+        el('button', { type: 'button', class: 'btn btn-primary', text: 'Save', onclick: (event) => rename(mesh.id, event.currentTarget) }),
+        el('button', { type: 'button', class: 'btn btn-secondary', text: 'Cancel', onclick: () => startRename(null) })
+      )
+    }
     return el('div', { class: 'aim-actions' },
       el('button', { type: 'button', class: 'btn btn-primary', text: 'Add a device', onclick: (event) => invite(mesh.id, event.currentTarget) }),
-      el('button', { type: 'button', class: 'btn btn-secondary aim-btn-danger', text: 'Leave mesh', onclick: (event) => leave(mesh.id, event.currentTarget) })
+      el('button', { type: 'button', class: 'btn btn-secondary', text: 'Rename', onclick: () => startRename(mesh) }),
+      el('button', { type: 'button', class: 'btn btn-secondary aim-btn-danger', text: 'Leave mesh', onclick: (event) => leave(mesh.id, title, event.currentTarget) })
+    )
+  }
+
+  function deviceRow (d, index) {
+    return el('div', { class: d.offline ? 'aim-item aim-device aim-offline' : 'aim-item aim-device' },
+      el('span', { class: index === 0 ? 'aim-dot self' : 'aim-dot', 'aria-hidden': 'true' }),
+      el('div', { class: 'aim-item-text' },
+        el('div', { class: 'aim-item-title', text: d.name }),
+        el('div', { class: 'aim-item-desc' }, ...detailNodes(d.parts))
+      ),
+      el('div', { class: 'aim-device-state' },
+        el('div', { text: d.status }),
+        d.latency ? el('div', { class: 'aim-item-desc', text: d.latency }) : null
+      )
+    )
+  }
+
+  // One mesh: its name (or the box to rename it), what it is, its actions,
+  // then its devices.
+  function meshCard (card) {
+    const { mesh, title, devices } = card
+    let heading
+    if (state.renaming === mesh.id) {
+      heading = el('input', {
+        type: 'text',
+        class: 'aim-input aim-name-input',
+        maxlength: String(MESH_NAME_MAX),
+        value: state.renameValue,
+        'aria-label': `New name for ${title}`,
+        autocomplete: 'off',
+        spellcheck: 'false',
+        oninput: (event) => { state.renameValue = event.target.value },
+        onkeydown: (event) => {
+          if (event.key === 'Enter') rename(mesh.id, null)
+          else if (event.key === 'Escape') startRename(null)
+        }
+      })
+    } else {
+      heading = el('div', { class: 'aim-item-title', text: title })
+    }
+    return el('div', { class: 'aim-mesh-card' },
+      el('div', { class: 'aim-item' },
+        el('div', { class: 'aim-item-text' },
+          heading,
+          mesh.linked ? el('div', { class: 'aim-item-desc', text: 'Linked with your devices' }) : null
+        ),
+        meshActions(mesh, title)
+      ),
+      el('div', { class: 'aim-list' }, ...devices.map(deviceRow))
+    )
+  }
+
+  function leftRow (mesh) {
+    const title = plainName(mesh.name) || 'Unnamed mesh'
+    return el('div', { class: 'aim-item' },
+      el('div', { class: 'aim-item-text' },
+        el('div', { class: 'aim-item-title', text: title }),
+        el('div', { class: 'aim-item-desc', text: leftText(mesh.leftAt) })
+      ),
+      el('div', { class: 'aim-actions' },
+        el('button', { type: 'button', class: 'btn btn-primary', text: 'Rejoin', onclick: (event) => rejoin(mesh.id, title, event.currentTarget) }),
+        el('button', { type: 'button', class: 'btn btn-secondary aim-btn-danger', text: 'Forget', onclick: (event) => forget(mesh.id, title, event.currentTarget) })
+      )
     )
   }
 
@@ -1257,39 +1363,35 @@ function start () {
     setText('ai-mesh-note', note)
     setText('ai-mesh-status-error', m.enabled && status?.error ? plainName(String(status.error), 300) : '')
 
+    const left = (Array.isArray(status?.left) ? status.left : []).filter((x) => x && typeof x.id === 'string')
     const ready = !!status && !status.idle && !status.error
     $('ai-mesh-none').hidden = !ready || meshes.length > 0
     $('ai-mesh-joined').hidden = !ready || meshes.length === 0
+    $('ai-mesh-add').hidden = !ready
+    $('ai-mesh-left').hidden = !ready || left.length === 0
     if (ready && meshes.length > 0) {
-      const devices = meshDevices(status, { name: m.name })
-      setText('ai-mesh-summary', meshSummary(devices))
-      const list = $('ai-device-list')
-      const signature = JSON.stringify(devices)
+      if (state.renaming && !meshes.some((x) => x.id === state.renaming)) state.renaming = null
+      setText('ai-mesh-summary', meshSummary(meshDevices(status, { name: m.name })))
+      const cards = meshes.map((mesh, index) => ({
+        mesh,
+        title: meshName(mesh, index, meshes.length),
+        devices: meshDevicesFor(status, mesh.id, { name: m.name })
+      }))
+      const list = $('ai-mesh-list')
+      // Drawn again only when something in it changed; a name being typed
+      // stays as it is.
+      const signature = JSON.stringify([cards.map((c) => [c.mesh.id, c.title, !!c.mesh.linked, c.devices]), state.renaming])
       if (list.dataset.signature !== signature) {
         list.dataset.signature = signature
-        list.replaceChildren(...devices.map((d, index) => el('div', { class: d.offline ? 'aim-item aim-device aim-offline' : 'aim-item aim-device' },
-          el('span', { class: index === 0 ? 'aim-dot self' : 'aim-dot', 'aria-hidden': 'true' }),
-          el('div', { class: 'aim-item-text' },
-            el('div', { class: 'aim-item-title', text: d.name }),
-            el('div', { class: 'aim-item-desc' }, ...detailNodes(d.parts))
-          ),
-          el('div', { class: 'aim-device-state' },
-            el('div', { text: d.status }),
-            d.latency ? el('div', { class: 'aim-item-desc', text: d.latency }) : null
-          )
-        )))
+        list.replaceChildren(...cards.map(meshCard))
       }
-      const actions = $('ai-mesh-list')
-      const meshSignature = JSON.stringify(meshes.map((x) => [x.id, x.name, !!x.linked]))
-      if (actions.dataset.signature !== meshSignature) {
-        actions.dataset.signature = meshSignature
-        actions.replaceChildren(...meshes.map((mesh, index) => el('div', { class: 'aim-item' },
-          el('div', { class: 'aim-item-text' },
-            el('div', { class: 'aim-item-title', text: meshName(mesh, index, meshes.length) }),
-            mesh.linked ? el('div', { class: 'aim-item-desc', text: 'Linked with your devices' }) : null
-          ),
-          meshActions(mesh)
-        )))
+    }
+    if (ready && left.length > 0) {
+      const box = $('ai-left-list')
+      const signature = JSON.stringify(left.map((x) => [x.id, x.name, x.leftAt]))
+      if (box.dataset.signature !== signature) {
+        box.dataset.signature = signature
+        box.replaceChildren(...left.map(leftRow))
       }
     }
 
@@ -1564,8 +1666,11 @@ function start () {
   async function create (button) {
     setText('ai-mesh-error', '')
     button.disabled = true
+    const input = $('ai-mesh-create-name')
+    const meshes = Array.isArray(state.status?.meshes) ? state.status.meshes : []
     try {
-      const made = await api.create('')
+      const made = await api.create(plainName(input.value, MESH_NAME_MAX) || defaultMeshName(meshes))
+      input.value = ''
       await refresh(true)
       if (made?.code) openInvite(made.code)
     } catch (err) {
@@ -1577,8 +1682,7 @@ function start () {
 
   function showJoin (show) {
     $('ai-join').hidden = !show
-    $('ai-mesh-join-open').hidden = show
-    $('ai-mesh-create').hidden = show
+    $('ai-mesh-add-row').hidden = show
     if (show) $('ai-join-code').focus()
     else $('ai-join-code').value = ''
     setText('ai-mesh-error', '')
@@ -1634,13 +1738,69 @@ function start () {
     }
   }
 
-  async function leave (id, button) {
-    if (!window.confirm('Leave this mesh? This computer disconnects from its devices. To join again, you need the code from one of them.')) return
+  async function leave (id, title, button) {
+    if (!window.confirm(`Leave ${title}? This computer disconnects from its devices. The mesh stays under Left meshes, so you can join it again there without a code.`)) return
     setText('ai-mesh-error', '')
     if (button) button.disabled = true
     try {
       await api.leave(id)
       toast('Left the mesh')
+    } catch (err) {
+      setText('ai-mesh-error', cleanError(err))
+    } finally {
+      if (button) button.disabled = false
+      refresh(true)
+    }
+  }
+
+  function startRename (mesh) {
+    state.renaming = mesh ? mesh.id : null
+    state.renameValue = mesh ? plainName(mesh.name, MESH_NAME_MAX) : ''
+    setText('ai-mesh-error', '')
+    renderMesh()
+    if (mesh) {
+      const input = $('ai-mesh-list').querySelector('.aim-name-input')
+      input?.focus()
+      input?.select()
+    }
+  }
+
+  // A name for this computer only: the other devices keep theirs.
+  async function rename (id, button) {
+    if (button) button.disabled = true
+    setText('ai-mesh-error', '')
+    try {
+      await api.rename(id, plainName(state.renameValue, MESH_NAME_MAX))
+      state.renaming = null
+      await refresh(true)
+    } catch (err) {
+      setText('ai-mesh-error', cleanError(err))
+    } finally {
+      if (button) button.disabled = false
+    }
+  }
+
+  async function rejoin (id, title, button) {
+    setText('ai-mesh-error', '')
+    if (button) button.disabled = true
+    try {
+      await api.rejoin(id)
+      toast(`Joined ${title} again`)
+    } catch (err) {
+      setText('ai-mesh-error', cleanError(err))
+    } finally {
+      if (button) button.disabled = false
+      refresh(true)
+    }
+  }
+
+  async function forget (id, title, button) {
+    if (!window.confirm(`Forget ${title}? To join it again, you will need a code from one of its devices.`)) return
+    setText('ai-mesh-error', '')
+    if (button) button.disabled = true
+    try {
+      await api.forget(id)
+      toast(`Forgot ${title}`)
     } catch (err) {
       setText('ai-mesh-error', cleanError(err))
     } finally {

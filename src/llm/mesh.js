@@ -26,7 +26,8 @@ const WORKER = path.join(__dirname, 'mesh-worker.js')
 const GiB = 1024 ** 3
 // devices: the person's devices the mesh has met, so the ones not reachable
 // now still show, as offline.
-const STATE_NAMES = new Set(['identity', 'meshes', 'reputation', 'devices'])
+// left: the meshes left, with their secrets, to join again without a code.
+const STATE_NAMES = new Set(['identity', 'meshes', 'reputation', 'devices', 'left'])
 const START_TIMEOUT = 120_000
 const CALL_TIMEOUT = 60_000
 // Adding a .gguf file hashes all of it, which takes minutes for a big model.
@@ -38,6 +39,12 @@ const RESTART_WINDOW = 5 * 60_000
 // The mesh's own LAN discovery port: PeerSky's stores use 49799 and 49800.
 export const DEFAULT_MESH_LAN_PORT = 49801
 const CODE = /^aimesh1[a-z0-9]{40,80}$/i
+const MESH_ID = /^[0-9a-f]{64}$/
+
+function meshId (id) {
+  if (typeof id !== 'string' || !MESH_ID.test(id)) throw new Error('No such mesh')
+  return id
+}
 
 let worker = null
 let starting = null
@@ -616,6 +623,10 @@ export function setupAiMeshIpc () {
   })
   handle('ai-mesh-invite', (id) => call('invite', String(id || '')))
   handle('ai-mesh-leave', (id) => call('leave', String(id || '')))
+  // A name for this computer only; the SDK keeps it plain and short.
+  handle('ai-mesh-rename', (id, name) => call('rename', meshId(id), typeof name === 'string' ? name.slice(0, 200) : ''))
+  handle('ai-mesh-rejoin', (id) => call('rejoin', meshId(id)))
+  handle('ai-mesh-forget', (id) => call('forget', meshId(id)))
   handle('ai-mesh-read-code', () => {
     const text = (clipboard.readText() || '').trim().replace(/\s+/g, '')
     return CODE.test(text) ? text : null

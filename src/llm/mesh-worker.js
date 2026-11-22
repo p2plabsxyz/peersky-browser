@@ -16,7 +16,7 @@ import { findSd, sdSupport } from './image/binaries.js'
 import { planRequest } from './plan-request.js'
 
 const CALLS = new Set([
-  'status', 'create', 'join', 'invite', 'leave', 'setPublic', 'configure', 'setNetwork',
+  'status', 'create', 'join', 'invite', 'leave', 'rename', 'rejoin', 'forget', 'setPublic', 'configure', 'setNetwork',
   'searchModels', 'modelFiles', 'recommended', 'download', 'cancelDownload', 'removeModel',
   'importModel', 'plan', 'projector', 'addProjector', 'models', 'imageModels'
 ])
@@ -263,6 +263,9 @@ async function call (method, args = []) {
     case 'join': return mesh.join(args[0], args[1] || '')
     case 'invite': return { code: mesh.invite(args[0]) }
     case 'leave': return mesh.leave(args[0])
+    case 'rename': return mesh.rename(args[0], args[1])
+    case 'rejoin': return mesh.rejoin(args[0])
+    case 'forget': return mesh.forget(args[0])
     case 'setPublic': return mesh.setPublic(args[0] || {})
     case 'setNetwork': return mesh.setNetwork?.(!!args[0])
     case 'configure': {

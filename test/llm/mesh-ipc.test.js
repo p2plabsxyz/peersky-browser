@@ -19,6 +19,7 @@ const CODE = 'aimesh1' + 'ybndrfg8ejkmcpqxot1uwisza345h769'.repeat(2).slice(0, 5
 const STOPPED = 'AI stopped. It starts again on the next request.'
 const CHANNELS = [
   'ai-mesh-status', 'ai-mesh-create', 'ai-mesh-join', 'ai-mesh-invite', 'ai-mesh-leave', 'ai-mesh-read-code',
+  'ai-mesh-rename', 'ai-mesh-rejoin', 'ai-mesh-forget',
   'ai-mesh-models-search', 'ai-mesh-models-files', 'ai-mesh-models-recommended', 'ai-mesh-models-download',
   'ai-mesh-models-cancel', 'ai-mesh-models-remove', 'ai-mesh-models-import', 'ai-mesh-plan',
   'ai-mesh-models-projector', 'ai-mesh-models-add-projector'
@@ -311,6 +312,25 @@ describe('the AI mesh in the main process', function () {
         ['plan', { model: 'qwen3-8b' }],
         ['plan', { model: undefined }]
       ])
+    })
+
+    it('rename, rejoin and forget only a mesh by its id, with a name kept short', async function () {
+      const id = 'a'.repeat(64)
+      const m = await loadMesh({ answers: { rename: (meshId, name) => ({ id: meshId, name }), rejoin: (meshId) => ({ id: meshId, name: 'Home' }), forget: true } })
+      m.mesh.setupAiMeshIpc()
+      expect(await m.handle('ai-mesh-rename', id, 'n'.repeat(500))).to.deep.equal({ id, name: 'n'.repeat(200) })
+      expect(await m.handle('ai-mesh-rename', id, { name: 'x' })).to.deep.equal({ id, name: '' })
+      expect(await m.handle('ai-mesh-rejoin', id)).to.deep.equal({ id, name: 'Home' })
+      expect(await m.handle('ai-mesh-forget', id)).to.equal(true)
+      for (const bad of ['mesh-1', '', null, 7, 'A'.repeat(64), `${id}x`, ['x']]) {
+        for (const channel of ['ai-mesh-rename', 'ai-mesh-rejoin', 'ai-mesh-forget']) {
+          const error = await rejection(m.handle(channel, bad, 'x'))
+          expect(error.message, `${channel} ${JSON.stringify(bad)}`).to.equal('No such mesh')
+        }
+      }
+      expect(m.calls('rename')).to.have.length(2)
+      expect(m.calls('rejoin')).to.have.length(1)
+      expect(m.calls('forget')).to.have.length(1)
     })
 
     it('import a .gguf file the person picks, and nothing when they cancel', async function () {
@@ -740,9 +760,13 @@ describe('the AI mesh in the main process', function () {
       const devices = [{ id: 'd'.repeat(64), name: 'Phone', app: 'peersky-mobile/1.0.0', meshes: ['e'.repeat(64)], seenAt: 1 }]
       expect(await store(m, { type: 'storage-put', id: 7, name: 'devices', value: devices })).to.deep.equal({ value: true })
       expect(await store(m, { type: 'storage-get', id: 8, name: 'devices' })).to.deep.equal({ value: devices })
+      // The meshes left, with their secrets, kept as the joined ones are.
+      const left = [{ secret: 'f'.repeat(64), name: 'Old home', named: true, joinedAt: 1, leftAt: 2 }]
+      expect(await store(m, { type: 'storage-put', id: 9, name: 'left', value: left })).to.deep.equal({ value: true })
+      if (process.platform !== 'win32') expect((await stat(path.join(m.userData, 'ai-mesh', 'state', 'left.json'))).mode & 0o777).to.equal(0o600)
 
       const state = path.join(m.userData, 'ai-mesh', 'state')
-      expect((await readdir(state)).sort()).to.deep.equal(['devices.json', 'identity.json', 'meshes.json', 'reputation.json'])
+      expect((await readdir(state)).sort()).to.deep.equal(['devices.json', 'identity.json', 'left.json', 'meshes.json', 'reputation.json'])
       expect(JSON.parse(await readFile(path.join(state, 'identity.json'), 'utf8'))).to.deep.equal(identity)
       if (process.platform !== 'win32') expect((await stat(path.join(state, 'meshes.json'))).mode & 0o777).to.equal(0o600)
 
@@ -751,7 +775,7 @@ describe('the AI mesh in the main process', function () {
         expect(await store(m, { type: 'storage-put', id: ++id, name, value: { x: 1 } }), String(name)).to.deep.equal({ error: 'Unknown state' })
         expect(await store(m, { type: 'storage-get', id: ++id, name }), String(name)).to.deep.equal({ error: 'Unknown state' })
       }
-      expect((await readdir(state)).sort()).to.deep.equal(['devices.json', 'identity.json', 'meshes.json', 'reputation.json'])
+      expect((await readdir(state)).sort()).to.deep.equal(['devices.json', 'identity.json', 'left.json', 'meshes.json', 'reputation.json'])
       expect((await readdir(path.join(m.userData, 'ai-mesh'))).sort()).to.deep.equal(['state'])
     })
 

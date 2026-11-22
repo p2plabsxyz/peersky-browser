@@ -1668,10 +1668,38 @@ html[data-theme="light"] .archive-hash {
   margin-top: 4px;
 }
 
-/* Create a mesh and Join a mesh, below the note on how to start. */
-#ai-mesh-none > .aim-inline,
+/* Create a mesh and Join a mesh, below the meshes or the note on how to
+   start. */
+.aim-mesh-add,
 .aim-join {
   margin-top: 12px;
+}
+
+.aim-name-input {
+  width: 200px;
+}
+
+/* One mesh: its name and actions, then its devices. */
+.aim-mesh-card + .aim-mesh-card {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--settings-border);
+}
+
+.aim-mesh-card > .aim-item {
+  padding-bottom: 6px;
+}
+
+.aim-mesh-card .aim-item-title {
+  font-weight: 600;
+}
+
+.aim-mesh-card .aim-device .aim-item-title {
+  font-weight: 400;
+}
+
+.aim-mesh-left {
+  margin-top: 18px;
 }
 
 .aim-field-label {

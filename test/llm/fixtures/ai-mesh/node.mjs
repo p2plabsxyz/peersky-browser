@@ -126,6 +126,14 @@ class FakeMesh extends EventEmitter {
   }
 
   async leave (id) { this.note('leave', id) }
+  async rename (id, name) {
+    this.note('rename', id, name)
+    if (id !== 'mesh-1') throw new MeshError('No such mesh', 'ERR_NO_MESH')
+    return { id, name }
+  }
+
+  async rejoin (id) { this.note('rejoin', id); return { id, name: 'Home' } }
+  async forget (id) { this.note('forget', id); return true }
   async setPublic (opts) { this.note('setPublic', opts) }
   async configure (opts) { this.note('configure', opts) }
 

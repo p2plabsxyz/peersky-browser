@@ -498,7 +498,20 @@
 
               <div id="ai-mesh-none" hidden>
                 <p class="aim-note">Create a mesh on one device, then join it from the others.</p>
-                <div class="aim-inline">
+              </div>
+
+              <!-- Each mesh this computer is in: its name, its devices, and
+                   Add a device, Rename and Leave. -->
+              <div id="ai-mesh-joined" hidden>
+                <p id="ai-mesh-summary" class="aim-summary"></p>
+                <div id="ai-mesh-list" class="aim-mesh-list"></div>
+              </div>
+
+              <!-- Another mesh, or the first: a name for one made here, or a
+                   code from another device. -->
+              <div id="ai-mesh-add" class="aim-mesh-add" hidden>
+                <div class="aim-inline" id="ai-mesh-add-row">
+                  <input type="text" id="ai-mesh-create-name" class="aim-input aim-name-input" maxlength="40" placeholder="Name, like Home" aria-label="Name of the new mesh" autocomplete="off" spellcheck="false">
                   <button type="button" id="ai-mesh-create" class="btn btn-primary">Create a mesh</button>
                   <button type="button" id="ai-mesh-join-open" class="btn btn-secondary">Join a mesh</button>
                 </div>
@@ -513,10 +526,11 @@
                 </div>
               </div>
 
-              <div id="ai-mesh-joined" hidden>
-                <p id="ai-mesh-summary" class="aim-summary"></p>
-                <div id="ai-device-list" class="aim-list"></div>
-                <div id="ai-mesh-list" class="aim-list aim-mesh-list"></div>
+              <!-- Meshes this computer left, to join again with no code, or
+                   to forget. -->
+              <div id="ai-mesh-left" class="aim-mesh-left" hidden>
+                <p class="aim-field-label">Left meshes</p>
+                <div id="ai-left-list" class="aim-list"></div>
               </div>
 
               <p id="ai-mesh-error" class="aim-error" role="alert"></p>

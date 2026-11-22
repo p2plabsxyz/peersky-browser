@@ -29,6 +29,9 @@ import {
   isDownloaded,
   isMeshCode,
   meshDevices,
+  meshDevicesFor,
+  defaultMeshName,
+  leftText,
   describeOfflineDevice,
   meshName,
   meshSummary,
@@ -556,6 +559,51 @@ describe('Settings, AI: the mesh\'s devices', function () {
     expect(meshSummary(devices)).to.equal('2 devices, 84 GB together')
     expect(meshSummary(meshDevices({ ...status, peers: [] }))).to.equal('Only this computer is online now.')
     expect(describeOfflineDevice({ id: 'x', name: '' }).name).to.equal('Unnamed device')
+  })
+
+  // Several meshes at once: each lists its own devices, online and offline.
+  it('lists each mesh with the devices it shares', function () {
+    const home = 'h'.repeat(64)
+    const work = 'w'.repeat(64)
+    const status = {
+      id: 'me',
+      name: 'MacBook',
+      local: { memory: { total: 48 * GiB } },
+      share: { enabled: true, budget: 36 * GiB },
+      peers: [{ ...studio, meshes: [home] }, { ...phone, meshes: [home, work] }],
+      offline: [{ id: 'l'.repeat(64), name: 'Laptop', meshes: [work] }]
+    }
+    expect(meshDevicesFor(status, home).map((d) => d.name)).to.deep.equal(['MacBook', 'Studio', 'Pixel 9'])
+    expect(meshDevicesFor(status, work).map((d) => [d.name, d.status])).to.deep.equal([['MacBook', 'This computer'], ['Pixel 9', deviceStatus(phone)], ['Laptop', 'Offline']])
+    // From an SDK that did not say: every device under each mesh.
+    expect(meshDevicesFor({ ...status, peers: [studio] }, work).map((d) => d.name)).to.deep.equal(['MacBook', 'Studio', 'Laptop'])
+  })
+
+  it('names a new mesh plainly when no name is typed, and says when one was left', function () {
+    expect(defaultMeshName([])).to.equal('Home')
+    expect(defaultMeshName([{ name: 'Home' }])).to.equal('Mesh 2')
+    expect(defaultMeshName([{ name: 'home' }, { name: 'Mesh 2' }])).to.equal('Mesh 3')
+    expect(defaultMeshName(null)).to.equal('Home')
+    const now = new Date(2026, 10, 21, 12).getTime()
+    expect(leftText(new Date(2026, 10, 20, 9).getTime(), now)).to.equal('Left Nov 20')
+    expect(leftText(new Date(2025, 0, 3).getTime(), now)).to.equal('Left Jan 3, 2025')
+    expect(leftText(0, now)).to.equal('Left')
+  })
+
+  it('offers a name when a mesh is made, rename, Left meshes with Rejoin and Forget', function () {
+    const html = readFileSync(new URL('../../src/pages/settings.html', import.meta.url), 'utf8')
+    const script = readFileSync(new URL('../../src/pages/static/js/ai-mesh-settings.js', import.meta.url), 'utf8')
+    expect(html).to.match(/<input type="text" id="ai-mesh-create-name" class="aim-input aim-name-input" maxlength="40"/)
+    // Another mesh can be made or joined while in one.
+    expect(html.indexOf('id="ai-mesh-add"')).to.be.above(html.indexOf('id="ai-mesh-joined"'))
+    expect(html.slice(html.indexOf('id="ai-mesh-none"'), html.indexOf('id="ai-mesh-joined"'))).to.not.contain('ai-mesh-create')
+    expect(html).to.match(/<div id="ai-mesh-left" class="aim-mesh-left" hidden>\s*<p class="aim-field-label">Left meshes<\/p>/)
+    expect(script).to.match(/text: 'Rename', onclick: \(\) => startRename\(mesh\)/)
+    expect(script).to.match(/text: 'Rejoin', onclick:/)
+    expect(script).to.match(/window\.confirm\(`Forget \$\{title\}\? To join it again, you will need a code from one of its devices\.`\)/)
+    // Leaving no longer needs a code to come back, and says so.
+    expect(script).to.match(/window\.confirm\(`Leave \$\{title\}\? This computer disconnects from its devices\. The mesh stays under Left meshes, so you can join it again there without a code\.`\)/)
+    expect(script).to.not.match(/To join again, you need the code/)
   })
 
   it('names a mesh that has no name', function () {
