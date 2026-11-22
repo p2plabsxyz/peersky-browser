@@ -800,6 +800,13 @@ points back ("what did I say about..."), at most four exchanges and 2,400
 characters (`src/pages/p2p/ai-chat/memory.js`). It used to send the newest
 entries with every question, and a small model took them for the subject:
 "Help me pick a gift" was asked to choose between P2PMD and PeerChat.
+A question that names an app (P2PMD, PeerPad, AI Chat) gets that app's
+newest exchanges first, read from the app's own newest 40 entries too, and
+one about the person's last work ("what was the last thing we worked on in
+P2PMD?", "what did I write", "my latest note") gets the newest ones, told
+that the last is the most recent. P2PMD's work rarely says "P2PMD", so
+none of it was picked, and the model said it had no access to the notes.
+The chat being answered is left out: its messages go with the question.
 
 ### `window.llmMemory`
 
