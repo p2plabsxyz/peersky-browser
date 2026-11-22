@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import { LIVE_EVERY, LIVE_MAX, LIVE_MIN, liveStretch, nextLiveAt } from '../../src/pages/p2p/ai-chat/voice-mode.js'
 import { RATE } from '../../src/pages/p2p/ai-chat/voice.js'
+import { SLOW_NOTE } from '../../src/pages/p2p/ai-chat/start.js'
 import { settle, voiceModeHarness } from './fixtures/voice-mode-harness.js'
 
 const QUARTER = RATE / 4
@@ -177,5 +178,35 @@ describe('AI Chat: a spoken question that grows', function () {
     expect(page).to.include("if (answer.trim() && me.reason !== 'restart') await saveToMemory('assistant'")
     // The run that starts over leaves no answer of its own behind.
     expect(page).to.include("if (me.reason === 'restart') {\n      // It starts over with the messages sent before it wrote anything:\n      // now, or when the person comes back to a chat left meanwhile.\n      msgEl.remove();\n      if (sessionId === currentSessionId) runInference();")
+  })
+})
+
+describe('AI Chat voice mode: a long wait', function () {
+  it('shows the same note as typed chat while no words come, and hides it once they do', async function () {
+    const h = await opened({ stt: (pcm) => ({ text: pcm.length === 3 * QUARTER ? 'Plan a trip to Goa' : '' }) })
+    await h.feed()
+    await h.feed()
+    await h.feed({ speaking: false, segments: [{ start: 0, end: 3 * QUARTER }] })
+    expect(h.state()).to.equal('thinking')
+    const note = h.root.querySelector('.vm-slow')
+    expect(note.hidden).to.equal(true)
+    // AI Chat says when the note shows and when it goes (llm-chat.js armSlow, hideSlow).
+    h.tap.slow(SLOW_NOTE)
+    expect(note.hidden).to.equal(false)
+    expect(note.textContent).to.equal('Local models run on your devices, so this can take a little longer. Thanks for waiting.')
+    h.tap.slow('')
+    expect(note.hidden).to.equal(true)
+    // And it never stays once the answer is said.
+    h.tap.slow(SLOW_NOTE)
+    h.tap.delta('Goa is lovely in winter. ')
+    await settle()
+    expect(h.state()).to.equal('speaking')
+    expect(note.hidden).to.equal(true)
+  })
+
+  it('is told by AI Chat with the timing typed chat uses', function () {
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include('      note.textContent = SLOW_NOTE;\n      thinking.after(note);\n      tap?.slow?.(SLOW_NOTE);\n    }, ms);')
+    expect(page).to.include("    if (msgEl.querySelector('.msg-slow')) tap?.slow?.('');\n    msgEl.querySelector('.msg-slow')?.remove();")
   })
 })

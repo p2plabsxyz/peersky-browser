@@ -463,6 +463,7 @@ quiet line under Thinking says "Local models run on your devices, so this
 can take a little longer. Thanks for waiting." until the first words come.
 It does not show while an answer waits for another one, for pictures or
 audio being made, or with another AI server than PeerSky's own engine.
+Voice mode shows the same line under its Thinking, at the same times.
 
 The ghost button at the top starts a chat that is not saved, in the page or
 in LLM memory, and for which memory is not read. It shows only in a new,
