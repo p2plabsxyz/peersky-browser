@@ -191,7 +191,7 @@ describe('AI Chat: a question first for the person\'s own plans', function () {
     const page = fs.readFileSync(path.join(APP, 'ai-chat/llm-chat.js'), 'utf8')
     expect(ASK_FIRST).to.match(/^The person has not said what you need to know to answer this well\. Reply with one short, friendly question/)
     expect(page).to.include('asksFirst(lastQuestion(null, chat), { lastAnswer: turns.lastAnswer, files: fresh });')
-    expect(page).to.include("+ memCtx + (askFirst ? '\\n\\n' + ASK_FIRST : ")
+    expect(page).to.include("+ memCtx + facts + (askFirst ? '\\n\\n' + ASK_FIRST : ")
     // Not in every chat's prompt: small models then ask before everything.
     expect(page.slice(page.indexOf('const SYSTEM_PROMPT ='), page.indexOf('const APP_ID'))).to.not.include('ASK_FIRST')
     expect(page).to.include('const search  = web && searchAvailable() && !fresh && !askFirst && !spoken;')

@@ -568,6 +568,11 @@ DuckDuckGo Maps for the same place instead (`links.js` `mapsHref`): it is
 told by the address's shape, a `maps.` host or a path that starts with
 `/maps`, and the place comes from the usual parts of such an address.
 
+A question about privacy or security ("How secure are you?") goes with a
+few lines of PeerSky's own facts, from PRIVACY.md, true for the way AI is
+set up (`privacy.js`). A small model used to answer as if a company kept
+what it is told, "without your explicit consent".
+
 ## Web search
 
 AI Chat can answer from the web. The globe by the message box turns it on
