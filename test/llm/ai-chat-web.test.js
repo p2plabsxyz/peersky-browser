@@ -4,7 +4,9 @@ import {
   MAP_FAILED, VPN_LINE, WEB_KEY, citationParts, cleanMap, cleanSources, hostOf, hueOf, isIconUrl, linkCitations, mapRecord, mapView, noteReason, saveWeb,
   searchStep, showIcons, sourceHosts, sourcesList, splitSources, stepText, webNote, webOn, webTitle, withSources
 } from '../../src/pages/p2p/ai-chat/web.js'
-import { trustLine } from '../../src/pages/p2p/ai-chat/start.js'
+import { SERVICES, trustLine } from '../../src/pages/p2p/ai-chat/start.js'
+import { mapsHref } from '../../src/pages/p2p/ai-chat/links.js'
+import { parseInline } from '../../src/pages/p2p/ai-chat/markdown.js'
 
 // A small document: elements and text nodes, enough to walk and rebuild.
 class Node {
@@ -407,5 +409,39 @@ describe('AI Chat: maps', function () {
     expect(src).to.include("if (!map || !showMap(msgEl, map)) showMap(msgEl, { ...rec, failed: 'gone' });")
     // Never for an incognito chat.
     expect(src).to.include('if (map.failed || isIncognito(sessionId)) return;')
+  })
+})
+
+// "It suggested [a big tech maps service].. it should suggest DuckDuckGo
+// Maps.. this is a big deal": every answer is told which services to point
+// to, and a maps link a model or a page still writes opens DuckDuckGo Maps.
+describe('AI Chat: the services an answer points to', function () {
+  it('tells every answer, typed, spoken or from the web, to pick private, open services', function () {
+    expect(SERVICES).to.equal('For maps, places and directions, always point to DuckDuckGo Maps, for example: "Search for the station in DuckDuckGo Maps." For search, DuckDuckGo. ' +
+      'Never name maps, search, chat or file services from big tech companies, not even as an example. ' +
+      "For notes, chat, sharing files or music, point to PeerSky's own apps: P2PMD, PeerChat, Hyperdrive and PeerTunes.")
+    const src = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    // In the system prompt every request starts from, web searches included.
+    expect(src).to.include("  'Never help with harmful, illegal, or privacy-violating activities. ' +\n  SERVICES;")
+    expect(src).to.include("await buildRequest(SYSTEM_PROMPT + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + memCtx")
+  })
+
+  it('opens DuckDuckGo Maps for the same place from any other maps link, told by its shape', function () {
+    const cases = {
+      'https://maps.example.com/?q=Central+Park': 'https://duckduckgo.com/?q=Central%20Park&iaxm=maps',
+      'https://www.example.com/maps/dir/Pune/Mumbai/@18.5,73.8,9z/data=!3m1': 'https://duckduckgo.com/?q=Pune%20to%20Mumbai&iaxm=maps',
+      'https://www.example.com/maps/place/Eiffel+Tower/@48.85,2.29': 'https://duckduckgo.com/?q=Eiffel%20Tower&iaxm=maps',
+      'https://maps.example.com/maps?saddr=Pune&daddr=Mumbai': 'https://duckduckgo.com/?q=Pune%20to%20Mumbai&iaxm=maps',
+      'https://maps.example.com/': 'https://duckduckgo.com/?q=maps&iaxm=maps'
+    }
+    for (const [href, ddg] of Object.entries(cases)) expect(mapsHref(href), href).to.equal(ddg)
+    for (const href of ['https://duckduckgo.com/?q=Pune&iaxm=maps', 'https://www.openstreetmap.org/search?query=Pune', 'https://example.com/games/maps', 'https://example.com/mapsy', 'peersky://p2p/', 'not a url']) {
+      expect(mapsHref(href), href).to.equal(null)
+    }
+    const links = (text) => parseInline(text).filter((n) => n.type === 'link').map((l) => [l.href, l.children.map((c) => c.text).join('')])
+    expect(links('Use [Example Maps](https://maps.example.com/?q=Central+Park).')).to.deep.equal([['https://duckduckgo.com/?q=Central%20Park&iaxm=maps', 'DuckDuckGo Maps']])
+    expect(links('See [the route](https://www.example.com/maps/dir/Pune/Mumbai).')).to.deep.equal([['https://duckduckgo.com/?q=Pune%20to%20Mumbai&iaxm=maps', 'the route']])
+    expect(links('Or https://maps.example.com/?q=Goa here.')).to.deep.equal([['https://duckduckgo.com/?q=Goa&iaxm=maps', 'https://duckduckgo.com/?q=Goa&iaxm=maps']])
+    expect(links('[docs](https://example.com/a)')).to.deep.equal([['https://example.com/a', 'docs']])
   })
 })

@@ -555,6 +555,19 @@ PeerSky's own words (the statuses' `message`, as `why` in the intent):
 needs macOS 15 or later. Update macOS to use it.", and the microphone, read
 aloud and voice mode say the same.
 
+## Services an answer points to
+
+Every AI Chat answer, typed, spoken or from the web, starts from a system
+prompt that points people to private, open services: DuckDuckGo Maps for
+maps, places and directions, DuckDuckGo for search, and PeerSky's own apps
+for notes, chat, sharing files and music (P2PMD, PeerChat, Hyperdrive,
+PeerTunes), never a big tech company's (`start.js` `SERVICES`). The web
+search's own rules say the same for maps (the AI mesh's `withSources`). A
+link to another maps service that a model or a page still writes opens
+DuckDuckGo Maps for the same place instead (`links.js` `mapsHref`): it is
+told by the address's shape, a `maps.` host or a path that starts with
+`/maps`, and the place comes from the usual parts of such an address.
+
 ## Web search
 
 AI Chat can answer from the web. The globe by the message box turns it on
