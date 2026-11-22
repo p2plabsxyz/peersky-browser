@@ -479,7 +479,7 @@ describe('AI Chat web search: pictures', function () {
     expect(Object.keys(many)).to.have.length(12)
   })
 
-  const NOMINATIM = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=Eiffel%20Tower'
+  const NOMINATIM = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&namedetails=1&q=Eiffel%20Tower'
   const PLACE = JSON.stringify([{ lat: '48.8582599', lon: '2.2945006', name: 'Tour Eiffel', display_name: 'Tour Eiffel, Paris, France', boundingbox: ['48.8574753', '48.8590453', '2.2933119', '2.2956897'] }])
 
   function tiles () {
@@ -509,7 +509,7 @@ describe('AI Chat web search: pictures', function () {
 
   it('makes no map for a question that is not about a place, or a place not found', async function () {
     const { request, problems, web } = await media({
-      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=Nowhere%20Land': { headers: { 'content-type': ['application/json'] }, chunks: ['[]'] }
+      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&namedetails=1&q=Nowhere%20Land': { headers: { 'content-type': ['application/json'] }, chunks: ['[]'] }
     })
     expect(await web.map('Where is the settings page?')).to.equal(null)
     expect(await web.map('Explain how maps work')).to.equal(null)
@@ -523,7 +523,7 @@ describe('AI Chat web search: pictures', function () {
     this.timeout(8000)
     const place = (name, importance) => JSON.stringify([{ lat: '18.52', lon: '73.85', name, display_name: `${name}, Somewhere`, importance }])
     const json = { 'content-type': ['application/json'] }
-    const at = (q) => `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(q)}`
+    const at = (q) => `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&namedetails=1&q=${encodeURIComponent(q)}`
     const places = {
       [at('pune')]: { headers: json, chunks: [place('Pune', 0.64)] },
       [at('Seattle')]: { headers: json, chunks: [place('Seattle', 0.73)] },
@@ -542,10 +542,32 @@ describe('AI Chat web search: pictures', function () {
     expect(await web.map('where is the remote')).to.equal(null)
   })
 
+  it('shows a place asked for in small letters when it has that very name, however little known', async function () {
+    this.timeout(8000)
+    const json = { 'content-type': ['application/json'] }
+    const at = (q) => `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&namedetails=1&q=${encodeURIComponent(q)}`
+    // As Nominatim answers: Hampi is less known than a city, Alibag goes by
+    // Alibaug too, and "john" finds a village no one meant.
+    const place = (name, importance, namedetails, category = 'place') => JSON.stringify([{ lat: '15.33', lon: '76.46', name, display_name: `${name}, Karnataka, India`, importance, category, namedetails }])
+    const places = {
+      [at('hampi')]: { headers: json, chunks: [place('Hampi', 0.257, { name: 'Hampi', 'name:en': 'Hampi', alt_name: 'Hampe' })] },
+      [at('alibaug')]: { headers: json, chunks: [place('Alibag', 0.16, { name: 'Alibag', alt_name: 'Alibaug' })] },
+      [at('john')]: { headers: json, chunks: [place('John', 0.147, { name: 'John' })] }
+    }
+    const routes = new Proxy(places, { get: (all, url) => all[url] || (String(url).startsWith('https://tile.openstreetmap.org/') ? { headers: { 'content-type': ['image/png'] }, chunks: [PNG] } : undefined) })
+    const { request, web } = await media(routes)
+    const hampi = await web.map("where's hampi")
+    expect(hampi).to.include({ place: 'hampi', name: 'Hampi', link: 'https://duckduckgo.com/?q=Hampi%2C%20Karnataka%2C%20India&iaxm=maps' })
+    expect(hampi.tiles.length).to.be.within(1, 6)
+    expect(request.made[0].options.url).to.equal(at('hampi'))
+    expect((await web.map('where is alibaug')).name).to.equal('Alibag')
+    expect(await web.map('where is john')).to.equal(null)
+  })
+
   it('shows "tell me about Mumbai" a map only for a town, region or country, and takes a reply that names a place', async function () {
     this.timeout(8000)
     const json = { 'content-type': ['application/json'] }
-    const at = (q) => `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(q)}`
+    const at = (q) => `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&namedetails=1&q=${encodeURIComponent(q)}`
     const place = (name, importance, category) => JSON.stringify([{ lat: '19.07', lon: '72.87', name, display_name: `${name}, Somewhere`, importance, category }])
     const places = {
       [at('Mumbai')]: { headers: json, chunks: [place('Mumbai', 0.715, 'place')] },
@@ -568,8 +590,8 @@ describe('AI Chat web search: pictures', function () {
     const json = { 'content-type': ['application/json'] }
     const { problems, web } = await media({
       [NOMINATIM]: { headers: json, chunks: [PLACE] },
-      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=Kyoto': { status: 403, headers: json, chunks: ['{}'] },
-      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=remote': { status: 403, headers: json, chunks: ['{}'] }
+      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&namedetails=1&q=Kyoto': { status: 403, headers: json, chunks: ['{}'] },
+      'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&namedetails=1&q=remote': { status: 403, headers: json, chunks: ['{}'] }
     })
     // The tiles do not load here: the place and its link, no picture.
     const tower = await web.map('Where is the Eiffel Tower?')
@@ -588,7 +610,7 @@ describe('AI Chat web search: pictures', function () {
     // Three places take two seconds at least.
     this.timeout(6000)
     const routes = { ...tiles() }
-    for (const name of ['Lisbon', 'Porto', 'Faro']) routes[`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${name}`] = { headers: { 'content-type': ['application/json'] }, chunks: [PLACE] }
+    for (const name of ['Lisbon', 'Porto', 'Faro']) routes[`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&namedetails=1&q=${name}`] = { headers: { 'content-type': ['application/json'] }, chunks: [PLACE] }
     const { request, web } = await media(routes)
     const times = []
     const plain = request
