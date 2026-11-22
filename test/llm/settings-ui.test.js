@@ -29,6 +29,7 @@ import {
   isDownloaded,
   isMeshCode,
   meshDevices,
+  describeOfflineDevice,
   meshName,
   meshSummary,
   mergeDownloads,
@@ -527,6 +528,34 @@ describe('Settings, AI: the mesh\'s devices', function () {
     expect(meshSummary(devices)).to.equal('3 devices, 84 GB together')
     expect(meshSummary(devices.slice(0, 1))).to.equal('Only this computer so far. Add a device to connect them.')
     expect(meshSummary([])).to.equal('Only this computer so far. Add a device to connect them.')
+  })
+
+  // A device of the mesh that cannot be reached now shows as Offline, after
+  // the ones online, and brings nothing to what the mesh holds.
+  it('lists a device that is not reachable now as Offline', function () {
+    const status = {
+      id: 'me',
+      name: 'MacBook',
+      local: { memory: { total: 48 * GiB } },
+      share: { enabled: true, budget: 36 * GiB },
+      peers: [studio],
+      offline: [
+        { id: 'p'.repeat(64), name: 'Pixel 9', app: 'peersky-mobile/1.0.0', meshes: ['m'.repeat(64)], seenAt: 1 },
+        // Online again already: listed once, as online.
+        { id: studio.id, name: 'Studio', meshes: ['m'.repeat(64)] },
+        { id: 'q'.repeat(64), name: '<b>\u202eodd</b>', meshes: ['m'.repeat(64)] },
+        null,
+        { name: 'no id' }
+      ]
+    }
+    const devices = meshDevices(status)
+    expect(devices.map((d) => [d.name, d.status])).to.deep.equal([
+      ['MacBook', 'This computer'], ['Studio', deviceStatus(studio)], ['Pixel 9', 'Offline'], ['<b>odd</b>', 'Offline']
+    ])
+    expect(devices[2]).to.include({ offline: true, details: '', latency: '', shared: 0, pooled: false })
+    expect(meshSummary(devices)).to.equal('2 devices, 84 GB together')
+    expect(meshSummary(meshDevices({ ...status, peers: [] }))).to.equal('Only this computer is online now.')
+    expect(describeOfflineDevice({ id: 'x', name: '' }).name).to.equal('Unnamed device')
   })
 
   it('names a mesh that has no name', function () {

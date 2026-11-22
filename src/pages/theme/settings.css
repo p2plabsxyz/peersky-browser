@@ -1633,6 +1633,16 @@ html[data-theme="light"] .archive-hash {
   color: var(--settings-text-secondary);
 }
 
+/* A device of the mesh that cannot be reached now: muted, with a grey dot. */
+.aim-device.aim-offline .aim-item-title {
+  color: var(--settings-text-secondary);
+}
+
+.aim-device.aim-offline .aim-dot {
+  background: var(--settings-text-secondary);
+  opacity: 0.6;
+}
+
 /* Lending in green, not lending in red, mixed toward the text color so each
    reads on a light or a dark theme. */
 .aim-lend-on,

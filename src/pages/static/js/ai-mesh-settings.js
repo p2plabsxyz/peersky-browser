@@ -182,9 +182,11 @@ export function isMeshCode (text) {
 }
 
 // Text from another device or the network, on one line and not too long.
+// Control characters become spaces; the ones that turn text around go, so
+// a name cannot pass for another.
 function plainName (value, max = 64) {
   if (typeof value !== 'string') return ''
-  return value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) // eslint-disable-line no-control-regex
+  return value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, max) // eslint-disable-line no-control-regex
 }
 
 export function modelLabel (model) {
@@ -329,8 +331,27 @@ export function describeDevice (peer, { self = false } = {}) {
   }
 }
 
-// This computer first, then the other devices of the person's meshes.
-// Strangers on the public mesh are not listed.
+// A device of the person's meshes that cannot be reached now (the SDK's
+// offline()): its name and the plain word, nothing it brings.
+export function describeOfflineDevice (device) {
+  return {
+    id: typeof device?.id === 'string' ? device.id : '',
+    name: plainName(device?.name) || 'Unnamed device',
+    details: '',
+    parts: [],
+    lends: false,
+    status: 'Offline',
+    offline: true,
+    latency: '',
+    memory: 0,
+    shared: 0,
+    pooled: false
+  }
+}
+
+// This computer first, then the other devices of the person's meshes: the
+// ones online, then the ones offline. Strangers on the public mesh are not
+// listed.
 export function meshDevices (status, { name = '' } = {}) {
   const local = status?.local || {}
   const share = status?.share || {}
@@ -345,12 +366,19 @@ export function meshDevices (status, { name = '' } = {}) {
   const peers = (Array.isArray(status?.peers) ? status.peers : [])
     .filter((p) => p && p.scope !== 'public')
     .map((p) => ({ id: typeof p.id === 'string' ? p.id : '', ...describeDevice(p) }))
-  return [{ id: status?.id || 'self', ...self }, ...peers]
+  const online = new Set(peers.map((p) => p.id))
+  const offline = (Array.isArray(status?.offline) ? status.offline : [])
+    .filter((d) => d && typeof d.id === 'string' && !online.has(d.id))
+    .slice(0, 64)
+    .map(describeOfflineDevice)
+  return [{ id: status?.id || 'self', ...self }, ...peers, ...offline]
 }
 
 export function meshSummary (devices) {
-  const list = Array.isArray(devices) ? devices : []
-  if (list.length <= 1) return 'Only this computer so far. Add a device to connect them.'
+  const all = Array.isArray(devices) ? devices : []
+  // What is offline brings nothing now.
+  const list = all.filter((d) => !d?.offline)
+  if (list.length <= 1) return all.length > 1 ? 'Only this computer is online now.' : 'Only this computer so far. Add a device to connect them.'
   // What the devices lend, as ai-mesh serve counts it, not all their memory.
   const total = list.reduce((sum, d) => sum + (d.pooled !== false && Number.isFinite(d.shared) ? d.shared : 0), 0)
   return total > 0 ? `${list.length} devices, ${formatBytes(total)} together` : `${list.length} devices`
@@ -1239,7 +1267,7 @@ function start () {
       const signature = JSON.stringify(devices)
       if (list.dataset.signature !== signature) {
         list.dataset.signature = signature
-        list.replaceChildren(...devices.map((d, index) => el('div', { class: 'aim-item aim-device' },
+        list.replaceChildren(...devices.map((d, index) => el('div', { class: d.offline ? 'aim-item aim-device aim-offline' : 'aim-item aim-device' },
           el('span', { class: index === 0 ? 'aim-dot self' : 'aim-dot', 'aria-hidden': 'true' }),
           el('div', { class: 'aim-item-text' },
             el('div', { class: 'aim-item-title', text: d.name }),

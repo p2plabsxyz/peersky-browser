@@ -24,7 +24,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const WORKER = path.join(__dirname, 'mesh-worker.js')
 
 const GiB = 1024 ** 3
-const STATE_NAMES = new Set(['identity', 'meshes', 'reputation'])
+// devices: the person's devices the mesh has met, so the ones not reachable
+// now still show, as offline.
+const STATE_NAMES = new Set(['identity', 'meshes', 'reputation', 'devices'])
 const START_TIMEOUT = 120_000
 const CALL_TIMEOUT = 60_000
 // Adding a .gguf file hashes all of it, which takes minutes for a big model.

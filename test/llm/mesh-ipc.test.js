@@ -736,9 +736,13 @@ describe('the AI mesh in the main process', function () {
       expect(await store(m, { type: 'storage-put', id: 4, name: 'reputation', value: { peers: {} } })).to.deep.equal({ value: true })
       expect(await store(m, { type: 'storage-get', id: 5, name: 'identity' })).to.deep.equal({ value: identity })
       expect(await store(m, { type: 'storage-get', id: 6, name: 'meshes' })).to.deep.equal({ value: meshes })
+      // The devices the mesh has met, so one not reachable now shows offline.
+      const devices = [{ id: 'd'.repeat(64), name: 'Phone', app: 'peersky-mobile/1.0.0', meshes: ['e'.repeat(64)], seenAt: 1 }]
+      expect(await store(m, { type: 'storage-put', id: 7, name: 'devices', value: devices })).to.deep.equal({ value: true })
+      expect(await store(m, { type: 'storage-get', id: 8, name: 'devices' })).to.deep.equal({ value: devices })
 
       const state = path.join(m.userData, 'ai-mesh', 'state')
-      expect((await readdir(state)).sort()).to.deep.equal(['identity.json', 'meshes.json', 'reputation.json'])
+      expect((await readdir(state)).sort()).to.deep.equal(['devices.json', 'identity.json', 'meshes.json', 'reputation.json'])
       expect(JSON.parse(await readFile(path.join(state, 'identity.json'), 'utf8'))).to.deep.equal(identity)
       if (process.platform !== 'win32') expect((await stat(path.join(state, 'meshes.json'))).mode & 0o777).to.equal(0o600)
 
@@ -747,7 +751,7 @@ describe('the AI mesh in the main process', function () {
         expect(await store(m, { type: 'storage-put', id: ++id, name, value: { x: 1 } }), String(name)).to.deep.equal({ error: 'Unknown state' })
         expect(await store(m, { type: 'storage-get', id: ++id, name }), String(name)).to.deep.equal({ error: 'Unknown state' })
       }
-      expect((await readdir(state)).sort()).to.deep.equal(['identity.json', 'meshes.json', 'reputation.json'])
+      expect((await readdir(state)).sort()).to.deep.equal(['devices.json', 'identity.json', 'meshes.json', 'reputation.json'])
       expect((await readdir(path.join(m.userData, 'ai-mesh'))).sort()).to.deep.equal(['state'])
     })
 
