@@ -485,7 +485,12 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
 - Voice mode (the sound wave button) opens over the chat: a circle that
   follows the person's voice while it listens, breathes while it thinks and
   follows the answer while it speaks, with what was heard and said as
-  captions, and Mute, Stop and End (Esc ends it too). While the person
+  captions, and Mute, Stop and End (Esc ends it too). The answer there is
+  drawn from its markdown as in the chat, so its links open in a new tab. In
+  both, links to PeerSky's own pages open too, only the pages AI Chat lists
+  (`links.js`: the P2P apps, Settings and its sections, bookmarks, history,
+  downloads, extensions, Link Device, BitTorrent, home) by their plain
+  address, since an answer can carry what a web page said. While the person
   talks, their words show as they are heard: speech to text has no partial
   results, so the words so far are written down again every 0.8 seconds or
   more (three times as long as the last pass took, so on a slow computer a

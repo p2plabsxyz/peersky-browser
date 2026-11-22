@@ -1,5 +1,7 @@
 import { expect } from 'chai'
+import fs from 'node:fs'
 import { highlight, liveMarkdown, parseBlocks, parseInline, parseTex, renderMarkdown, safeHref, splitThink } from '../../src/pages/p2p/ai-chat/markdown.js'
+import { PEERSKY_PAGES, peerskyHref } from '../../src/pages/p2p/ai-chat/links.js'
 
 // Just enough of a document to build the nodes and read them back.
 class Node {
@@ -122,7 +124,7 @@ describe('AI Chat: markdown in answers', function () {
     })
 
     it('never links a script, data or file address, and keeps its text', function () {
-      for (const href of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'vbscript:x', 'peersky://settings', '//example.com']) {
+      for (const href of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'vbscript:x', 'peersky://p2p/hyperdrive/files/abc', 'peersky://settings/llm?x=1', 'peersky://nope', '//example.com']) {
         const nodes = parseInline(`[click](${href})`)
         expect(nodes.some((n) => n.type === 'link'), href).to.equal(false)
         expect(nodes.map((n) => n.text).join('')).to.equal('click')
@@ -130,6 +132,32 @@ describe('AI Chat: markdown in answers', function () {
       }
       expect(safeHref('hyper://abc/')).to.equal('hyper://abc/')
       expect(safeHref('https://exa mple.com')).to.equal(null)
+    })
+
+    // Voice mode and typed answers point to PeerSky's own pages, which the
+    // person opens with a click: only the pages that exist, by their plain
+    // address (links.js).
+    it('links PeerSky\'s own pages, written as a link, between < > or bare', function () {
+      const nodes = parseInline('Open [P2PMD](peersky://p2p/p2pmd/), or type peersky://p2p/peerchat/ or <peersky://settings/llm>.')
+      expect(nodes.filter((n) => n.type === 'link').map((l) => [l.href, l.children[0].text])).to.deep.equal([
+        ['peersky://p2p/p2pmd/', 'P2PMD'],
+        ['peersky://p2p/peerchat/', 'peersky://p2p/peerchat/'],
+        ['peersky://settings/llm', 'peersky://settings/llm']
+      ])
+      expect(safeHref('PEERSKY://Settings/LLM/')).to.equal('peersky://settings/llm')
+      expect(safeHref('peersky://settings/')).to.equal('peersky://settings')
+      for (const page of PEERSKY_PAGES) expect(peerskyHref(page), page).to.equal(page)
+      expect(PEERSKY_PAGES).to.include.members(['peersky://p2p/p2pmd/', 'peersky://p2p/peerchat/', 'peersky://settings/llm', 'peersky://bookmarks', 'peersky://history'])
+      // Every one of them is a page PeerSky serves (history is drawn by the protocol handler).
+      const handler = fs.readFileSync(new URL('../../src/protocols/peersky-protocol.js', import.meta.url), 'utf8')
+      expect(handler).to.include("if (filePath === 'history' || filePath.startsWith('history/')) return handleHistory()")
+      const pages = [...fs.readdirSync(new URL('../../src/pages/', import.meta.url)), 'history.html']
+      const apps = fs.readdirSync(new URL('../../src/pages/p2p/', import.meta.url))
+      for (const page of PEERSKY_PAGES) {
+        const [top, sub] = page.slice('peersky://'.length).split('/')
+        if (top === 'p2p') expect(!sub || apps.includes(sub), page).to.equal(true)
+        else expect(pages.includes(`${top}.html`), page).to.equal(true)
+      }
     })
 
     it('turns an image into a link that loads nothing', function () {

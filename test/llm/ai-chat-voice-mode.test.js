@@ -210,3 +210,22 @@ describe('AI Chat voice mode: a long wait', function () {
     expect(page).to.include("    if (msgEl.querySelector('.msg-slow')) tap?.slow?.('');\n    msgEl.querySelector('.msg-slow')?.remove();")
   })
 })
+
+describe('AI Chat voice mode: links in what it says', function () {
+  it('draws the answer from its markdown, so its links open as in typed chat', async function () {
+    const h = await opened({ stt: (pcm) => ({ text: pcm.length === 3 * QUARTER ? 'Open P2PMD' : '' }) })
+    await h.feed()
+    await h.feed()
+    await h.feed({ speaking: false, segments: [{ start: 0, end: 3 * QUARTER }] })
+    h.tap.delta("As a voice assistant, I can't open apps for you. Here's how:\n\n1. Click [P2PMD](peersky://p2p/p2pmd/)")
+    // Drawn as it comes, with the link it has so far.
+    expect(h.answer().querySelectorAll('a').length).to.equal(1)
+    h.tap.delta(' to open it in a new tab.')
+    h.tap.end({ answer: "As a voice assistant, I can't open apps for you. Here's how:\n\n1. Click [P2PMD](peersky://p2p/p2pmd/) to open it in a new tab." })
+    await settle()
+    const links = h.answer().querySelectorAll('a')
+    expect(links.map((a) => [a.href, a.target, a.textContent])).to.deep.equal([['peersky://p2p/p2pmd/', '_blank', 'P2PMD']])
+    expect(h.answer().textContent).to.include('to open it in a new tab.')
+    expect(h.answer().textContent).to.not.include('](')
+  })
+})
