@@ -512,7 +512,12 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
   can't, in one sentence, then gives the steps with a link that opens the
   page (`places.js`; AI Chat answers this itself, since a small model made up
   menus). Read aloud, a link is read by its name. Other things it can't do
-  in the browser go to the model, which is told to say so and how. The voice is the one chosen in Settings. With
+  in the browser go to the model, which is told to say so and how.
+  The voice is the one chosen in Settings. PeerSky's names are said as
+  meant ("Peer Sky", "Peer Chat", "Peer Pad", "Peer Tunes", and P2PMD spelled
+  out in words, `sayNames` in `src/llm/voice/text.js`): said as written, the
+  voice read PeerSky as "Pearski". Only the spoken words change, everywhere
+  PeerSky speaks (voice mode, read aloud, the Settings sample). With
   reduced motion the circle does not grow or breathe. Without the models it
   says what is missing and offers it right there: the speech to text model
   PeerSky recommends for this computer and the default voice, with their

@@ -39,6 +39,22 @@ export function cleanForSpeech (text) {
     .trim()
 }
 
+// PeerSky's own names as the voice should say them. Said as written, the
+// voice read "PeerSky" as "Pearski" and "PeerChat" as "Pure Chat", and P2PMD
+// lost its P ("2PMD"), as speech to text heard the voice; P2PMD as letters
+// still lost one now and then, and spelled out as words it did not. Only
+// what is spoken changes: the answer on the page keeps the names as written.
+const NAMES = [
+  [/\b(peer)(sky|chat|pad|tunes)\b/gi, '$1 $2'],
+  [/\bp2pmd\b/gi, 'pee two pee em dee']
+]
+
+export function sayNames (text) {
+  let out = String(text || '')
+  for (const [re, said] of NAMES) out = out.replace(re, said)
+  return out
+}
+
 function cutLong (sentence, max) {
   const out = []
   let rest = sentence

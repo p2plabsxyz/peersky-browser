@@ -16,7 +16,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import esmock from 'esmock'
 import { PACKS, WHISPER_LANGUAGES, SUPERTONIC_LANGUAGES, recommendedStt, voiceById, packBytes } from '../../src/llm/voice/catalog.js'
-import { cleanForSpeech, splitSentences, expandEnglishNumbers, numberToWords, ordinalWords, parseLexicon, makeKokoroPhonemizer, MAX_SENTENCE, FIRST_SENTENCE } from '../../src/llm/voice/text.js'
+import { cleanForSpeech, splitSentences, expandEnglishNumbers, numberToWords, ordinalWords, parseLexicon, makeKokoroPhonemizer, sayNames, MAX_SENTENCE, FIRST_SENTENCE } from '../../src/llm/voice/text.js'
 import { encodeWav, toInt16, toFloat32 } from '../../src/llm/voice/wav.js'
 import { createVoiceEngine } from '../../src/llm/voice/engine.js'
 
@@ -57,6 +57,17 @@ describe('voice: text to read out', function () {
     expect(out).to.include('Here is bold and it and x.')
     expect(out).to.include('Item one')
     expect(out).to.include('Step docs at')
+  })
+
+  // Said as written, the voice read "PeerSky" as "Pearski", PeerChat as
+  // "Pure Chat" and P2PMD as "2PMD", as speech to text heard it.
+  it('says PeerSky, PeerChat, PeerPad, PeerTunes and P2PMD as they are meant', function () {
+    expect(sayNames('Welcome to PeerSky. Open PeerChat, PeerPad and PeerTunes; notes go in P2PMD.'))
+      .to.equal('Welcome to Peer Sky. Open Peer Chat, Peer Pad and Peer Tunes; notes go in pee two pee em dee.')
+    expect(sayNames('peersky and P2PMD')).to.equal('peer sky and pee two pee em dee')
+    // Other words that start the same way stay as they are.
+    expect(sayNames('Peer-to-peer, peers, Peerless and P2P apps.')).to.equal('Peer-to-peer, peers, Peerless and P2P apps.')
+    expect(sayNames('')).to.equal('')
   })
 
   it('splits sentences in several scripts, and not at abbreviations or decimals', function () {
@@ -219,6 +230,12 @@ describe('voice: the engines', function () {
     expect(tts.config.model.supertonic.voiceStyle).to.equal(path.join(dir, 'supertonic-3', 'voice.bin'))
     expect(tts.calls[0].generationConfig).to.include({ sid: 6, speed: 1.2 })
     expect(tts.calls[0].generationConfig.extra).to.deep.equal({ lang: 'en' })
+  })
+
+  it('speaks PeerSky\'s names as they are meant, while the text keeps them', async function () {
+    const chunks = []
+    for await (const c of engine.speak({ text: 'Welcome to **PeerSky**. Write in P2PMD.', voice: 'supertonic-3:M2', lang: 'en' })) chunks.push(c)
+    expect(fakeSherpa.made.at(-1).calls.map((call) => call.text)).to.deep.equal(['Welcome to Peer Sky.', 'Write in pee two pee em dee.'])
   })
 
   it('gives Kokoro its phonemes, so words the lexicon lacks are not skipped', async function () {

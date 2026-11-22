@@ -7,7 +7,7 @@
 import { readFile } from 'fs/promises'
 import path from 'path'
 import { PACKS, DEFAULT_VOICE, voiceById } from './catalog.js'
-import { cleanForSpeech, expandEnglishNumbers, makeKokoroPhonemizer, parseLexicon, splitSentences } from './text.js'
+import { cleanForSpeech, expandEnglishNumbers, makeKokoroPhonemizer, parseLexicon, sayNames, splitSentences } from './text.js'
 import { toFloat32, toInt16 } from './wav.js'
 
 export const SAMPLE_RATE = 16000
@@ -138,7 +138,7 @@ export function createVoiceEngine ({ dir, loadSherpa, loadWhisper, threads = 4, 
     if (!v) throw Object.assign(new Error('Unknown voice'), { code: 'ERR_UNKNOWN_VOICE' })
     const pack = PACKS[v.pack]
     if (!pack.languages.includes(lang)) throw Object.assign(new Error('This voice does not speak that language'), { code: 'ERR_LANGUAGE' })
-    let clean = cleanForSpeech(text)
+    let clean = sayNames(cleanForSpeech(text))
     if (lang === 'en') clean = expandEnglishNumbers(clean)
     const sentences = splitSentences(clean)
     for (let index = 0; index < sentences.length; index++) {
