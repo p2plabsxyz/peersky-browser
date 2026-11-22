@@ -5,7 +5,7 @@
  *   npm run fetch:llama                        this computer
  *   node scripts/fetch-llama.js linux arm64    another target
  *
- * The build is the one @p2plabs/ai-mesh pins, checked against the SHA-256 it
+ * The build is the one @p2plabs/peer-llm pins, checked against the SHA-256 it
  * records, so every device in a mesh runs the same llama.cpp. Packaged apps
  * carry the folder as Resources/llama (extraResources in package.json, and
  * beforePack fetches it for each target). A development checkout runs it from
@@ -18,7 +18,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const SDK = '@p2plabs/ai-mesh/node'
+const SDK = '@p2plabs/peer-llm/node'
 
 // electron-builder calls the Mac App Store build 'mas'; it runs the Mac build.
 export function llamaPlatform (platform) {
@@ -33,10 +33,10 @@ export async function loadLlamaSdk () {
   try {
     return await import(SDK)
   } catch (err) {
-    if (err?.code === 'ERR_MODULE_NOT_FOUND' && /Cannot find package '@p2plabs\/ai-mesh'/.test(err.message)) {
-      throw Object.assign(new Error('@p2plabs/ai-mesh is not installed. It names the llama.cpp build to fetch, so run npm install first.'), { code: 'ERR_NO_AI_MESH' })
+    if (err?.code === 'ERR_MODULE_NOT_FOUND' && /Cannot find package '@p2plabs\/peer-llm'/.test(err.message)) {
+      throw Object.assign(new Error('@p2plabs/peer-llm is not installed. It names the llama.cpp build to fetch, so run npm install first.'), { code: 'ERR_NO_PEER_LLM' })
     }
-    throw Object.assign(new Error(`${SDK} did not load: ${err?.message || err}`), { code: 'ERR_NO_AI_MESH', cause: err })
+    throw Object.assign(new Error(`${SDK} did not load: ${err?.message || err}`), { code: 'ERR_NO_PEER_LLM', cause: err })
   }
 }
 
@@ -54,7 +54,7 @@ function progress (log) {
 /**
  * Makes vendor/llama/<platform>-<arch> hold the pinned build and nothing else,
  * and returns what the SDK's findLlama says about it. `sdk` stands in for
- * @p2plabs/ai-mesh/node in tests.
+ * @p2plabs/peer-llm/node in tests.
  */
 export async function fetchLlama ({ platform = process.platform, arch = process.arch, root = ROOT, sdk = null, log = (line) => console.log(`[fetch-llama] ${line}`) } = {}) {
   const system = llamaPlatform(platform)

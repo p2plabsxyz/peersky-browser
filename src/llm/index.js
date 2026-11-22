@@ -7,7 +7,7 @@ import { promises as fsp } from 'fs'
 import { Agent, fetch as undiciFetch } from 'undici'
 import { mayUseLLM } from './access.js'
 import { withPeerskyHelp } from './help.js'
-import { askedToMake, audioKind, picturePrompt, speechText } from '@p2plabs/ai-mesh/intent'
+import { askedToMake, audioKind, picturePrompt, speechText } from '@p2plabs/peer-llm/intent'
 import { isPeerskyAppPage, isPeerskyPage } from '../backup/ipc-caller.js'
 
 let isInitialized = false

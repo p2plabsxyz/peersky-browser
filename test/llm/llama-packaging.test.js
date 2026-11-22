@@ -16,8 +16,8 @@ import { binaryArch, checkLlama } from '../../scripts/afterPack.js'
 
 const ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const SCRIPT = path.join(ROOT, 'scripts', 'fetch-llama.js')
-// Puts the fake SDK in test/llm/fixtures/ai-mesh/node.mjs in its place.
-const FAKE_SDK = new URL('./fixtures/ai-mesh/register.mjs', import.meta.url).href
+// Puts the fake SDK in test/llm/fixtures/peer-llm/node.mjs in its place.
+const FAKE_SDK = new URL('./fixtures/peer-llm/register.mjs', import.meta.url).href
 const PROGRAMS = ['llama-server', 'ggml-rpc-server']
 // The SDK's own lookup, which the engine makes in the app: the fake SDK below
 // downloads nothing, but finds a build the way the app will.
@@ -83,7 +83,7 @@ function release (dir, { platform = 'darwin', arch = 'arm64', header = null } = 
   if (platform !== 'win32' && process.platform !== 'win32') fs.symlinkSync(lib, path.join(dir, platform === 'darwin' ? 'libllama.dylib' : 'libllama.so'))
 }
 
-// The parts of '@p2plabs/ai-mesh/node' the scripts use, with a download that
+// The parts of '@p2plabs/peer-llm/node' the scripts use, with a download that
 // writes a release instead of fetching one.
 function fakeSdk () {
   const sdk = {
@@ -131,7 +131,7 @@ describe('llama.cpp in the packaged app', function () {
   const log = console.log
 
   before(async function () {
-    ({ findLlama } = await import('@p2plabs/ai-mesh/node'))
+    ({ findLlama } = await import('@p2plabs/peer-llm/node'))
   })
 
   beforeEach(function () {
@@ -312,11 +312,11 @@ describe('llama.cpp in the packaged app', function () {
       expect(none.stderr).to.deep.equal(['[fetch-llama] llama.cpp has no build for linux-armv7l. There are builds for darwin-arm64, darwin-x64, linux-x64, linux-arm64, win32-x64, win32-arm64.'])
     })
 
-    it('says what to do when @p2plabs/ai-mesh is not installed', async function () {
+    it('says what to do when @p2plabs/peer-llm is not installed', async function () {
       // The copy runs where Node cannot find the package.
       const result = await runScript(tmp, [], { sdk: false })
       expect(result.code).to.equal(1)
-      expect(result.stderr).to.deep.equal(['[fetch-llama] @p2plabs/ai-mesh is not installed. It names the llama.cpp build to fetch, so run npm install first.'])
+      expect(result.stderr).to.deep.equal(['[fetch-llama] @p2plabs/peer-llm is not installed. It names the llama.cpp build to fetch, so run npm install first.'])
       expect(fs.existsSync(path.join(tmp, 'vendor'))).to.equal(false)
     })
   })

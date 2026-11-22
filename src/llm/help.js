@@ -7,7 +7,7 @@
 import { promises as fs } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { askedToMake } from '@p2plabs/ai-mesh/intent'
+import { askedToMake } from '@p2plabs/peer-llm/intent'
 
 // The app's own folder: the repository in development, app.asar when packaged.
 const APP_ROOT = fileURLToPath(new URL('../../', import.meta.url))

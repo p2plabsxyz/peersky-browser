@@ -379,7 +379,7 @@ export function meshSummary (devices) {
   // What is offline brings nothing now.
   const list = all.filter((d) => !d?.offline)
   if (list.length <= 1) return all.length > 1 ? 'Only this computer is online now.' : 'Only this computer so far. Add a device to connect them.'
-  // What the devices lend, as ai-mesh serve counts it, not all their memory.
+  // What the devices lend, as peer-llm serve counts it, not all their memory.
   const total = list.reduce((sum, d) => sum + (d.pooled !== false && Number.isFinite(d.shared) ? d.shared : 0), 0)
   return total > 0 ? `${list.length} devices, ${formatBytes(total)} together` : `${list.length} devices`
 }

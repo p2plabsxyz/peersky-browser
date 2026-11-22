@@ -1,4 +1,4 @@
-// A stand-in for '@p2plabs/ai-mesh/node' with the parts src/llm/mesh-worker.js
+// A stand-in for '@p2plabs/peer-llm/node' with the parts src/llm/mesh-worker.js
 // uses, for test/llm/mesh-worker.test.js. It writes what it is asked to
 // <dir>/sdk.jsonl, where the test reads it, and answers by what it is sent: a
 // chat that says 'fail' fails, one that says 'wait' runs until it is stopped,

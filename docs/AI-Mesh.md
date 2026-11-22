@@ -5,7 +5,7 @@ models for the others, connected directly, and a model too big for any one
 of them can be split across several. It is under AI mesh in Settings > AI /
 LLMs (`peersky://settings/llm`), and it is off until it is turned on.
 
-It is built on [`@p2plabs/ai-mesh`](https://github.com/p2plabsxyz/ai-mesh),
+It is built on [`@p2plabs/peer-llm`](https://github.com/p2plabsxyz/peer-llm),
 the prototype of the paper "A Peer-to-Peer Global AI Computer". The mesh is
 the built-in engine's: the engine, its models and the local API are in
 [LLM.md](LLM.md). With Another server as the engine, this computer's own
@@ -48,7 +48,7 @@ page so the mesh can be turned off there.
 In a mesh, the section counts this computer and the devices connected to
 it, with how much memory they lend together, such as "3 devices, 96 GB
 together": what this computer has for models and what the others lend, as
-`ai-mesh serve` counts it. Then comes each device, this computer first: its
+`peer-llm serve` counts it. Then comes each device, this computer first: its
 name, its memory, what it lends (Lends 16 GB in green, or Not lending in
 red), its models, Online on
 Wi-Fi when it is reached over the local network or else Online, and the
@@ -243,7 +243,7 @@ and the head sends them its model's weights.
 
 ## The public mesh
 
-The public mesh is open to anyone who runs ai-mesh. Its two switches, both
+The public mesh is open to anyone who runs peer-llm. Its two switches, both
 off, are under Public mesh, which shows while the mesh is on, with the
 warning "Requests you send to the public mesh are read by strangers'
 computers." Either switch joins this computer to the public mesh, and the
@@ -405,10 +405,10 @@ logged.
 ## Command line
 
 A computer without PeerSky, a home server for instance, can join with the
-`ai-mesh` command from `@p2plabs/ai-mesh`: `ai-mesh join <code>`, then
-`ai-mesh serve` to lend it and serve the local API there. Its options are
-in the ai-mesh repository's `docs/cli.md`. It keeps its keys and mesh
-secrets in `~/.ai-mesh/state`, readable by that user only but not sealed. It
+`peer-llm` command from `@p2plabs/peer-llm`: `peer-llm join <code>`, then
+`peer-llm serve` to lend it and serve the local API there. Its options are
+in the peer-llm repository's `docs/cli.md`. It keeps its keys and mesh
+secrets in `~/.peer-llm/state`, readable by that user only but not sealed. It
 takes the same ports as PeerSky by default, so on a computer that runs
 PeerSky as well it needs `--port` and `--lan-port`, and it is a device of
 its own there.
@@ -474,7 +474,7 @@ and `ai-mesh-download` with each download's progress.
 - `src/llm/mesh.js`: starts and watches the worker, keeps its state sealed,
   answers the settings page, and streams chats for `src/llm/index.js`.
 - `src/llm/mesh-worker.js`: the worker: the mesh, the llama.cpp engine, the
-  model store and the local API, from `@p2plabs/ai-mesh/node`.
+  model store and the local API, from `@p2plabs/peer-llm/node`.
 - `src/llm/mesh-settings.js`: the `aiMesh` defaults and checks.
 - `src/settings-manager.js`: saves `aiMesh`, passes changes to the worker,
   and deletes `ai-mesh/state` on Reset P2P Data.
@@ -488,4 +488,4 @@ and `ai-mesh-download` with each download's progress.
 - `test/llm/mesh-ipc.test.js`, `test/llm/mesh-worker.test.js`,
   `test/llm/mesh-settings.test.js` and `test/llm/settings-ui.test.js`: the
   channels and their caller check, the worker's protocol on a fake SDK
-  (`test/llm/fixtures/ai-mesh/`), the settings, and the page.
+  (`test/llm/fixtures/peer-llm/`), the settings, and the page.

@@ -1,5 +1,5 @@
 // Web search for AI Chat: the network side. The model and the steps are in
-// the SDK (@p2plabs/ai-mesh/web); this file fetches what they ask for.
+// the SDK (@p2plabs/peer-llm/web); this file fetches what they ask for.
 //
 // Pages go through the browser's own network, so a VPN or proxy the person
 // set up covers them too, but without cookies: a page is read as a stranger
@@ -13,7 +13,7 @@ import { isIP } from 'node:net'
 import {
   isPublicHttpUrl, isPublicAddress, webSearch, askedForPlace, placeFits, nominatimRequest, parseNominatim, mapTiles, duckDuckGoMapsUrl, mapsSearch,
   oneAtATime, faviconUrl, imageDataUrl, OSM_ATTRIBUTION, OSM_COPYRIGHT_URL, MAX_ICON_BYTES
-} from '@p2plabs/ai-mesh/web'
+} from '@p2plabs/peer-llm/web'
 
 export const MAX_PAGE_BYTES = 1536 * 1024
 export const MAX_REDIRECTS = 3

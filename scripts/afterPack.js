@@ -213,7 +213,7 @@ function filesIn (dir, out = []) {
 
 // llama.cpp for the built-in AI, from extraResources: its two programs there
 // once, where the app looks for them, and every program and library beside
-// them built for this arch. `sdk` stands in for @p2plabs/ai-mesh/node in tests.
+// them built for this arch. `sdk` stands in for @p2plabs/peer-llm/node in tests.
 export async function checkLlama (resources, platform, arch, sdk = null) {
   const system = llamaPlatform(platform)
   // A universal Mac app is the x64 and arm64 apps merged: each of its

@@ -108,7 +108,7 @@ npx mocha test/p2p/ipfs-handler.test.js --grep "CID norm" --timeout 20000
 - undici dispatcher contract: the Agent must not reach global fetch
 - Spotting an Ollama model that takes images
 - The AI mesh in the main process: the Settings page channels and their caller check, starting the worker, calls and chats, the sealed keys and meshes, settings, quitting and events
-- The AI mesh worker, forked as the main process forks it, on a fake SDK (`test/llm/fixtures/ai-mesh/`)
+- The AI mesh worker, forked as the main process forks it, on a fake SDK (`test/llm/fixtures/peer-llm/`)
 - The `aiMesh` settings, their checks, and the move to the built-in engine
 - Settings > AI / LLMs: what the page saves and shows
 - llama.cpp in the packaged app: `npm run fetch:llama`, `beforePack`, `afterPack` and the build config

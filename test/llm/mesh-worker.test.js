@@ -1,8 +1,8 @@
 // The AI mesh runs in a worker process of its own (src/llm/mesh-worker.js), so
 // a crash in llama.cpp or the mesh never takes the browser down. These tests
 // run the real worker, as the main process forks it, on a fake SDK that
-// test/llm/fixtures/ai-mesh/register.mjs puts in place of
-// '@p2plabs/ai-mesh/node', and speak its protocol from this side.
+// test/llm/fixtures/peer-llm/register.mjs puts in place of
+// '@p2plabs/peer-llm/node', and speak its protocol from this side.
 
 import { expect } from 'chai'
 import { fork } from 'child_process'
@@ -12,7 +12,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 const WORKER = fileURLToPath(new URL('../../src/llm/mesh-worker.js', import.meta.url))
-const REGISTER = new URL('./fixtures/ai-mesh/register.mjs', import.meta.url).href
+const REGISTER = new URL('./fixtures/peer-llm/register.mjs', import.meta.url).href
 const FAKE_SD = fileURLToPath(new URL('./image/fake-sd-cli.mjs', import.meta.url))
 // SDXS 512 as src/llm/image/catalog.js pins it: a file of its size in its folder.
 const SDXS = { sha256: '6cca5bfd11b588cdfb4602018c7e623d24c95fdfdc5ab2d4b9e6978b3186980f', name: 'sdxs.safetensors', bytes: 882587118 }

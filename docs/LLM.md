@@ -74,7 +74,7 @@ The model a chat uses is `llm.builtinModel`: a model's id, its Ollama-style
 name such as `qwen3.5-0.8b:q4_0`, or its name. Empty is Automatic, which
 asks the mesh for model `auto`.
 
-PeerSky runs the llama.cpp build `@p2plabs/ai-mesh` pins (b12063), so every
+PeerSky runs the llama.cpp build `@p2plabs/peer-llm` pins (b12063), so every
 device in a mesh runs the same one. There are builds for macOS, Windows and
 Linux, on x64 and arm64: llama.cpp's Mac builds, which use Metal on Apple
 silicon, and its Vulkan builds for Windows and Linux. Packaged apps carry it
@@ -171,7 +171,7 @@ downloads nothing: models come from Settings. Embeddings answer 501.
 
 A request is planned like a chat in PeerSky: with the AI mesh on it can run
 on the person's other devices, and with Use public devices when mine can't
-on, on strangers' devices. The `X-AI-Mesh-Route` header of each answer says
+on, on strangers' devices. The `X-Peer-LLM-Route` header of each answer says
 where it ran. At most 16 requests run at once, and a body may be 32 MiB.
 
 Using it:
@@ -215,7 +215,7 @@ Who can reach it:
   other accounts on a shared computer included. Turn it off in Settings
   when that matters.
 
-The rest, with the errors it answers, is in the ai-mesh repository's
+The rest, with the errors it answers, is in the peer-llm repository's
 `docs/local-api.md`.
 
 ## Another server
@@ -658,7 +658,7 @@ with the User-Agent `PeerSky/<version> (+https://peersky.p2plabs.xyz)`, no
 cookies, through a VPN extension's proxy, PNG tiles only, and keeps them in
 memory for the session. The page gets them as data: URLs and loads nothing
 itself. Questions about files, buttons or "my ..." never get a map. The pure
-parts are in the AI mesh's `@p2plabs/ai-mesh/web` (`askedForPlace`, `placeFits`,
+parts are in the AI mesh's `@p2plabs/peer-llm/web` (`askedForPlace`, `placeFits`,
 `nominatimRequest`, `mapTiles`, `duckDuckGoMapsUrl`, `faviconUrl`), for the
 phone too.
 

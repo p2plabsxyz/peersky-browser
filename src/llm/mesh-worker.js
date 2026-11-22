@@ -9,7 +9,7 @@
 // the system's safe storage; this process asks for them by name.
 
 import os from 'node:os'
-import { createNodeMesh, createHttpServer, pickProjector, projectorNeed } from '@p2plabs/ai-mesh/node'
+import { createNodeMesh, createHttpServer, pickProjector, projectorNeed } from '@p2plabs/peer-llm/node'
 import { ImageModels } from './image/models.js'
 import { IMAGE_MODELS } from './image/catalog.js'
 import { findSd, sdSupport } from './image/binaries.js'
