@@ -767,15 +767,17 @@ describe('voice: the IPC channels', function () {
       pickVoice: async (preferred, lang) => { calls.push(['pick-voice', preferred, lang]); return preferred && (lang === 'en' || preferred.startsWith('supertonic-3')) ? preferred : 'supertonic-3:F1' },
       startListening: async (options) => { calls.push(['listen', options]); return calls.length },
       hear: async (id, pcm) => { calls.push(['hear', id, pcm]); return { speaking: false, segments: [] } },
-      stopListening: async (id) => { calls.push(['unlisten', id]); return { segments: [] } }
+      stopListening: async (id) => { calls.push(['unlisten', id]); return { segments: [] } },
+      stopVoice: async () => { calls.push(['stop-voice']) }
     }
     Object.assign(fake, overrides)
     // The pages open now, for progress that goes to every Settings page.
     const open = []
-    const settings = { llm: {} }
+    const settings = { llm: { enabled: true } }
+    const aiListeners = []
     const ipc = await esmock.strict('../../src/llm/voice/ipc.js', {
       electron: { ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) }, webContents: { getAllWebContents: () => open } },
-      '../../src/settings-manager.js': { default: { get settings () { return settings } } },
+      '../../src/settings-manager.js': { default: { get settings () { return settings }, onAiChange: (fn) => aiListeners.push(fn) } },
       '../../src/llm/voice/index.js': fake
     })
     ipc.setupVoiceIpc({ session: 'the-session', logIn: 'log-in' })
@@ -791,7 +793,7 @@ describe('voice: the IPC channels', function () {
       return { sender, senderFrame: { url, parent } }
     }
     const invoke = (event, channel, ...args) => handlers.get(channel)(event, ...args)
-    return { ipc, handlers, calls, page, invoke, settings }
+    return { ipc, handlers, calls, page, invoke, settings, aiListeners }
   }
 
   // What Settings may do: see what is here, download, cancel and remove
@@ -821,6 +823,33 @@ describe('voice: the IPC channels', function () {
       }
     }
     for (const channel of SETTINGS_CHANNELS) expect(handlers.has(channel), channel).to.equal(true)
+  })
+
+  // AI off in Settings: AI Chat gets nothing, Settings may only see and
+  // remove what is here, and what was open stops.
+  it('answers nothing that listens, speaks or downloads while AI is off', async function () {
+    const { ipc, handlers, calls, page, invoke, settings, aiListeners } = await loadIpc()
+    const { AI_OFF } = ipc
+    const chat = page('peersky://p2p/ai-chat/')
+    const pcm = new Int16Array(16000).buffer
+    const listening = await invoke(chat, 'voice-listen-start', {})
+    expect(listening.id).to.be.a('number')
+    settings.llm = { enabled: false }
+    expect(aiListeners).to.have.length(1)
+    aiListeners[0](false)
+    expect(calls.map(([what]) => what)).to.include.members(['unlisten', 'stop-voice'])
+    for (const channel of handlers.keys()) {
+      const err = await rejection(invoke(chat, channel, { pcm, text: 'hi', id: 1 }))
+      expect(err.message, channel).to.equal(AI_OFF)
+    }
+    const settingsPage = page('peersky://settings/llm')
+    for (const channel of ['voice-download', 'voice-sample']) {
+      const err = await rejection(invoke(settingsPage, channel, channel === 'voice-sample' ? { voice: 'kokoro-en:af_heart' } : 'whisper-base'))
+      expect(err.message, channel).to.equal(AI_OFF)
+    }
+    expect(await invoke(settingsPage, 'voice-status')).to.deep.equal({ ok: true, chosen: { stt: '', voice: '' } })
+    expect(await invoke(settingsPage, 'voice-remove', 'whisper-base')).to.equal(true)
+    expect(calls.filter(([what]) => ['transcribe', 'speak', 'render', 'sample', 'listen'].includes(what))).to.have.length(1)
   })
 
   it('lets Settings download, cancel and remove packs, with progress on every Settings page', async function () {
@@ -873,7 +902,7 @@ describe('voice: the IPC channels', function () {
   it('uses the speech to text model and voice chosen in Settings when AI Chat names none', async function () {
     const { calls, page, invoke, settings } = await loadIpc()
     const chat = page('peersky://p2p/ai-chat/')
-    settings.llm = { sttModel: 'whisper-turbo', voice: 'kokoro-en:af_heart' }
+    settings.llm = { enabled: true, sttModel: 'whisper-turbo', voice: 'kokoro-en:af_heart' }
     expect((await invoke(chat, 'voice-status')).chosen).to.deep.equal({ stt: 'whisper-turbo', voice: 'kokoro-en:af_heart' })
     await invoke(chat, 'voice-transcribe', { pcm: tone(1) })
     expect(calls.at(-1)[2]).to.deep.equal({ language: 'auto', pack: null, preferred: 'whisper-turbo' })
@@ -884,7 +913,7 @@ describe('voice: the IPC channels', function () {
     await invoke(chat, 'voice-speak', { text: 'Bonjour.', lang: 'fr' })
     expect(calls.filter((c) => c[0] === 'speak').at(-1)[2]).to.include({ voice: 'supertonic-3:F1', lang: 'fr' })
     // A voice the page names wins; a choice that is not one PeerSky offers is not used.
-    settings.llm = { sttModel: 'supertonic-3', voice: '../../x' }
+    settings.llm = { enabled: true, sttModel: 'supertonic-3', voice: '../../x' }
     expect((await invoke(chat, 'voice-status')).chosen).to.deep.equal({ stt: '', voice: '' })
     await invoke(chat, 'voice-render', { text: 'Save this.', voice: 'supertonic-3:M1' })
     expect(calls.filter((c) => c[0] === 'render').at(-1)[2]).to.include({ voice: 'supertonic-3:M1' })

@@ -93,7 +93,7 @@ function fakeMesh () {
 async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
   const handlers = {}
   const search = { calls: [], queries: [], network: [], media: [] }
-  const env = { settings: { llm: { enabled: true, provider: 'builtin', builtinModel: '', baseURL: 'http://127.0.0.1:9/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: true, ...llm } } }
+  const env = { settings: { llm: { enabled: true, provider: 'builtin', builtinModel: '', baseURL: 'http://127.0.0.1:9/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: true, ...llm } }, aiListeners: [] }
   // .p keeps the mocks for later: src/llm/index.js imports ./mesh.js on first use.
   const module = await esmock.strict.p('../../src/llm/index.js', {
     electron: {
@@ -105,7 +105,8 @@ async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
       default: {
         get settings () { return env.settings },
         async saveSettings () {},
-        async loadSettings () { return env.settings }
+        async loadSettings () { return env.settings },
+        onAiChange (fn) { env.aiListeners.push(fn) }
       }
     },
     '../../src/llm/access.js': { mayUseLLM: async () => true },
@@ -800,6 +801,42 @@ describe('window.llm on the built-in engine', function () {
     expect((await rejection(handlers['llm-chat'](pageEvent(SITE), { messages }))).message).to.equal('LLM API is disabled')
     expect((await rejection(handlers['llm-chat-stream'](pageEvent(SITE), { messages }))).message).to.equal('LLM API is disabled')
     expect(mesh.chats).to.have.length(0)
+  })
+
+  it('stops every answer on its way when AI goes off, and asks nothing more', async function () {
+    const mesh = fakeMesh()
+    mesh.hang = true
+    const { handlers, env } = await loadLLM({ mesh })
+    const page = new Page()
+    const own = await handlers['llm-chat-stream'](pageEvent(OWN, page), { messages })
+    const site = await handlers['llm-chat-stream'](pageEvent(SITE, page), { messages })
+    for (const { id } of [own, site]) {
+      for (let i = 0; i < 4; i++) {
+        const { done, value } = await handlers['llm-iterate-next'](pageEvent(OWN, page), { id })
+        if (done || (value?.content ?? value?.delta?.content) === ' there') break
+      }
+    }
+    env.settings.llm.enabled = false
+    expect(env.aiListeners).to.have.length(1)
+    env.aiListeners[0](false)
+    for (const { id } of [own, site]) {
+      const error = await rejection(handlers['llm-iterate-next'](pageEvent(OWN, page), { id }))
+      expect(error.message).to.equal('Stopped')
+    }
+    expect((await rejection(handlers['llm-chat-stream'](pageEvent(OWN), { messages }))).message).to.equal('LLM API is disabled')
+    expect(await handlers['llm-intent'](pageEvent(OWN), 'draw a cat')).to.deep.equal({ make: null, can: false })
+  })
+
+  it('takes the AI switch and the server from the Settings page alone', async function () {
+    const { handlers, env } = await loadLLM()
+    const saved = { enabled: false, baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: true }
+    for (const url of [OWN, SITE, 'peersky://settings-evil/', 'peersky://myapps/settings/']) {
+      expect(await handlers['llm-update-settings'](pageEvent(url), saved), url).to.deep.equal({ success: false, error: 'Forbidden' })
+    }
+    for (const bad of [null, 'off', [], { enabled: 'no' }]) {
+      expect(await handlers['llm-update-settings'](pageEvent('peersky://settings/llm'), bad)).to.deep.equal({ success: false, error: 'Bad settings' })
+    }
+    expect(env.settings.llm.enabled).to.equal(true)
   })
 
   it('keeps the engine and model when a Settings page that knows only five fields saves', async function () {

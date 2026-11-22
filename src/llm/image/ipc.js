@@ -289,9 +289,11 @@ function aiChatOnly (fn, { needsAi = true } = {}) {
   }
 }
 
-function settingsOnly (fn) {
+// whileOff: Settings may do it with AI off too (cancel, remove).
+function settingsOnly (fn, { whileOff = false } = {}) {
   return async (event, ...args) => {
     if (!isSettings(event)) throw new Error('Forbidden')
+    if (!whileOff && !settings().llm?.enabled) throw new Error(AI_OFF)
     try {
       return await fn(event, ...args)
     } catch (err) {
@@ -313,7 +315,13 @@ export function setupAiImageIpc ({ session = null, logIn = null } = {}) {
   ipcSet = true
   ipcMain.handle('ai-image-status', async (event) => {
     if (!isAiChat(event) && !isSettings(event)) throw new Error('Forbidden')
+    if (isAiChat(event) && !settings().llm?.enabled) throw new Error(AI_OFF)
     return imageStatus()
+  })
+  // AI turned off: a picture being made stops.
+  settingsManager.onAiChange?.((on) => {
+    if (on) return
+    for (const { controller } of jobs.values()) controller.abort()
   })
   ipcMain.handle('ai-image-generate', aiChatOnly((event, args) => generateFor(event, args)))
   ipcMain.handle('ai-image-cancel', aiChatOnly(async (event, job) => {
@@ -337,12 +345,12 @@ export function setupAiImageIpc ({ session = null, logIn = null } = {}) {
   }))
   // Cancel leaves nothing of the download behind; at quit, downloads keep
   // what they have and carry on next time (shutdownAiImages).
-  ipcMain.handle('ai-image-models-cancel', settingsOnly(async (event, spec) => getModels().discard(modelId(spec))))
+  ipcMain.handle('ai-image-models-cancel', settingsOnly(async (event, spec) => getModels().discard(modelId(spec)), { whileOff: true }))
   ipcMain.handle('ai-image-models-remove', settingsOnly(async (event, spec) => {
     const result = await getModels().remove(modelId(spec))
     modelsChanged()
     return result
-  }))
+  }, { whileOff: true }))
 }
 
 // At quit: a picture being made stops, and downloads stop where they are

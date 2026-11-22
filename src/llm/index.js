@@ -8,7 +8,7 @@ import { Agent, fetch as undiciFetch } from 'undici'
 import { mayUseLLM } from './access.js'
 import { withPeerskyHelp } from './help.js'
 import { askedToMake, audioKind, picturePrompt, speechText } from '@p2plabs/ai-mesh/intent'
-import { isPeerskyAppPage } from '../backup/ipc-caller.js'
+import { isPeerskyAppPage, isPeerskyPage } from '../backup/ipc-caller.js'
 
 let isInitialized = false
 let initializedModel = null // Track which model we initialized with
@@ -409,6 +409,11 @@ ipcMain.handle('llm-complete', async (event, args) => {
 })
 
 ipcMain.handle('llm-update-settings', async (event, newSettings) => {
+  // Settings alone: this is the AI switch and the server PeerSky talks to.
+  if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) return { success: false, error: 'Forbidden' }
+  if (!newSettings || typeof newSettings !== 'object' || Array.isArray(newSettings) || typeof newSettings.enabled !== 'boolean') {
+    return { success: false, error: 'Bad settings' }
+  }
   try {
     // Update the settings through settings manager
     const currentSettings = settingsManager.settings || {}
@@ -604,6 +609,13 @@ function track (event, iterator, controller) {
   }
   return { id }
 }
+
+// AI turned off: every answer still coming stops now, whoever asked. The
+// page reads that it stopped on its next read.
+export function stopAllStreams () {
+  for (const entry of inProgress.values()) entry.controller.abort()
+}
+settingsManager.onAiChange?.((on) => { if (!on) stopAllStreams() })
 
 function streamFor (event, id) {
   const entry = inProgress.get(id)
@@ -812,7 +824,7 @@ export const cannot = {
 }
 
 ipcMain.handle('llm-intent', async (event, text) => {
-  if (!isAiChat(event)) return { make: null, can: false }
+  if (!isAiChat(event) || !(settingsManager.settings || {}).llm?.enabled) return { make: null, can: false }
   const words = typeof text === 'string' ? text.slice(0, 4000) : ''
   const make = askedToMake(words)
   if (make === 'image') {

@@ -145,8 +145,21 @@ function builtinOn (all = settings()) {
   return !!(all.llm?.enabled && (all.llm.provider || 'builtin') === 'builtin')
 }
 
+// AI off in Settings means off: no worker, so no lending to other devices,
+// no joining, no local API. The models stay on disk.
+function aiOn (all = settings()) {
+  return all.llm?.enabled === true
+}
+
+export const AI_OFF = 'AI is off. Turn it on in Settings > AI / LLMs.'
+
+function aiOffError () {
+  return Object.assign(new Error(AI_OFF), { code: 'ERR_AI_OFF' })
+}
+
 // Whether the worker should be up without anyone asking.
 export async function shouldRun (all = settings()) {
+  if (!aiOn(all)) return false
   if (all.aiMesh?.enabled) return true
   return builtinOn(all) && all.aiMesh?.api !== false && await hasLocalModels()
 }
@@ -314,6 +327,7 @@ function onexit (child, code, signal) {
 }
 
 export function start () {
+  if (!aiOn()) return Promise.reject(aiOffError())
   if (worker && !starting) return Promise.resolve()
   if (starting) return starting
   starting = (async () => {
@@ -347,7 +361,8 @@ export function start () {
   })()
   starting.then(() => { starting = null }, (err) => {
     starting = null
-    startError = err
+    // Stopped by AI going off as it started: not an error to show later.
+    startError = aiOn() ? err : null
     log.warn(`AI mesh did not start: ${err.message}`)
     if (worker) { try { worker.kill('SIGKILL') } catch {} }
   })
@@ -514,8 +529,12 @@ export async function warmupAiMesh () {
   if (await shouldRun()) await start()
 }
 
-// After any aiMesh or llm settings change.
+// After any aiMesh or llm settings change. With AI off the worker stops.
 export async function applyAiMeshSettings () {
+  if (!aiOn()) {
+    await stopWorker()
+    return
+  }
   if (!worker) {
     if (await shouldRun()) await start().catch(() => {})
     return
@@ -524,6 +543,15 @@ export async function applyAiMeshSettings () {
   await call('setNetwork', config.network)
   await call('configure', { name: config.name, share: config.share, scheduler: config.scheduler, api: config.api, contextLength: config.contextLength, images: { model: config.images.model } })
   await call('setPublic', config.public)
+}
+
+// Stopped because AI went off, not because it failed: that is no reason to
+// count it against starting again, nor to show an error once AI is back on.
+async function stopWorker () {
+  if (!worker) return
+  await shutdownAiMesh()
+  restarts.length = 0
+  startError = null
 }
 
 export async function shutdownAiMesh () {
@@ -574,6 +602,10 @@ let ipcSet = false
 export function setupAiMeshIpc () {
   if (ipcSet) return
   ipcSet = true
+  // AI turned off or on again in Settings, by any way it can be.
+  settingsManager.onAiChange?.(() => {
+    applyAiMeshSettings().catch((err) => log.warn(`AI mesh: ${err.message}`))
+  })
   handle('ai-mesh-status', () => status())
   handle('ai-mesh-create', (name) => call('create', typeof name === 'string' ? name.slice(0, 64) : ''))
   handle('ai-mesh-join', (code) => {

@@ -112,7 +112,8 @@ async function loadMesh ({ settings = {}, battery = false, packaged = false, ans
     answers: { status: { meshes: [], peers: [] }, ...answers },
     clipboard: { text: '', reads: 0 },
     dialog: { result: { canceled: true, filePaths: [] }, shown: [] },
-    logs: []
+    logs: [],
+    aiListeners: []
   }
   const logger = {}
   for (const level of ['debug', 'info', 'warn', 'error']) logger[level] = (line) => env.logs.push([level, line])
@@ -140,7 +141,12 @@ async function loadMesh ({ settings = {}, battery = false, packaged = false, ans
       dialog: { showOpenDialog: async (options) => { env.dialog.shown.push(options); return env.dialog.result } },
       webContents: { getAllWebContents: () => [settingsPage, otherPage, closedPage, lookalikePage] }
     },
-    '../../src/settings-manager.js': { default: { get settings () { return env.settings } } },
+    '../../src/settings-manager.js': {
+      default: {
+        get settings () { return env.settings },
+        onAiChange (fn) { env.aiListeners.push(fn) }
+      }
+    },
     '../../src/logger.js': { createLogger: () => logger },
     // The one picture engine this computer has, which AI Chat uses too.
     // mesh.js imports it when the first picture is asked for.
@@ -962,6 +968,60 @@ describe('the AI mesh in the main process', function () {
       clock.tick(2000)
       await shutdown
       expect(m.forks[1].child.signals).to.deep.equal(['SIGKILL'])
+    })
+  })
+
+  // AI off in Settings means off: nothing of the mesh runs, so this computer
+  // lends to no device, joins none and serves no local API. The models stay.
+  describe('with AI off', function () {
+    const meshOn = { aiMesh: { ...AI_MESH_DEFAULTS, enabled: true } }
+
+    it('starts nothing, the mesh turned on or not', async function () {
+      const m = await loadMesh({ settings: { ...meshOn, llm: { enabled: false, provider: 'builtin' } } })
+      await m.addModel()
+      m.mesh.setupAiMeshIpc()
+      expect(await m.mesh.shouldRun()).to.equal(false)
+      await m.mesh.warmupAiMesh()
+      await m.mesh.applyAiMeshSettings()
+      expect(await m.handle('ai-mesh-status')).to.include({ running: false, idle: true, error: null })
+      expect(m.forks).to.have.length(0)
+    })
+
+    it('refuses to join, create, invite or chat, before any worker starts', async function () {
+      const m = await loadMesh({ settings: { ...meshOn, llm: { enabled: false, provider: 'builtin' } } })
+      m.mesh.setupAiMeshIpc()
+      for (const [channel, arg] of [['ai-mesh-join', CODE], ['ai-mesh-create', 'Home'], ['ai-mesh-invite', 'x'], ['ai-mesh-models-recommended']]) {
+        const error = await rejection(m.handle(channel, arg))
+        expect(error.message, channel).to.equal(m.mesh.AI_OFF)
+      }
+      const chat = await rejection(m.mesh.aiMeshChat({ messages }).next())
+      expect(chat.code).to.equal('ERR_AI_OFF')
+      expect(m.forks).to.have.length(0)
+    })
+
+    it('stops a running worker when AI goes off, and starts it again when it is back', async function () {
+      const m = await loadMesh({ settings: meshOn })
+      await m.addModel()
+      m.mesh.setupAiMeshIpc()
+      expect(await m.handle('ai-mesh-status')).to.include({ running: true })
+      expect(m.env.aiListeners).to.have.length(1)
+      m.env.settings.llm = { enabled: false, provider: 'builtin' }
+      m.env.aiListeners[0](false)
+      await until(() => m.forks[0].child.exitCode !== null, 'the worker to stop')
+      expect(m.forks[0].child.sent.at(-1).type).to.equal('stop')
+      expect(await m.handle('ai-mesh-status')).to.include({ running: false, idle: true, error: null })
+      // Off and on again, many times: never "failed several times".
+      for (let i = 0; i < 4; i++) {
+        m.env.settings.llm = { enabled: true, provider: 'builtin' }
+        m.env.aiListeners[0](true)
+        await until(() => m.forks.length === i + 2 && m.child().sent.some((msg) => msg.type === 'start'), 'the worker to start again')
+        expect(await m.handle('ai-mesh-status')).to.include({ running: true, error: null })
+        m.env.settings.llm = { enabled: false, provider: 'builtin' }
+        m.env.aiListeners[0](false)
+        await until(() => m.child().exitCode !== null, 'the worker to stop again')
+      }
+      // The models stay where they are.
+      expect(existsSync(path.join(m.userData, 'ai-mesh', 'models', 'index.json'))).to.equal(true)
     })
   })
 

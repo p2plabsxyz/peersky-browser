@@ -934,9 +934,9 @@ function start () {
 
   function renderVisibility () {
     const mesh = $('ai-mesh')
-    // Shown while AI is on, and while the mesh is on with AI off, so a mesh
-    // that still lends this computer can be seen and turned off.
-    if (mesh) mesh.hidden = !(state.llm.enabled || state.aiMesh.enabled)
+    // Only while AI is on: with AI off the mesh is off too, and nothing of it
+    // shows (src/llm/mesh.js stops it).
+    if (mesh) mesh.hidden = !state.llm.enabled
     const unavailable = $('ai-unavailable')
     if (unavailable) unavailable.hidden = !!api
   }

@@ -2,6 +2,7 @@ import { app, dialog, BrowserWindow } from 'electron'
 import fs from 'fs/promises'
 import path from 'path'
 import { NAVIGABLE_SCHEMES } from './utils.js'
+import { aiIsOn } from './ai-on.js'
 
 export const MANAGED_PERMISSIONS = [
   { id: 'geolocation', label: 'Location' },
@@ -142,8 +143,9 @@ export function llmAccessFor (raw) {
 
 // The rows the site panel shows for a page. AI is left out where nothing would
 // ever ask: PeerSky's own pages always have it, and other websites never do.
+// With AI off in Settings no page asks, so no page shows it.
 export function permissionsShownFor (pageUrl) {
-  return MANAGED_PERMISSIONS.filter(p => p.id !== 'llm' || llmAccessFor(pageUrl) === 'ask')
+  return MANAGED_PERMISSIONS.filter(p => p.id !== 'llm' || (aiIsOn() && llmAccessFor(pageUrl) === 'ask'))
 }
 
 function cacheKey (origin, permission) {

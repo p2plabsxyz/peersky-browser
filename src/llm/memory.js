@@ -56,6 +56,8 @@ function assertOwnPage (event) {
 
 ipcMain.handle('llm-memory-add', async (event, entry) => {
   assertOwnPage(event)
+  // Nothing new to keep while AI is off; what is kept stays.
+  if (settingsManager.settings?.llm?.enabled !== true) return { ok: false, reason: 'ai_off' }
   if (!isMemoryEnabled()) return { ok: false, reason: 'memory_disabled' }
   // An incognito window keeps nothing, chats with the AI included.
   if (event.sender.session === getIncognitoSession()) return { ok: false, reason: 'incognito' }

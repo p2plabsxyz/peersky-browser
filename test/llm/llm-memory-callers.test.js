@@ -14,7 +14,7 @@ async function loadMemory () {
   const userData = await mkdtemp(path.join(os.tmpdir(), 'peersky-llm-memory-'))
   const handlers = new Map()
   await esmock.strict('../../src/llm/memory.js', {
-    '../../src/settings-manager.js': { default: { settings: { llm: { memoryEnabled: true } } } },
+    '../../src/settings-manager.js': { default: { settings: { llm: { enabled: true, memoryEnabled: true } } } },
     '../../src/session.js': { getIncognitoSession: () => ({ name: 'incognito' }) }
   }, {
     electron: {

@@ -27,6 +27,11 @@ export const MAX_TRANSCRIBING = 2
 const STREAM_IDLE = 2 * 60_000
 
 const FORBIDDEN = 'Forbidden'
+export const AI_OFF = 'AI is off. Turn it on in Settings > AI / LLMs.'
+
+function aiOn () {
+  return settingsManager.settings?.llm?.enabled === true
+}
 
 export function isAiChat (event) {
   const frame = event?.senderFrame
@@ -164,20 +169,35 @@ function armStream (page, id, stream) {
   stream.timer.unref?.()
 }
 
-// AI Chat only.
+// AI Chat only, and only while AI is on.
 function handle (channel, fn) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (!isAiChat(event)) throw new Error(FORBIDDEN)
+    if (!aiOn()) throw new Error(AI_OFF)
     return fn(event, ...args)
   })
 }
 
-// AI Chat or Settings.
-function handleShared (channel, fn) {
+// AI Chat or Settings. With AI off, AI Chat gets none of them, and Settings
+// may only see and remove what is here: nothing downloads or speaks.
+function handleShared (channel, fn, { whileOff = false } = {}) {
   ipcMain.handle(channel, async (event, ...args) => {
-    if (!isAiChat(event) && !isSettings(event)) throw new Error(FORBIDDEN)
+    const settings = isSettings(event)
+    if (!isAiChat(event) && !settings) throw new Error(FORBIDDEN)
+    if (!aiOn() && !(settings && whileOff)) throw new Error(AI_OFF)
     return fn(event, ...args)
   })
+}
+
+// AI turned off: what AI Chat has open stops, and the voice worker with it.
+export function stopAllVoice () {
+  for (const page of pages.values()) {
+    for (const stream of page.streams.values()) closeStream(stream)
+    page.streams.clear()
+    for (const id of page.sessions) voice.stopListening(id).catch(() => {})
+    page.sessions.clear()
+  }
+  return voice.stopVoice().catch(() => {})
 }
 
 let ipcSet = false
@@ -185,9 +205,10 @@ export function setupVoiceIpc ({ session = null, logIn = null } = {}) {
   if (session || logIn) voice.configureVoiceNetwork({ session, logIn })
   if (ipcSet) return
   ipcSet = true
+  settingsManager.onAiChange?.((on) => { if (!on) stopAllVoice() })
 
-  handleShared('voice-status', async () => ({ ...(await voice.voiceStatus()), chosen: chosen() }))
-  handleShared('voice-voices', () => voice.listVoices())
+  handleShared('voice-status', async () => ({ ...(await voice.voiceStatus()), chosen: chosen() }), { whileOff: true })
+  handleShared('voice-voices', () => voice.listVoices(), { whileOff: true })
 
   // Progress: { pack, received, total }; then { pack, done: true } or
   // { pack, error, stopped } once it ends.
@@ -208,8 +229,8 @@ export function setupVoiceIpc ({ session = null, logIn = null } = {}) {
       throw err
     }
   })
-  handleShared('voice-download-cancel', (event, pack) => voice.cancelVoiceDownload(packFrom(pack)))
-  handleShared('voice-remove', (event, pack) => voice.removeVoicePack(packFrom(pack)))
+  handleShared('voice-download-cancel', (event, pack) => voice.cancelVoiceDownload(packFrom(pack)), { whileOff: true })
+  handleShared('voice-remove', (event, pack) => voice.removeVoicePack(packFrom(pack)), { whileOff: true })
 
   // A few seconds of a voice, as a WAV file, for Play sample.
   handleShared('voice-sample', async (event, args) => {

@@ -35,7 +35,8 @@ async function load ({ settings = {}, installed = ['sdxs-512'], engineRun = null
     generated: [],
     downloads: [],
     removed: [],
-    engineRun
+    engineRun,
+    aiListeners: []
   }
   class FakeModels extends EventEmitter {
     constructor ({ dir, get }) {
@@ -67,7 +68,7 @@ async function load ({ settings = {}, installed = ['sdxs-512'], engineRun = null
       net: { request: () => { throw new Error('no network in tests') } },
       webContents: { getAllWebContents: () => [chat, settingsPage, fakePage('https://example.com/'), fakePage('peersky://settings-evil/')] }
     },
-    '../../../src/settings-manager.js': { default: { get settings () { return env.settings } } },
+    '../../../src/settings-manager.js': { default: { get settings () { return env.settings }, onAiChange: (fn) => env.aiListeners.push(fn) } },
     // Told when a picture model comes or goes, so the AI mesh worker lists it.
     '../../../src/llm/mesh.js': { applyAiMeshSettings: async () => { env.meshTold = (env.meshTold || 0) + 1 } },
     '../../../src/llm/search.js': { onlyThroughProxy: async () => false, resolvesPublic: async () => true },
@@ -130,6 +131,26 @@ describe('AI pictures: IPC', function () {
     m = await load({ settings: { llm: { enabled: false } } })
     const err = await m.rejection(m.call('ai-image-generate', m.chat, { job: 'j1', prompt: 'a cat' }))
     expect(err?.message).to.equal(m.ipc.AI_OFF)
+    // Nor tells AI Chat what it could make, nor downloads a model for Settings,
+    // which may still see and remove what is here.
+    expect((await m.rejection(m.call('ai-image-status', m.chat)))?.message).to.equal(m.ipc.AI_OFF)
+    expect((await m.rejection(m.call('ai-image-models-download', m.settingsPage, 'sdxs-512')))?.message).to.equal(m.ipc.AI_OFF)
+    expect(m.env.downloads).to.deep.equal([])
+    await m.call('ai-image-status', m.settingsPage)
+    await m.call('ai-image-models-remove', m.settingsPage, 'sdxs-512')
+    expect(m.env.removed).to.deep.equal(['sdxs-512'])
+  })
+
+  it('stops a picture being made when AI goes off', async () => {
+    let stopped = null
+    m = await load({ engineRun: (input, signal) => new Promise((resolve, reject) => { signal.addEventListener('abort', () => { stopped = true; reject(Object.assign(new Error('Stopped'), { code: 'ERR_ABORTED' })) }) }) })
+    const making = m.rejection(m.call('ai-image-generate', m.chat, { job: 'j1', prompt: 'a cat' }))
+    const deadline = performance.now() + 5000
+    while (m.env.generated.length === 0 && performance.now() < deadline) await new Promise((resolve) => setImmediate(resolve))
+    m.env.settings.llm = { enabled: false }
+    m.env.aiListeners[0](false)
+    expect((await making)?.message).to.match(/Stopped/)
+    expect(stopped).to.equal(true)
   })
 
   it('refuses arguments of the wrong kind before anything runs', async () => {

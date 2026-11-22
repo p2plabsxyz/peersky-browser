@@ -39,6 +39,15 @@ const normalizeUserApp = (app) => {
 
 export const getBuiltInApps = () => builtInP2PApps.map(normalizeBuiltInApp);
 
+// The apps that are AI and nothing else, left out of the home page's pins and
+// the P2P apps page while AI is off in Settings. Each keeps its pin: on again,
+// it is back where it was, unless the person unpinned it.
+const AI_APP_IDS = new Set(["ai-chat"]);
+
+// The preload marks PeerSky's own pages with whether AI is on, and tells
+// them with a peersky-ai-change event when it changes.
+export const isAiOff = () => globalThis.document?.documentElement?.dataset?.peerskyAi === "off";
+
 export const getUserApps = async () => {
   try {
     const result = await window.electronAPI?.p2pApps?.list?.();
@@ -59,7 +68,8 @@ export const getAllApps = async () => {
     seen.add(a.id);
     return true;
   });
-  return [...builtIn, ...uniqueUser];
+  const shown = isAiOff() ? builtIn.filter((a) => !AI_APP_IDS.has(a.id)) : builtIn;
+  return [...shown, ...uniqueUser];
 };
 
 /**

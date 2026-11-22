@@ -17,6 +17,8 @@ import { bumpCacheEpoch } from './protocols/hyperdrive-views.js'
 import { getPagesPath } from './protocols/pages-path.js'
 import { getBrowserSession } from './session.js'
 import { isSearchTemplate } from './utils.js'
+import { AI_SEARCH_STATES, searchEngineForAI } from './search-engine.js'
+import { setAiOn } from './ai-on.js'
 import { AI_MESH_DEFAULTS, mergeAiMesh, validateAiMesh } from './llm/mesh-settings.js'
 import { isImageChoice } from './llm/image/catalog.js'
 import { isSttChoice, isVoiceChoice } from './llm/voice/catalog.js'
@@ -64,6 +66,9 @@ function normalizeArchiveJsonContent (jsonContent) {
 // Default settings configuration
 const DEFAULT_SETTINGS = {
   searchEngine: 'duckduckgo_noai',
+  // What the search engine was last set for, AI on or off (search-engine.js
+  // searchEngineForAI).
+  searchEngineAI: '',
   customSearchTemplate: 'https://duckduckgo.com/?q=%s',
   theme: 'dark',
   showClock: true,
@@ -328,11 +333,34 @@ function sendToAllPages (channel, value) {
   })
 }
 
+// PeerSky's own pages, not the apps under peersky://myapps, which came from
+// somewhere else.
+function isOwnPage (url) {
+  try {
+    const { protocol, hostname } = new URL(url)
+    return protocol === 'peersky:' && hostname !== 'myapps'
+  } catch {
+    return false
+  }
+}
+
+function sendToOwnPages (channel, value) {
+  webContents.getAllWebContents().forEach((wc) => {
+    try {
+      if (!wc.isDestroyed() && isOwnPage(wc.getURL())) wc.send(channel, value)
+    } catch {}
+  })
+}
+
 class SettingsManager {
   constructor () {
     this.settings = { ...DEFAULT_SETTINGS }
     this.isLoading = false
     this.isSaving = false
+    // AI on or off as everything was last set for it (alignAi), null before
+    // the settings loaded, and what hears when it changes.
+    this.aiOn = null
+    this.aiListeners = new Set()
 
     this.init()
     this.registerIpcHandlers()
@@ -357,6 +385,45 @@ class SettingsManager {
     }
 
     return apiKey
+  }
+
+  // Called with true or false each time AI goes on or off in Settings.
+  onAiChange (fn) {
+    this.aiListeners.add(fn)
+    return () => this.aiListeners.delete(fn)
+  }
+
+  // AI on or off, as the settings say now: off means off. The search engine
+  // leaves DuckDuckGo's AI (searchEngineForAI), PeerSky's own pages hear it
+  // (they hide Create with AI, AI Chat's pin and the rest), and the AI parts
+  // of the main process stop or start (onAiChange). Run after every load and
+  // every change to llm, so a profile saved with AI off is set for it too.
+  async alignAi () {
+    const on = this.settings.llm?.enabled === true
+    setAiOn(on)
+    const patch = searchEngineForAI(this.settings, on)
+    Object.assign(this.settings, patch)
+    // Written only when the engine moves: with nothing moved, the state is
+    // worked out the same way at the next start, so an old profile is not
+    // rewritten for it. An engine the person picks is saved with its state.
+    if ('searchEngine' in patch) {
+      await this.saveSettings().catch((error) => logDebug(`AI search engine not saved: ${error.message}`))
+      this.applySettingChange('searchEngine', this.settings.searchEngine)
+      // The windows heard it; a Settings tab open now shows it too.
+      sendToOwnPages('search-engine-changed', this.settings.searchEngine)
+    }
+    if (this.aiOn === on) return
+    const first = this.aiOn === null
+    this.aiOn = on
+    if (first) return
+    sendToOwnPages('ai-enabled-changed', on)
+    for (const fn of this.aiListeners) {
+      try {
+        fn(on)
+      } catch (error) {
+        logDebug(`AI switch: ${error.message}`)
+      }
+    }
   }
 
   // Decrypt sensitive data (API keys)
@@ -437,6 +504,8 @@ class SettingsManager {
         // Update setting
         const oldValue = this.settings[key]
         this.settings[key] = value
+        // Picked by the person: AI going on or off leaves it as it is.
+        if (key === 'searchEngine') this.settings.searchEngineAI = this.settings.llm?.enabled === true ? 'on' : 'off'
 
         // Save to file
         await this.saveSettings()
@@ -462,6 +531,7 @@ class SettingsManager {
 
         await this.saveSettings()
         applyColorScheme(this.settings.theme)
+        await this.alignAi()
 
         logDebug('Settings reset to defaults successfully')
         return { success: true, settings: this.settings, oldSettings }
@@ -469,6 +539,12 @@ class SettingsManager {
         logDebug(`Error resetting settings: ${error.message}`)
         throw error
       }
+    })
+
+    // Whether AI is on, for PeerSky's own pages as they load (the preload
+    // marks the page with it). Other pages get nothing.
+    ipcMain.on('ai-enabled-sync', (event) => {
+      event.returnValue = isOwnPage(event?.senderFrame?.url) ? this.settings.llm?.enabled === true : null
     })
 
     ipcMain.on('settings-get-clock-format-sync', (event) => {
@@ -783,6 +859,7 @@ class SettingsManager {
       // could otherwise lose one of them.
       if (migrated) await this.saveSettings()
       if (!this.settings.aiMesh) this.settings.aiMesh = mergeAiMesh(null)
+      await this.alignAi()
 
       logDebug(`Settings loaded successfully: ${Object.keys(loaded).length} keys`)
       return this.settings
@@ -796,6 +873,7 @@ class SettingsManager {
       // Use defaults and create initial file
       this.settings = { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm }, aiMesh: { ...DEFAULT_SETTINGS.aiMesh } }
       await this.saveSettings()
+      await this.alignAi()
       return this.settings
     }
   }
@@ -837,6 +915,7 @@ class SettingsManager {
   validateSetting (key, value) {
     const validators = {
       searchEngine: (v) => ['duckduckgo_noai', 'duckduckgo', 'brave', 'ecosia', 'kagi', 'startpage', 'custom'].includes(v),
+      searchEngineAI: (v) => AI_SEARCH_STATES.includes(v),
       customSearchTemplate: (v) => isSearchTemplate(v),
       theme: (v) =>
         [
@@ -962,6 +1041,7 @@ class SettingsManager {
           }
         })
       } else if (key === 'aiMesh' || key === 'llm') {
+        if (key === 'llm') this.alignAi().catch((error) => logDebug(`AI switch not applied: ${error.message}`))
         // A dynamic import: src/llm/mesh.js imports this file.
         import('./llm/mesh.js')
           .then((mesh) => mesh.applyAiMeshSettings())

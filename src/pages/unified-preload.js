@@ -107,6 +107,35 @@ if (isAiChatApp) {
   window.addEventListener('DOMContentLoaded', seen, { once: true })
 }
 
+// Whether AI is on in Settings, for PeerSky's own pages: <html
+// data-peersky-ai="on"> or "off", set before the page draws, with a
+// peersky-ai-change event on the document when the switch moves. While it is
+// off, P2PMD and PeerPad hide Create with AI, AI Chat shows only a note, and
+// the home page and the P2P apps page leave AI Chat out. Apps under
+// peersky://myapps came from somewhere else and are not told.
+if (pageProtocol === 'peersky:' && !isUserP2PApp) {
+  let aiOn = true
+  try { aiOn = ipcRenderer.sendSync('ai-enabled-sync') !== false } catch (_) {}
+  const markAi = (tell) => {
+    const root = document.documentElement
+    if (!root) return false
+    const value = aiOn ? 'on' : 'off'
+    if (root.dataset.peerskyAi !== value) {
+      root.dataset.peerskyAi = value
+      if (tell) document.dispatchEvent(new Event('peersky-ai-change'))
+    }
+    return true
+  }
+  if (!markAi(false)) {
+    const watch = new MutationObserver(() => { if (markAi(false)) watch.disconnect() })
+    watch.observe(document, { childList: true })
+  }
+  ipcRenderer.on('ai-enabled-changed', (_event, on) => {
+    aiOn = on === true
+    if (!markAi(true)) window.addEventListener('DOMContentLoaded', () => markAi(true), { once: true })
+  })
+}
+
 console.log('Unified-preload: URL detection', { url, isInternal, isExternal })
 
 // A trackpad pinch on a Mac comes to the page as Ctrl with the wheel, and

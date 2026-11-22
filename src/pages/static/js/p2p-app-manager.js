@@ -39,10 +39,13 @@ class P2PAppManager extends HTMLElement {
     if (window.electronAPI?.onPinnedAppsChanged) {
       window.electronAPI.onPinnedAppsChanged(() => this.render())
     }
+    // AI turned off or on in Settings: AI Chat leaves the list or comes back.
+    document.addEventListener('peersky-ai-change', () => this.render())
   }
 
   async render () {
-    if (this._rendering) return
+    // Asked again while it draws, as when AI goes off then: once more after.
+    if (this._rendering) { this._renderAgain = true; return }
     this._rendering = true
     try {
       const p2pApps = await getAllApps()
@@ -297,6 +300,10 @@ class P2PAppManager extends HTMLElement {
       this.setupUpdateButton()
     } finally {
       this._rendering = false
+      if (this._renderAgain) {
+        this._renderAgain = false
+        this.render()
+      }
     }
   }
 
