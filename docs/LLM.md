@@ -557,11 +557,15 @@ aloud and voice mode say the same.
 
 ## Services an answer points to
 
-Every AI Chat answer, typed, spoken or from the web, starts from a system
-prompt that points people to private, open services: DuckDuckGo Maps for
+An AI Chat question whose answer may point to a service (places, ways and
+trips, apps and tools, sharing, chat, music, notes: `servicesAsked`), typed,
+spoken or from the web, gets a system prompt that points people to private,
+open services: DuckDuckGo Maps for
 maps, places and directions, DuckDuckGo for search, and PeerSky's own apps
 for notes, chat, sharing files and music (P2PMD, PeerChat, Hyperdrive,
-PeerTunes), never a big tech company's (`start.js` `SERVICES`). The web
+PeerTunes), never a big tech company's (`start.js` `SERVICES`). Only those
+get it: in every prompt, it sent 2 of 18 answers to everyday asks to
+PeerSky's apps. A question about privacy gets the privacy facts instead. The web
 search's own rules say the same for maps (the AI mesh's `withSources`). A
 link to another maps service that a model or a page still writes opens
 DuckDuckGo Maps for the same place instead (`links.js` `mapsHref`): it is

@@ -4,7 +4,7 @@ import {
   MAP_FAILED, VPN_LINE, WEB_KEY, citationParts, cleanMap, cleanSources, hostOf, hueOf, isIconUrl, linkCitations, mapRecord, mapView, noteReason, saveWeb,
   searchStep, showIcons, sourceHosts, sourcesList, splitSources, stepText, webNote, webOn, webTitle, withSources
 } from '../../src/pages/p2p/ai-chat/web.js'
-import { SERVICES, trustLine } from '../../src/pages/p2p/ai-chat/start.js'
+import { SERVICES, servicesAsked, trustLine } from '../../src/pages/p2p/ai-chat/start.js'
 import { mapsHref } from '../../src/pages/p2p/ai-chat/links.js'
 import { parseInline } from '../../src/pages/p2p/ai-chat/markdown.js'
 
@@ -421,9 +421,21 @@ describe('AI Chat: the services an answer points to', function () {
       'Never name maps, search, chat or file services from big tech companies, not even as an example. ' +
       "For notes, chat, sharing files or music, point to PeerSky's own apps: P2PMD, PeerChat, Hyperdrive and PeerTunes.")
     const src = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
-    // In the system prompt every request starts from, web searches included.
-    expect(src).to.include("  'Never help with harmful, illegal, or privacy-violating activities. ' +\n  SERVICES;")
-    expect(src).to.include("await buildRequest(SYSTEM_PROMPT + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + memCtx")
+    // In the system prompt of an ask that may get a service, web searches included.
+    expect(src).to.include("const services = !made && !facts && servicesAsked(question) ? ' ' + SERVICES : '';")
+    expect(src).to.include("await buildRequest(SYSTEM_PROMPT + services + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + memCtx")
+  })
+
+  // In every prompt, it sent 2 of 18 answers to everyday asks to PeerSky's apps.
+  it('goes only with asks whose answer may point to a service', function () {
+    for (const q of ['How do I get from Pune to Mumbai?', 'Directions to Central Park', "What's a good app for maps?", 'Find a cafe near me',
+      'What app should I use to share files with a friend?', 'Plan a day hike for me.', 'How do I send a big video to my friend?']) {
+      expect(servicesAsked(q), q).to.equal(true)
+    }
+    for (const q of ['Help me pick a birthday gift for a friend.', 'Write a haiku about the first snow of winter.', 'Make a two-week study plan to learn the basics of Python.',
+      'What should I cook tonight?', 'Help me write a short, friendly email asking to move a meeting to next week.', 'Explain how public-key encryption works, in simple words.']) {
+      expect(servicesAsked(q), q).to.equal(false)
+    }
   })
 
   it('opens DuckDuckGo Maps for the same place from any other maps link, told by its shape', function () {
