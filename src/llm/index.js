@@ -93,14 +93,18 @@ function contextTokensOf (settings) {
   return isBuiltin(settings) && Number.isInteger(length) && length >= 512 ? length : 8192
 }
 
+// docs: false, AI Chat's word for a question its memory answers ("what was
+// the last thing I wrote in P2PMD?"): the docs that match "P2PMD" only led a
+// small model away from it. It can only leave the docs out.
 async function withHelpFor (event, args, settings) {
-  if (!isAiChat(event) || !Array.isArray(args?.messages)) return args
+  const { docs, ...rest } = args && typeof args === 'object' ? args : {}
+  if (!isAiChat(event) || !Array.isArray(rest.messages)) return args
   try {
     const contextTokens = contextTokensOf(settings)
-    const messages = await withPeerskyHelp(args.messages, { contextTokens, answerTokens: args.maxTokens ?? DEFAULT_MAX_TOKENS })
-    return { ...args, messages }
+    const messages = await withPeerskyHelp(rest.messages, { contextTokens, answerTokens: rest.maxTokens ?? DEFAULT_MAX_TOKENS, docs: docs !== false })
+    return { ...rest, messages }
   } catch {
-    return args
+    return rest
   }
 }
 

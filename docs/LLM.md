@@ -812,9 +812,13 @@ entries with every question, and a small model took them for the subject:
 A question that names an app (P2PMD, PeerPad, AI Chat) gets that app's
 newest exchanges first, read from the app's own newest 40 entries too, and
 one about the person's last work ("what was the last thing we worked on in
-P2PMD?", "what did I write", "my latest note") gets the newest ones, told
-that the last is the most recent. P2PMD's work rarely says "P2PMD", so
-none of it was picked, and the model said it had no access to the notes.
+P2PMD?", "what did I write", "my latest note") gets the newest piece of
+work alone, said plainly ("What the person last did with AI in P2PMD ...:
+they asked ... and the AI wrote ..."), with no web search and none of
+PeerSky's docs (AI Chat sends `docs: false`, which only leaves the docs
+out). P2PMD's work rarely says "P2PMD", so none of it was picked, and the
+model said it had no access to the notes; given the newest work among older
+ones, or with the P2PMD docs, Qwen3.5 0.8B named an older one or the docs.
 The chat being answered is left out: its messages go with the question.
 
 ### `window.llmMemory`

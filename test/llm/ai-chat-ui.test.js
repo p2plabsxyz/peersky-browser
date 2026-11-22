@@ -177,7 +177,7 @@ describe('AI Chat: a question first for the person\'s own plans', function () {
     expect(page).to.include('const answering = !fresh && answersAsk(turns);\n  const askFirst = !answering && asksFirst(')
     expect(page).to.include("(askFirst ? '\\n\\n' + ASK_FIRST : answering ? '\\n\\n' + ANSWER_NOW : '')")
     // The place the reply names counts for the web and the map with the globe off.
-    expect(page).to.include('if (answering && (search || auto)) args.about = turns.before.slice(0, 400);')
+    expect(page).to.include('if (answering && webAsk) args.about = turns.before.slice(0, 400);')
     expect(page).to.include('window._llmBridge.webMap(question, { reply: answering })')
   })
 
@@ -402,8 +402,10 @@ describe('AI Chat: the page', function () {
 
   it('sends a question with the globe off as a strict search, and turns the globe on when it searches', function () {
     expect(page).to.include('const auto    = !search && searchAvailable() && !fresh && !askFirst;')
-    expect(page).to.include('if (auto) args.strict = true;')
-    expect(page).to.include('const opening = openChatStream(args, search || auto);')
+    expect(page).to.include('if (auto && webAsk) args.strict = true;')
+    expect(page).to.include('const opening = openChatStream(args, webAsk);')
+    // Only a question that memory answers is not searched.
+    expect(page).to.include('const webAsk = (search || auto) && !fromMemory;')
     expect(page).to.include("if (auto && chunk.search.step === 'searching' && !turnedOn) {")
     expect(page).to.include("setWebNote(msgEl, 'auto');")
   })

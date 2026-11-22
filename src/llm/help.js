@@ -481,7 +481,7 @@ export function estimateTokens (messages) {
  * for the answer, so they never push the conversation out. The messages
  * passed in are not changed.
  */
-export async function withPeerskyHelp (messages, { contextTokens = 8192, answerTokens = 2048, root = APP_ROOT } = {}) {
+export async function withPeerskyHelp (messages, { contextTokens = 8192, answerTokens = 2048, root = APP_ROOT, docs = true } = {}) {
   if (!Array.isArray(messages) || !messages.length) return messages
   const users = []
   for (let i = messages.length - 1; i >= 0 && users.length < 2; i--) {
@@ -491,7 +491,8 @@ export async function withPeerskyHelp (messages, { contextTokens = 8192, answerT
   let extra = SHORT_ANSWERS
   // An ask to draw a picture or make a song is never about PeerSky, though
   // its words may match the docs ("draw" in PeerPad's): no docs go with it.
-  if (users[0]?.trim() && !askedToMake(users[0])) {
+  // docs: false leaves them out (AI Chat's question that memory answers).
+  if (docs !== false && users[0]?.trim() && !askedToMake(users[0])) {
     // Room for the answer, then what is left of the context, in bytes.
     const answer = Math.min(Math.max(Number(answerTokens) || 2048, 256), contextTokens / 2)
     const free = (contextTokens - answer - estimateTokens(messages)) * 4 - Buffer.byteLength(extra + DOCS_INTRO) - 8

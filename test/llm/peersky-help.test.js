@@ -77,6 +77,15 @@ describe('PeerSky help in AI Chat: the docs', function () {
     expect(text).to.include('<!-- Speaker notes: Introduce yourself and topic -->')
   })
 
+  // "What was the last thing we worked on in P2PMD?" is answered from
+  // memory: the P2PMD docs only led a small model away from it.
+  it('leaves the docs out when AI Chat asks, and still asks for short answers', async function () {
+    const text = added(await withPeerskyHelp(chat(SLIDES), { root: ROOT, docs: false }))
+    expect(text).to.equal(SHORT_ANSWERS)
+    const src = readFileSync(new URL('../../src/llm/index.js', import.meta.url), 'utf8')
+    expect(src).to.include('const messages = await withPeerskyHelp(rest.messages, { contextTokens, answerTokens: rest.maxTokens ?? DEFAULT_MAX_TOKENS, docs: docs !== false })')
+  })
+
   it('finds the docs for what people ask about PeerSky', async function () {
     const index = await loadHelpIndex(ROOT)
     const cases = [

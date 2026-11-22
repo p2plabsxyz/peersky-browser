@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MEMORY_APPS, RELEVANT_CHARS, RELEVANT_EXCHANGES, appsAsked, memoryContext, withAppEntries } from '../../src/pages/p2p/ai-chat/memory.js'
+import { MEMORY_APPS, RELEVANT_CHARS, RELEVANT_EXCHANGES, appsAsked, asksRecent, memoryContext, withAppEntries } from '../../src/pages/p2p/ai-chat/memory.js'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p/ai-chat')
 
@@ -57,7 +57,7 @@ describe('AI Chat: the memory that goes with a question', function () {
 
   it('is what AI Chat sends, picked from the newest entries for the question being answered', function () {
     const page = fs.readFileSync(path.join(APP, 'llm-chat.js'), 'utf8')
-    expect(page).to.include("import { appsAsked, memoryContext, withAppEntries } from './memory.js';")
+    expect(page).to.include("import { appsAsked, asksRecent, memoryContext, withAppEntries } from './memory.js';")
     expect(page).to.include("await buildMemoryContext(sessionId, info?.contextTokens, [answering ? turns.before : '', question].filter(Boolean).join('\\n'))")
     expect(page).to.not.include("The user\\'s recent activity across PeerSky apps")
   })
@@ -74,7 +74,6 @@ describe('AI Chat: memory for the last work, and for an app by name', function (
     ...exchange('p2pmd', 'Turn my meeting notes into a short summary.', 'The team agreed to ship the beta on Friday.', 4),
     ...exchange('ai-chat', 'Plan a hiking trip near Pune for two beginners.', 'Try Sinhagad fort.', 5)
   ]
-  const lines = (text) => text.split('\n').filter((line) => line.startsWith('['))
 
   it('answers "what was the last thing we worked on in P2PMD?" from P2PMD\'s newest work', function () {
     for (const question of [
@@ -83,22 +82,27 @@ describe('AI Chat: memory for the last work, and for an app by name', function (
       'What was my latest note in P2P MD?'
     ]) {
       const text = memoryContext(entries, question)
-      expect(text, question).to.include("The person's newest work with AI in P2PMD, from their memory, oldest first: the last one is the most recent. Answer from it:")
-      expect(lines(text).at(-1), question).to.equal('[p2pmd 2026-11-19T09:04] assistant: The team agreed to ship the beta on Friday.')
-      expect(text, question).to.include('Write a grocery list for the week.')
-      expect(text, question).to.not.match(/bakery|Sinhagad/)
+      // Said plainly, and only the newest: given as lines, newest last, or
+      // with the older ones after it, the small model named an older one.
+      expect(text, question).to.equal('\n\nWhat the person last did with AI in P2PMD, from their memory, on 2026-11-19 09:04: ' +
+        'they asked "Turn my meeting notes into a short summary." and the AI wrote "The team agreed to ship the beta on Friday.".\n' +
+        'When asked what they worked on, wrote or did last, answer with the most recent one, in a sentence or two.')
     }
   })
 
   it('gives the newest of PeerPad, or of everything, the same way', function () {
     const pad = memoryContext(entries, 'What did we do in PeerPad recently?')
-    expect(pad).to.include('newest work with AI in PeerPad')
-    expect(pad).to.include('bakery')
+    expect(pad).to.include('What the person last did with AI in PeerPad, from their memory, on 2026-11-19 09:03: they asked "Make a landing page for my bakery."')
     expect(pad).to.not.include('grocery')
     const all = memoryContext(entries, 'What was the last thing we worked on?')
-    expect(all).to.include('newest work with AI in PeerSky')
-    expect(lines(all).at(-1)).to.include('Sinhagad')
-    expect(lines(all).length).to.be.at.most(RELEVANT_EXCHANGES * 2)
+    expect(all).to.include('What the person last did with AI in AI Chat, from their memory, on 2026-11-19 09:05: they asked "Plan a hiking trip near Pune for two beginners." and the AI wrote "Try Sinhagad fort.".')
+    expect(all).to.not.include('meeting notes')
+    expect(all.length).to.be.at.most(RELEVANT_CHARS + 200)
+  })
+
+  it('knows a question about the person\'s own last work, and not about the latest news', function () {
+    for (const q of ['I mean what was the last thing we worked on in P2PMD?', 'What did I write in P2PMD?', 'What was my latest note?', 'What have we been working on?']) expect(asksRecent(q), q).to.equal(true)
+    for (const q of ["What's the latest news?", 'Write a haiku about the last snow of winter.', 'What are the latest phones?', 'How do P2PMD rooms work?']) expect(asksRecent(q), q).to.equal(false)
   })
 
   it('reads an app\'s name as people say it', function () {
@@ -124,7 +128,7 @@ describe('AI Chat: memory for the last work, and for an app by name', function (
     const now = [{ appId: 'ai-chat', sessionId: 'now', role: 'user', content: 'What was the last thing we worked on?', ts: '2026-11-19T09:09:00.000Z' }]
     const text = memoryContext([...entries, ...now], 'What was the last thing we worked on?', { sessionId: 'now' })
     expect(text).to.not.include('09:09')
-    expect(lines(text).at(-1)).to.include('Sinhagad')
+    expect(text).to.include('on 2026-11-19 09:05: they asked "Plan a hiking trip near Pune')
   })
 
   it('gives nothing to questions about the latest news or the last snow', function () {
@@ -138,5 +142,8 @@ describe('AI Chat: memory for the last work, and for an app by name', function (
     expect(page).to.include('for (const appId of appsAsked(question)) {')
     expect(page).to.include('window.llmMemory.list({ appId, limit: APP_LOOKBACK })')
     expect(page).to.include('return memoryContext(merged, question, { room, sessionId });')
+    // Without PeerSky's docs on the app it names, which led the model away.
+    expect(page).to.include('const fromMemory = !!memCtx && asksRecent(question);')
+    expect(page).to.include('if (fromMemory) args.docs = false;')
   })
 })
