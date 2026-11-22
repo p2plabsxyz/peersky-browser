@@ -491,7 +491,7 @@ describe('AI Chat web search: pictures', function () {
   it('draws a place\'s map from OpenStreetMap, naming PeerSky, and opens DuckDuckGo Maps', async function () {
     const { request, web } = await media({ [NOMINATIM]: { headers: { 'content-type': ['application/json; charset=utf-8'] }, chunks: [PLACE] }, ...tiles() })
     const map = await web.map('Where is the Eiffel Tower?')
-    expect(map).to.include({ place: 'Eiffel Tower', name: 'Tour Eiffel', link: 'https://duckduckgo.com/?q=Tour%20Eiffel%2C%20Paris%2C%20France&iaxm=maps', attribution: '© OpenStreetMap contributors', width: 400, height: 200 })
+    expect(map).to.include({ place: 'Eiffel Tower', name: 'Tour Eiffel', link: 'https://duckduckgo.com/?q=Tour%20Eiffel%2C%20France&iaxm=maps', attribution: '© OpenStreetMap contributors', width: 400, height: 200 })
     expect(map.tiles.length).to.be.within(1, 6)
     for (const t of map.tiles) expect(t.src).to.equal('data:image/png;base64,' + PNG.toString('base64'))
     const [find, ...rest] = request.made
@@ -557,7 +557,7 @@ describe('AI Chat web search: pictures', function () {
     const routes = new Proxy(places, { get: (all, url) => all[url] || (String(url).startsWith('https://tile.openstreetmap.org/') ? { headers: { 'content-type': ['image/png'] }, chunks: [PNG] } : undefined) })
     const { request, web } = await media(routes)
     const hampi = await web.map("where's hampi")
-    expect(hampi).to.include({ place: 'hampi', name: 'Hampi', link: 'https://duckduckgo.com/?q=Hampi%2C%20Karnataka%2C%20India&iaxm=maps' })
+    expect(hampi).to.include({ place: 'hampi', name: 'Hampi', link: 'https://duckduckgo.com/?q=Hampi%2C%20India&iaxm=maps' })
     expect(hampi.tiles.length).to.be.within(1, 6)
     expect(request.made[0].options.url).to.equal(at('hampi'))
     expect((await web.map('where is alibaug')).name).to.equal('Alibag')
@@ -613,7 +613,7 @@ describe('AI Chat web search: pictures', function () {
     })
     // The tiles do not load here: the place and its link, no picture.
     const tower = await web.map('Where is the Eiffel Tower?')
-    expect(tower).to.deep.equal({ place: 'Eiffel Tower', name: 'Tour Eiffel', label: 'Tour Eiffel, Paris, France', link: 'https://duckduckgo.com/?q=Tour%20Eiffel%2C%20Paris%2C%20France&iaxm=maps', failed: 'tiles' })
+    expect(tower).to.deep.equal({ place: 'Eiffel Tower', name: 'Tour Eiffel', label: 'Tour Eiffel, Paris, France', link: 'https://duckduckgo.com/?q=Tour%20Eiffel%2C%20France&iaxm=maps', failed: 'tiles' })
     expect(problems.at(-1)[0]).to.equal('tiles')
     // Nominatim refuses (a VPN it blocks, too many requests): the same.
     const kyoto = await web.map('Where is Kyoto?')
