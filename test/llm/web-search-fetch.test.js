@@ -564,6 +564,24 @@ describe('AI Chat web search: pictures', function () {
     expect(await web.map('where is john')).to.equal(null)
   })
 
+  it('shows a sight asked for on its own, or a place asked to be shown, only when it has that very name', async function () {
+    this.timeout(8000)
+    const json = { 'content-type': ['application/json'] }
+    const at = (q) => `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&namedetails=1&q=${encodeURIComponent(q)}`
+    const hit = (name, importance, category, namedetails) => JSON.stringify([{ lat: '48.85', lon: '2.29', name, display_name: `${name}, Paris, France`, importance, category, namedetails }])
+    const places = {
+      [at('Eiffel tower')]: { headers: json, chunks: [hit('Tour Eiffel', 0.621, 'man_made', { name: 'Tour Eiffel', 'name:en': 'Eiffel Tower' })] },
+      [at('Goa')]: { headers: json, chunks: [hit('Goa', 0.649, 'boundary', { name: 'Goa' })] },
+      [at('Harry Potter')]: { headers: json, chunks: [hit('The Wizarding World of Harry Potter', 0.6, 'tourism', { name: 'The Wizarding World of Harry Potter' })] }
+    }
+    const routes = new Proxy(places, { get: (all, url) => all[url] || (String(url).startsWith('https://tile.openstreetmap.org/') ? { headers: { 'content-type': ['image/png'] }, chunks: [PNG] } : undefined) })
+    const { web } = await media(routes)
+    expect(await web.map('Eiffel tower')).to.include({ place: 'Eiffel tower', name: 'Tour Eiffel' })
+    expect((await web.map('Show me Goa')).name).to.equal('Goa')
+    // Not a place of another name.
+    expect(await web.map('Harry Potter')).to.equal(null)
+  })
+
   it('shows "tell me about Mumbai" a map only for a town, region or country, and takes a reply that names a place', async function () {
     this.timeout(8000)
     const json = { 'content-type': ['application/json'] }
