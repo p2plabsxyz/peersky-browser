@@ -1,4 +1,5 @@
 import { expect } from 'chai'
+import fs from 'node:fs'
 import { LIVE_EVERY, LIVE_MAX, LIVE_MIN, liveStretch, nextLiveAt } from '../../src/pages/p2p/ai-chat/voice-mode.js'
 import { RATE } from '../../src/pages/p2p/ai-chat/voice.js'
 import { settle, voiceModeHarness } from './fixtures/voice-mode-harness.js'
@@ -65,5 +66,116 @@ describe('AI Chat voice mode: your words as you say them', function () {
     expect(liveStretch(100, 100 + LIVE_MIN)).to.deep.equal({ start: 100, end: 100 + LIVE_MIN })
     expect(liveStretch(0, RATE * 30)).to.deep.equal({ start: RATE * 30 - LIVE_MAX, end: RATE * 30 })
     expect(LIVE_MAX).to.equal(RATE * 12)
+  })
+})
+
+describe('AI Chat voice mode: more words while it thinks', function () {
+  // Speech to text for two stretches, told apart by their length; the
+  // passes over the words so far hear nothing here.
+  const FIRST = 9000
+  const NEXT = 9500
+  const BOTH = 3 * QUARTER + NEXT
+  const stt = (first, next, both = '') => (pcm) => ({ text: { [FIRST]: first, [NEXT]: next, [BOTH]: both }[pcm.length] || '' })
+  // A question said, and its answer starting to come.
+  async function asked (h, words) {
+    await h.feed()
+    await h.feed()
+    await h.feed({ speaking: false, segments: [{ start: 0, end: FIRST }] })
+    expect(h.asked).to.deep.equal([words])
+    expect(h.state()).to.equal('thinking')
+  }
+  const then = { speaking: false, segments: [{ start: 3 * QUARTER, end: 3 * QUARTER + NEXT }] }
+
+  it('adds what you say before it speaks to your question, and starts over with one answer', async function () {
+    // Both stretches are written down again as one: a few words alone are often heard wrong.
+    const h = await opened({ stt: stt('What is the weather', 'in Poona', 'What is the weather in Pune?'), add: () => true })
+    await asked(h, 'What is the weather')
+    // The person goes on talking before any of the answer is said.
+    await h.feed()
+    await h.feed()
+    const first = h.tap
+    h.tap.delta('It is sunny. ')
+    await settle()
+    // Nothing is said meanwhile, and the answer is not stopped.
+    expect(h.player.queue.length).to.equal(0)
+    expect(h.stopped).to.equal(0)
+    await h.feed(then)
+    expect(h.added).to.deep.equal(['What is the weather in Pune?'])
+    expect(h.asked).to.deep.equal(['What is the weather'])
+    expect(h.stopped).to.equal(0)
+    expect(h.heard().textContent).to.equal('What is the weather in Pune?')
+    expect(h.state()).to.equal('thinking')
+    // The first answer is never said, so AI Chat does not keep it.
+    expect(await first.heard).to.equal(false)
+    // The new answer is the one spoken, and kept.
+    const second = h.tap
+    h.tap.delta('It is raining in Pune. ')
+    h.tap.end({ answer: 'It is raining in Pune.' })
+    await settle()
+    expect(await second.heard).to.equal(true)
+    expect(h.speaking).to.deep.equal(['It is sunny.', 'It is raining in Pune.'])
+    expect(h.player.queue.length).to.equal(1)
+    expect(h.state()).to.equal('speaking')
+  })
+
+  it('lets the answer go on after a cough', async function () {
+    const h = await opened({ stt: stt('What is the weather', '(coughing)'), add: () => true })
+    await asked(h, 'What is the weather')
+    await h.feed()
+    await h.feed()
+    h.tap.delta('It is sunny. ')
+    await settle()
+    expect(h.player.queue.length).to.equal(0)
+    await h.feed(then)
+    expect(h.added).to.deep.equal([])
+    expect(h.player.queue.length).to.equal(1)
+    expect(h.state()).to.equal('speaking')
+  })
+
+  it('asks the words on their own when they cannot join', async function () {
+    const h = await opened({ stt: stt('What is the weather', 'Tell me a joke'), add: () => false })
+    await asked(h, 'What is the weather')
+    await h.feed()
+    await h.feed()
+    await h.feed(then)
+    // Not heard again as one: the words follow the question.
+    expect(h.added).to.deep.equal(['What is the weather Tell me a joke'])
+    expect(h.asked).to.deep.equal(['What is the weather', 'Tell me a joke'])
+    expect(h.heard().textContent).to.equal('Tell me a joke')
+  })
+
+  it('still stops at once when you talk over it while it speaks', async function () {
+    const h = await opened({ stt: stt('What is the weather', 'Stop'), add: () => true })
+    await asked(h, 'What is the weather')
+    h.tap.delta('It is sunny today. ')
+    await settle()
+    expect(h.state()).to.equal('speaking')
+    await h.feed()
+    await h.feed()
+    expect(h.stopped).to.equal(1)
+    expect(h.state()).to.not.equal('speaking')
+    await h.feed(then)
+    expect(h.added).to.deep.equal([])
+    expect(h.asked).to.deep.equal(['What is the weather', 'Stop'])
+  })
+})
+
+describe('AI Chat: a spoken question that grows', function () {
+  const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+  const join = page.slice(page.indexOf('function addToQuestion(question) {'), page.indexOf('// Voice mode (voice-mode.js): over the chat'))
+
+  it('joins the last spoken question and starts its answer over, so one answer stays', function () {
+    expect(page).to.include('  add: addToQuestion,')
+    expect(join).to.include('if (!text || !msgEl?._voice || (run && run.sessionId !== currentSessionId)) return false;')
+    expect(join).to.include("setBubble(msgEl.querySelector('.msg-bubble'), text);")
+    expect(join).to.include("run.reason = 'restart';\n    run.controller.abort();")
+    // An answer written but not said yet goes too.
+    expect(join).to.include('for (const m of els.slice(at + 1)) m.remove();')
+    // A spoken answer is kept once voice mode begins to say it, and an
+    // answer that starts over is never kept.
+    expect(page).to.include('await Promise.race([untilStop(tap.heard, controller.signal), new Promise(resolve => setTimeout(resolve, VOICE_HOLD_MAX))]).catch(() => {});')
+    expect(page).to.include("if (answer.trim() && me.reason !== 'restart') await saveToMemory('assistant'")
+    // The run that starts over leaves no answer of its own behind.
+    expect(page).to.include("if (me.reason === 'restart') {\n      // It starts over with the messages sent before it wrote anything:\n      // now, or when the person comes back to a chat left meanwhile.\n      msgEl.remove();\n      if (sessionId === currentSessionId) runInference();")
   })
 })

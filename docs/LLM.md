@@ -495,7 +495,13 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
   with the globe off: a search for each question kept the person waiting
   before the first word. The answer is read aloud a sentence at a time as
   it streams. Talking over the answer stops it at
-  once, and it listens. The voice is the one chosen in Settings. With
+  once, and it listens. Talking while it still thinks, before any of the
+  answer is said, holds the answer back: what the person says joins the
+  question (both stretches are written down again as one, since a few
+  words alone are often heard wrong), the question in the chat becomes the
+  longer one, and the answer starts over, so one answer stays. A cough lets
+  the answer go on. A spoken answer is kept in memory once it begins to be
+  said. The voice is the one chosen in Settings. With
   reduced motion the circle does not grow or breathe. Without the models it
   says what is missing and offers it right there: the speech to text model
   PeerSky recommends for this computer and the default voice, with their

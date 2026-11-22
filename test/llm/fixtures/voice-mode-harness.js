@@ -97,6 +97,7 @@ export function voiceModeHarness ({ stt = () => ({ text: '' }), add = null } = {
     stopped: 0,
     said: [],
     speaking: [],
+    pieces: new Map(),
     tap: null,
     mic: null,
     player: null
@@ -113,12 +114,14 @@ export function voiceModeHarness ({ stt = () => ({ text: '' }), add = null } = {
     listenStart: async () => ({ id: 1 }),
     listenFeed: async () => h.vad.shift() || { speaking: false, segments: [] },
     listenStop: async () => ({}),
-    speak: async ({ text }) => { h.speaking.push(text); return { id: h.speaking.length } },
-    speakNext: async () => {
-      if (h.speakLeft === undefined) h.speakLeft = new Map()
-      return { done: true }
+    // Each sentence is one piece of sound.
+    speak: async ({ text }) => { h.speaking.push(text); h.pieces.set(h.speaking.length, 1); return { id: h.speaking.length } },
+    speakNext: async (id) => {
+      const left = h.pieces.get(id) || 0
+      h.pieces.set(id, left - 1)
+      return left > 0 ? { done: false, value: { pcm: new Int16Array(10), sampleRate: 24000 } } : { done: true }
     },
-    speakStop: async () => {}
+    speakStop: async (id) => { h.pieces.delete(id) }
   }
   class Mic {
     constructor ({ onChunk, onLevel }) { this.onChunk = onChunk; this.onLevel = onLevel; h.mic = this }
@@ -143,7 +146,7 @@ export function voiceModeHarness ({ stt = () => ({ text: '' }), add = null } = {
     whenIdle: async () => {},
     setTap: (tap) => { h.tap = tap },
     say: (text) => { h.said.push(text) },
-    ...(add ? { add } : {}),
+    ...(add ? { add: async (words) => { h.added.push(words); return add(words) } } : {}),
     Mic,
     Player
   })
