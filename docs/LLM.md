@@ -507,7 +507,12 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
   words alone are often heard wrong), the question in the chat becomes the
   longer one, and the answer starts over, so one answer stays. A cough lets
   the answer go on. A spoken answer is kept in memory once it begins to be
-  said. The voice is the one chosen in Settings. With
+  said. Asked to open one of PeerSky's apps or pages ("open P2PMD", "go to
+  settings") or to change a setting ("turn on dark mode"), voice mode says it
+  can't, in one sentence, then gives the steps with a link that opens the
+  page (`places.js`; AI Chat answers this itself, since a small model made up
+  menus). Read aloud, a link is read by its name. Other things it can't do
+  in the browser go to the model, which is told to say so and how. The voice is the one chosen in Settings. With
   reduced motion the circle does not grow or breathe. Without the models it
   says what is missing and offers it right there: the speech to text model
   PeerSky recommends for this computer and the default voice, with their

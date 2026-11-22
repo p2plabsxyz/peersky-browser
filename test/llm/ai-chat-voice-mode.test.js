@@ -1,6 +1,9 @@
 import { expect } from 'chai'
 import fs from 'node:fs'
-import { LIVE_EVERY, LIVE_MAX, LIVE_MIN, liveStretch, nextLiveAt } from '../../src/pages/p2p/ai-chat/voice-mode.js'
+import { LIVE_EVERY, LIVE_MAX, LIVE_MIN, VOICE_ANSWERS, liveStretch, nextLiveAt } from '../../src/pages/p2p/ai-chat/voice-mode.js'
+import { PLACES, openAnswer } from '../../src/pages/p2p/ai-chat/places.js'
+import { peerskyHref } from '../../src/pages/p2p/ai-chat/links.js'
+import { cleanForSpeech } from '../../src/llm/voice/text.js'
 import { RATE } from '../../src/pages/p2p/ai-chat/voice.js'
 import { SLOW_NOTE } from '../../src/pages/p2p/ai-chat/start.js'
 import { settle, voiceModeHarness } from './fixtures/voice-mode-harness.js'
@@ -227,5 +230,57 @@ describe('AI Chat voice mode: links in what it says', function () {
     expect(links.map((a) => [a.href, a.target, a.textContent])).to.deep.equal([['peersky://p2p/p2pmd/', '_blank', 'P2PMD']])
     expect(h.answer().textContent).to.include('to open it in a new tab.')
     expect(h.answer().textContent).to.not.include('](')
+  })
+})
+
+// "open p2pmd" in voice mode got made-up menus and buttons from the model,
+// and links were not even there to click.
+describe('AI Chat voice mode: asked to open something in PeerSky', function () {
+  it('says it cannot, in one sentence, then gives the steps with a link to the page', function () {
+    expect(openAnswer('Open P2PMD for me.')).to.equal("As a voice assistant, I can't open apps for you. Here's how:\n\n1. Click [P2PMD](peersky://p2p/p2pmd/) to open it in a new tab.\n2. Or find it on the [P2P apps](peersky://p2p/) page.")
+    expect(openAnswer('Go to the settings.')).to.equal("As a voice assistant, I can't open pages for you. Here's how:\n\n1. Click [Settings](peersky://settings) to open them in a new tab.\n2. Or click the gear at the top right.")
+    const asks = {
+      'open p2p md': 'peersky://p2p/p2pmd/',
+      'Open PeerChat.': 'peersky://p2p/peerchat/',
+      // As speech to text heard "Open PeerChat" said by a voice.
+      'Open Pure Chat': 'peersky://p2p/peerchat/',
+      'Hey, launch Peer Tunes now.': 'peersky://p2p/peertunes/',
+      'Can you open the AI settings please?': 'peersky://settings/llm',
+      'take me to my bookmarks': 'peersky://bookmarks',
+      'Show me my downloads': 'peersky://downloads',
+      'Open Hyperdrive': 'peersky://p2p/hyperdrive/',
+      'open the link device page': 'peersky://backup'
+    }
+    for (const [ask, url] of Object.entries(asks)) expect(openAnswer(ask), ask).to.include(`](${url})`)
+  })
+
+  it('says the same for a setting it is asked to change, with a link to its settings', function () {
+    expect(openAnswer('Turn on dark mode.')).to.equal("As a voice assistant, I can't change settings for you. Here's how:\n\n1. Click [Appearance settings](peersky://settings/appearance) to open them in a new tab.\n2. Or click the gear at the top right, then pick Appearance.")
+    expect(openAnswer('Can you change the search engine?')).to.include('[Search settings](peersky://settings/search)')
+    expect(openAnswer('Turn off AI memory')).to.include('[AI settings](peersky://settings/llm)')
+    expect(openAnswer('switch to vertical tabs')).to.include('[Tab settings](peersky://settings/tabs)')
+  })
+
+  it('leaves every other question to the model', function () {
+    for (const ask of ['What is P2PMD?', 'How do I open a file in P2PMD?', 'Open a new tab', 'Open the pod bay doors', 'Open Hyperdrive and share my photos folder', 'Tell me about PeerChat', 'Turn on the lights', 'Change my password', 'Set a timer for five minutes', 'Close this tab.', '']) {
+      expect(openAnswer(ask), ask).to.equal('')
+    }
+  })
+
+  it('links only pages PeerSky has, and reads the link by its name', function () {
+    for (const place of PLACES) expect(peerskyHref(place.url), place.name).to.equal(place.url)
+    for (const ask of ['Open P2PMD', 'Open the AI settings', 'Open BitTorrent']) {
+      const spoken = cleanForSpeech(openAnswer(ask))
+      expect(spoken, ask).to.not.match(/peersky|:\/\/|\]\(/i)
+      expect(spoken, ask).to.match(/^As a voice assistant, I can't open (apps|pages) for you\. Here's how:\nClick /)
+    }
+  })
+
+  it('is answered by AI Chat itself in voice mode, with no model', function () {
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include("const steps = spoken ? openAnswer(question) : '';\n    if (steps) {\n      assistantContent = steps;\n      made = true;")
+    expect(page).to.include('const ask = made ? null : await untilStop(intentOf(question), controller.signal);')
+    // Other things it cannot do are the model's, told so.
+    expect(VOICE_ANSWERS).to.include('You cannot open apps, press buttons or change settings in PeerSky. When asked to, say so in one short sentence, then say how they can do it.')
   })
 })
