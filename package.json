@@ -165,6 +165,24 @@
         }
       ]
     },
+    "dmg": {
+      "background": "buildResources/dmg-background.png",
+      "iconSize": 128,
+      "iconTextSize": 13,
+      "contents": [
+        {
+          "x": 200,
+          "y": 92,
+          "type": "file"
+        },
+        {
+          "x": 550,
+          "y": 92,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
     "mas": {
       "hardenedRuntime": false,
       "entitlements": "buildResources/entitlements.mas.plist",
