@@ -26,6 +26,18 @@ function isKey (input, characters, code) {
 }
 
 /**
+ * On Windows and Linux, where a PeerSky window has no menu bar: whether input
+ * opens the app menu, as F10, Alt+F and Alt+E open Chrome's there. A page
+ * never has these keys. On a Mac the menu bar is always there.
+ */
+export function appMenuShortcut (input, platform = process.platform) {
+  if (platform === 'darwin' || !input || input.type !== 'keyDown') return false
+  if (input.key === 'F10') return !input.alt && !input.control && !input.meta && !input.shift
+  if (!input.alt || input.control || input.meta || input.shift) return false
+  return isKey(input, ['f'], 'KeyF') || isKey(input, ['e'], 'KeyE')
+}
+
+/**
  * The tab bar call for a key a page must not keep, as { method, args }, or
  * null. input is Electron's before-input-event input.
  */

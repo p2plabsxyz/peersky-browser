@@ -636,6 +636,34 @@ body.onboarding-active .webview-container {
   -webkit-app-region: drag;
 }
 
+/* Windows and Linux: the PeerSky button that opens the app menu
+   (pages/titlebar.js). */
+.app-icon.app-menu-button {
+  flex: 0 0 auto;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  cursor: default;
+  -webkit-app-region: no-drag;
+}
+
+.app-icon.app-menu-button img {
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}
+
+.app-icon.app-menu-button:hover,
+.app-icon.app-menu-button:focus-visible {
+  background-color: var(--peersky-nav-button-hover);
+}
+
+.app-icon.app-menu-button:focus-visible {
+  outline: 2px solid var(--browser-theme-primary-highlight);
+  outline-offset: -2px;
+}
+
 .tabbar-container {
   flex: 1 1 auto;;
   -webkit-app-region: no-drag;

@@ -16,7 +16,8 @@ import { setupTabDialogs } from './tab-dialogs.js'
 import { setupSerialPorts } from './serial-ports.js'
 import { setupHttpAuth, noteSignInChallenge } from './http-auth.js'
 import { setupPageDialogs } from './page-dialogs.js'
-import { reservedTabShortcut, tabBarCall } from './tab-shortcuts.js'
+import { appMenuShortcut, reservedTabShortcut, tabBarCall } from './tab-shortcuts.js'
+import { RecentlyClosed } from './recently-closed.js'
 import { followHistoryRedirect } from './history-address.js'
 import { stepTabHistory } from './history-nav.js'
 import { watchLeaving, registerTabClosing } from './leave-site.js'
@@ -144,6 +145,7 @@ const MAGNET_PROTOCOL = {
 }
 
 let windowManager = null
+let recentlyClosed = null
 
 const trustedUIWebContents = new Set()
 
@@ -165,6 +167,15 @@ setupPageDialogs()
 app.on('web-contents-created', (event, wc) => {
   const wcId = wc.id
   attachTrackpadZoom(wc)
+  // A window's own page, the tab strip and the address bar: the app menu's
+  // keys on Windows and Linux. A tab's page is handled on its own.
+  if (wc.getType() === 'window') {
+    wc.on('before-input-event', (event, input) => {
+      if (!appMenuShortcut(input) || !windowManager?.findWindowBySenderId(wc.id)) return
+      event.preventDefault()
+      showAppMenu(BrowserWindow.fromWebContents(wc))
+    })
+  }
   if (wc.getType() === 'webview') {
     followHistoryRedirect(wc)
     darkenRawTextPages(wc)
@@ -203,12 +214,54 @@ function attachWebviewTabShortcutNav (wc) {
   }
 
   wc.on('before-input-event', (event, input) => {
+    if (appMenuShortcut(input)) {
+      event.preventDefault()
+      showAppMenu(BrowserWindow.fromWebContents(wc))
+      return
+    }
     const shortcut = reservedTabShortcut(input)
     if (!shortcut) return
     event.preventDefault()
     runOnShell(tabBarCall(shortcut.method, ...shortcut.args))
   })
 }
+
+// The app menu, rebuilt when what it shows changes: the History menu lists the
+// tabs closed in the window in front, and the windows closed
+// (recently-closed.js). Changes come in bursts, so one rebuild covers each.
+let menuRefreshTimer = null
+function refreshAppMenu () {
+  clearTimeout(menuRefreshTimer)
+  menuRefreshTimer = null
+  if (!windowManager) return
+  Menu.setApplicationMenu(Menu.buildFromTemplate(createMenuTemplate(windowManager, recentlyClosed)))
+}
+function refreshAppMenuSoon () {
+  if (menuRefreshTimer) return
+  menuRefreshTimer = setTimeout(refreshAppMenu, 50)
+}
+
+/**
+ * Windows and Linux: a PeerSky window has no menu bar, so the app menu opens
+ * from the PeerSky button at its top left (pages/titlebar.js), or with F10,
+ * Alt+F or Alt+E, as Chrome's does there. point is where in the window, or the
+ * button's place when it is not given.
+ */
+function showAppMenu (win, point = null) {
+  if (process.platform === 'darwin' || !win || win.isDestroyed()) return
+  if (!windowManager?.findWindowBySenderId(win.webContents.id)) return
+  const [width, height] = win.getContentSize()
+  const inside = (value, limit) => Math.round(Math.min(Math.max(Number(value) || 0, 0), Math.max(limit - 1, 0)))
+  const at = point && Number.isFinite(point.x) && Number.isFinite(point.y) ? point : { x: 0, y: 38 }
+  Menu.buildFromTemplate(createMenuTemplate(windowManager, recentlyClosed))
+    .popup({ window: win, x: inside(at.x, width), y: inside(at.y, height) })
+}
+
+// The PeerSky button asks, from a window's own page only.
+ipcMain.on('show-app-menu', (event, point) => {
+  if (event.sender.getType() !== 'window') return
+  showAppMenu(BrowserWindow.fromWebContents(event.sender), point)
+})
 
 // A page is a process of its own, so the window's tabs never see a pointer
 // that goes from a tab straight into it: the tab's card came up over the page
@@ -410,6 +463,14 @@ app.whenReady().then(async () => {
   if (!isPrimaryInstance) return
   const bootStartedAt = Date.now()
   windowManager = new WindowManager()
+  recentlyClosed = new RecentlyClosed({ windowManager, onChange: refreshAppMenuSoon })
+  recentlyClosed.setup()
+  windowManager.onWindowClosed = (window) => recentlyClosed.windowClosed(window)
+  // The History menu lists the tabs closed in the window in front.
+  app.on('browser-window-focus', (_event, win) => {
+    recentlyClosed.windowFocused(win)
+    refreshAppMenuSoon()
+  })
 
   // Set the WindowManager instance in context-menu.js
   setWindowManager(windowManager)
@@ -695,9 +756,7 @@ app.whenReady().then(async () => {
   startDeliveringLaunchUrls(openLaunchUrl)
 
   // Register shortcuts from menu template (NOTE: all these shortcuts works on a window only if a window is in focus)
-  const menuTemplate = createMenuTemplate(windowManager)
-  const menu = Menu.buildFromTemplate(menuTemplate)
-  Menu.setApplicationMenu(menu)
+  refreshAppMenu()
 
   // Add diagnostics to main window after creation
   const mainWindow = windowManager.all[0]

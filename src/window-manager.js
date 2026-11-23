@@ -597,6 +597,12 @@ class WindowManager {
       if (!wasLastWindow) {
         this.requestSave()
       }
+      // Recently closed windows (recently-closed.js).
+      try {
+        this.onWindowClosed?.(window)
+      } catch (error) {
+        log.warn('Unable to note a closed window:', error?.message || error)
+      }
     })
 
     window.window.on('close', (event) => {

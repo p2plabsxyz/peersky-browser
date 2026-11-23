@@ -62,9 +62,22 @@ const DEFAULT_TAB_ICON = 'url(peersky://static/assets/favicon.ico)'
 
 // Tabs closed in this window, the last one last, for Cmd+Shift+T. Chrome keeps
 // 25. Only in this window's memory, so a private window's are never written
-// down, and each window reopens its own. Both tab layouts share it.
+// down, and each window reopens its own. Both tab layouts share it. The
+// newest go to main for the History menu, which can bring back any of them
+// by its key (recently-closed.js).
 const CLOSED_TABS_KEPT = 25
+const CLOSED_TABS_IN_MENU = 10
 const closedTabs = []
+let lastClosedTabKey = 0
+
+function reportClosedTabs () {
+  try {
+    require('electron').ipcRenderer.send('closed-tabs-changed', closedTabs
+      .slice(-CLOSED_TABS_IN_MENU)
+      .reverse()
+      .map(({ key, title, url }) => ({ key, title, url })))
+  } catch (_) {}
+}
 
 // Two addresses on one site: scheme and host. URL.origin gives "null" for
 // peersky: and the P2P schemes, so it cannot be used.
@@ -1596,6 +1609,7 @@ class TabBar extends HTMLElement {
     }
     if (navigation && !navigation.entries?.some(entry => entry.url && entry.url !== 'about:blank')) navigation = null
     closedTabs.push({
+      key: ++lastClosedTabKey,
       url: tab.url,
       title: tab.title,
       navigation,
@@ -1604,13 +1618,25 @@ class TabBar extends HTMLElement {
       groupId: this.tabGroupAssignments.get(tab.id) || null
     })
     if (closedTabs.length > CLOSED_TABS_KEPT) closedTabs.shift()
+    reportClosedTabs()
   }
 
   // Cmd+Shift+T, as in Chrome: the tab closed last comes back where it was,
-  // with its pages for Back, and is shown. Again and again, in order.
-  reopenClosedTab () {
-    const closed = closedTabs.pop()
-    if (!closed) return null
+  // with its pages for Back, and is shown. Again and again, in order. With
+  // none left in this window, the window closed last comes back instead, as
+  // in Chrome, except in a private window. key, from the History menu, brings
+  // back that tab.
+  reopenClosedTab (key) {
+    if (key === undefined && !closedTabs.length) {
+      if (!this.isIncognito) {
+        try { require('electron').ipcRenderer.send('reopen-closed-window') } catch (_) {}
+      }
+      return null
+    }
+    const at = key === undefined ? closedTabs.length - 1 : closedTabs.findIndex(closed => closed.key === key)
+    if (at === -1) return null
+    const [closed] = closedTabs.splice(at, 1)
+    reportClosedTabs()
     const tabId = `tab-${this.tabCounter++}`
     this.addTabWithId(tabId, closed.url, closed.title, { navigation: closed.navigation })
     if (closed.pinned) {
@@ -2224,6 +2250,13 @@ class TabBar extends HTMLElement {
     // Save on window beforeunload — flush, since there is no later chance.
     window.addEventListener('beforeunload', () => {
       this.flushTabsState()
+      // What this window had, so it can be opened again from the History
+      // menu if it is closing (recently-closed.js). Sent before the page goes,
+      // and never for a private window.
+      if (this._retired || this.isIncognito) return
+      try {
+        require('electron').ipcRenderer.sendSync('window-closing-tabs', this.getTabsStateForSaving())
+      } catch (_) {}
     })
 
     // Save on visibility change (when app loses focus)

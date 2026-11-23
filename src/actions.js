@@ -49,7 +49,15 @@ function zoomActiveTab (step) {
   }`).catch((err) => log.error('Zoom action failed:', err))
 }
 
-export function createActions (windowManager) {
+// Cmd+Shift+T: the tab closed last in the window in front, which brings back
+// the window closed last when it has none (pages/tab-bar.js). With no window
+// open, as on a Mac, the window closed last.
+function reopenLast (recentlyClosed) {
+  if (BrowserWindow.getFocusedWindow()) onTabBar('reopenClosedTab')
+  else recentlyClosed?.reopenWindow()
+}
+
+export function createActions (windowManager, recentlyClosed = null) {
   const actions = {
     OpenDevTools: {
       label: 'Open Dev Tools',
@@ -129,7 +137,7 @@ export function createActions (windowManager) {
     ReopenClosedTab: {
       label: 'Reopen Closed Tab',
       accelerator: 'CommandOrControl+Shift+T',
-      click: () => onTabBar('reopenClosedTab')
+      click: () => reopenLast(recentlyClosed)
     },
     Forward: {
       label: 'Forward',
@@ -431,8 +439,12 @@ export function createActions (windowManager) {
   return actions
 }
 
-export function createMenuTemplate (windowManager) {
-  const actions = createActions(windowManager)
+/**
+ * The app menu. recentlyClosed, when given, fills the History menu for the
+ * window in front (recently-closed.js).
+ */
+export function createMenuTemplate (windowManager, recentlyClosed = null) {
+  const actions = createActions(windowManager, recentlyClosed)
 
   const isMac = process.platform === 'darwin'
 
@@ -521,6 +533,15 @@ export function createMenuTemplate (windowManager) {
         { ...actions.OpenDevTools }
       ]
     },
+    ...(recentlyClosed
+      ? [{
+          label: 'History',
+          submenu: recentlyClosed.historyMenu(BrowserWindow.getFocusedWindow(), {
+            tabBarCall,
+            reopenLast: () => reopenLast(recentlyClosed)
+          })
+        }]
+      : []),
     // { role: 'windowMenu' }
     {
       label: 'Window',
