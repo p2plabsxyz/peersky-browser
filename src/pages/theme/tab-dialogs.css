@@ -1,6 +1,7 @@
 /* A dialog a tab asked for, over that tab's page (pages/tab-dialogs.js): a
-   site's sign-in, or a page's alert, confirm or prompt. The layer covers the
-   page so it takes no clicks, and leaves it in view, as Chrome does. */
+   site's sign-in, a page's alert, confirm or prompt, or the serial port
+   chooser. The layer covers the page so it takes no clicks, and leaves it in
+   view, as Chrome does. */
 .tab-dialog-layer {
   position: absolute;
   z-index: 5;
@@ -133,12 +134,72 @@
   color: var(--browser-theme-background);
 }
 
-.tab-dialog-buttons button.primary:hover {
+.tab-dialog-buttons button.primary:not(:disabled):hover {
   background: var(--browser-theme-secondary-highlight);
   border-color: var(--browser-theme-secondary-highlight);
+}
+
+/* Connect, until a port is picked. */
+.tab-dialog-buttons button:disabled,
+.tab-dialog-buttons button.primary:disabled {
+  background: var(--peersky-nav-background);
+  border-color: var(--settings-border);
+  color: var(--settings-text-secondary);
+  cursor: default;
 }
 
 .tab-dialog-buttons button:focus-visible {
   outline: 2px solid var(--browser-theme-primary-highlight);
   outline-offset: 2px;
+}
+
+/* The serial port chooser's list, as tall as Chrome's whether or not any
+   port is in it. */
+.tab-dialog-list-box {
+  height: 180px;
+  margin-top: 12px;
+  overflow: auto;
+  background: var(--peersky-background-url-input);
+  border: 1px solid var(--settings-border);
+  border-radius: 4px;
+}
+
+.tab-dialog-list-box:focus-within {
+  border-color: var(--browser-theme-primary-highlight);
+}
+
+.tab-dialog-list {
+  outline: none;
+}
+
+.tab-dialog-list[hidden],
+.tab-dialog-empty[hidden] {
+  display: none;
+}
+
+.tab-dialog-option {
+  padding: 7px 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.tab-dialog-option:hover {
+  background: var(--browser-theme-background-hover);
+}
+
+.tab-dialog-option[aria-selected="true"] {
+  background: var(--browser-theme-primary-highlight);
+  color: var(--browser-theme-background);
+}
+
+.tab-dialog-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  margin: 0;
+  padding: 0 12px;
+  box-sizing: border-box;
+  color: var(--settings-text-secondary);
+  text-align: center;
 }

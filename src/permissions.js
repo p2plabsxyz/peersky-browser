@@ -111,6 +111,32 @@ export function permissionOriginFromUrl (raw) {
   }
 }
 
+// PeerSky's own pages and local files have no need of serial ports.
+const SERIAL_REFUSED_SCHEMES = new Set(['peersky:', 'browser:', 'file:'])
+
+/**
+ * Who may ask for a serial port (src/serial-ports.js): the page in a tab, from
+ * its top frame or a frame of the same origin. Electron asks with the address
+ * of the frame that asked, never the tab's, so the tab's page comes from its
+ * webContents. Chromium offers navigator.serial only to secure pages, and to a
+ * frame from elsewhere only if the page lets it; such a frame is refused here
+ * even then, since the chooser names the tab's page, not the frame.
+ */
+export function serialPortsAllowed (pageUrl, askingUrls) {
+  const page = permissionOriginFromUrl(pageUrl)
+  if (!page || SERIAL_REFUSED_SCHEMES.has(new URL(page).protocol)) return false
+  const asking = askingUrls.filter((url) => typeof url === 'string' && url)
+  return asking.length > 0 && asking.every((url) => permissionOriginFromUrl(url) === page)
+}
+
+function serialCheck (webContents, requestingOrigin, details) {
+  let pageUrl = ''
+  try {
+    pageUrl = webContents?.getURL?.() || ''
+  } catch {}
+  return serialPortsAllowed(pageUrl, [requestingOrigin, details?.securityOrigin])
+}
+
 export function isValidOrigin (origin) {
   if (typeof origin !== 'string' || !origin || origin.length >= 256) return false
   return permissionOriginFromUrl(origin) === origin
@@ -407,8 +433,9 @@ export function setupIncognitoPermissionHandler (session) {
     }
     requestSitePermission(webContents, origin, row, { incognito: true }).then(callback)
   })
-  session.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) => {
+  session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     if (SILENT_GRANT_PERMISSIONS.has(permission) || isOwnPageFileAccess(permission, details, requestingOrigin)) return true
+    if (permission === 'serial') return serialCheck(webContents, requestingOrigin, details)
     const row = permissionRow(permission)
     if (!PROMPT_PERMISSIONS.has(row)) return false
     const origin = permissionOriginFromUrl(requestingOrigin)
@@ -439,8 +466,9 @@ export async function setupPermissionHandler (session) {
     requestSitePermission(webContents, origin, row).then(callback)
   })
 
-  session.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) => {
+  session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     if (SILENT_GRANT_PERMISSIONS.has(permission) || isOwnPageFileAccess(permission, details, requestingOrigin)) return true
+    if (permission === 'serial') return serialCheck(webContents, requestingOrigin, details)
     const row = permissionRow(permission)
     if (!PROMPT_PERMISSIONS.has(row)) return false
     const origin = permissionOriginFromUrl(requestingOrigin)

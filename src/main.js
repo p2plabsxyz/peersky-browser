@@ -13,6 +13,7 @@ import { createHandler as createWeb3Handler } from './protocols/web3-handler.js'
 import { createHandler as createFileHandler } from './protocols/file-handler.js'
 import { attachTrackpadZoom, handlePinchZoom } from './trackpad-zoom.js'
 import { setupTabDialogs } from './tab-dialogs.js'
+import { setupSerialPorts } from './serial-ports.js'
 import { setupHttpAuth, noteSignInChallenge } from './http-auth.js'
 import { setupPageDialogs } from './page-dialogs.js'
 import { reservedTabShortcut, tabBarCall } from './tab-shortcuts.js'
@@ -459,6 +460,7 @@ app.whenReady().then(async () => {
     ['settings', settingsManager.loadSettings()],
     ['permission handler', setupPermissionHandler(userSession)]
   ]
+  setupSerialPorts(userSession)
   const startupResults = await Promise.allSettled(startupTasks.map(([, task]) => task))
   startupResults.forEach((result, index) => {
     if (result.status === 'rejected') {
@@ -629,6 +631,7 @@ app.whenReady().then(async () => {
     registerProtocolHandlers(incognito.protocol, await protocolHandlers)
     installRequestGate(incognito, { incognito: true })
     setupIncognitoPermissionHandler(incognito)
+    setupSerialPorts(incognito)
     incognito.on('will-download', handleDownload({ incognito: true }))
   }
 

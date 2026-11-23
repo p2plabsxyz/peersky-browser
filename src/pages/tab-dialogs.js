@@ -1,6 +1,6 @@
 // Dialogs a tab asked for, drawn over that tab (src/tab-dialogs.js): a site's
-// sign-in (src/http-auth.js), and a page's alert(), confirm() and prompt()
-// (src/page-dialogs.js). As in Chrome a dialog belongs to its tab: it is on
+// sign-in (src/http-auth.js), a page's alert(), confirm() and prompt()
+// (src/page-dialogs.js), and the serial port chooser (src/serial-ports.js). As in Chrome a dialog belongs to its tab: it is on
 // screen only while its tab is, keeps what was typed while another tab is in
 // front, and keeps clicks and keys from that page only.
 //
@@ -17,12 +17,14 @@
     'sign-in': signIn,
     alert: pageDialog,
     confirm: pageDialog,
-    prompt: pageDialog
+    prompt: pageDialog,
+    'serial-port': serialPort
   }
   const PAGE_KINDS = ['alert', 'confirm', 'prompt']
 
   ipcRenderer.on('tab-dialog-show', (_event, dialog) => add(dialog))
   ipcRenderer.on('tab-dialog-close', (_event, message) => remove(message?.id))
+  ipcRenderer.on('tab-dialog-update', (_event, message) => change(message))
   window.addEventListener('resize', () => [...tabs.values()].forEach(update))
 
   function webviewFor (webContentsId) {
@@ -71,6 +73,16 @@
       if (!dialog) continue
       dialog.answered = true
       drop(tab, dialog)
+      return
+    }
+  }
+
+  // Main says what changed in a dialog still open: a chooser's ports.
+  function change (message) {
+    for (const tab of tabs.values()) {
+      const dialog = tab.dialogs.find((each) => each.id === message?.id)
+      if (!dialog) continue
+      if (!dialog.answered) dialog.update?.(message)
       return
     }
   }
@@ -245,7 +257,8 @@
         return
       }
       if (event.key !== 'Tab') return
-      const stops = [...form.querySelectorAll('input, button')]
+      const stops = [...form.querySelectorAll('input, button, [role="listbox"]')]
+        .filter((stop) => !stop.disabled && !stop.hidden)
       const first = stops[0]
       const last = stops[stops.length - 1]
       if (event.shiftKey && document.activeElement === first) {
@@ -325,6 +338,90 @@
     keys(form, () => answer(dialog.kind === 'alert'))
     dialog.focusTarget = input || ok
     dialog.selectOnce = Boolean(input)
+    return form
+  }
+
+  // Chrome's: the site that asked, the ports that match what it asked for as
+  // they come and go, or "No compatible devices found.", and Cancel and
+  // Connect. Connect waits for a port to be picked. Arrow keys move through
+  // the list and Enter connects; Escape is Cancel.
+  function serialPort (dialog, done) {
+    const form = frame(dialog, 'dialog', dialog.title)
+    form.classList.add('tab-dialog-chooser')
+    const box = make('div', 'tab-dialog-list-box')
+    const list = make('div', 'tab-dialog-list')
+    list.setAttribute('role', 'listbox')
+    list.setAttribute('aria-labelledby', `tab-dialog-${dialog.id}`)
+    list.tabIndex = 0
+    const empty = make('p', 'tab-dialog-empty', 'No compatible devices found.')
+    box.append(list, empty)
+    form.append(box)
+    const cancel = button('Cancel')
+    const connect = button('Connect', 'submit')
+    form.append(buttons(cancel, connect))
+
+    let ports = []
+    let picked = null
+    const render = () => {
+      const listFocused = document.activeElement === list
+      list.replaceChildren(...ports.map((port, index) => {
+        const option = make('div', 'tab-dialog-option', port.label)
+        option.id = `tab-dialog-${dialog.id}-port-${index}`
+        option.setAttribute('role', 'option')
+        option.setAttribute('aria-selected', String(port.portId === picked))
+        option.addEventListener('mousedown', (event) => event.preventDefault())
+        option.addEventListener('click', () => pick(port.portId))
+        return option
+      }))
+      const index = ports.findIndex((port) => port.portId === picked)
+      if (index === -1) list.removeAttribute('aria-activedescendant')
+      else {
+        list.setAttribute('aria-activedescendant', `tab-dialog-${dialog.id}-port-${index}`)
+        list.children[index].scrollIntoView({ block: 'nearest' })
+      }
+      list.hidden = !ports.length
+      empty.hidden = ports.length > 0
+      connect.disabled = picked == null
+      dialog.focusTarget = ports.length ? list : cancel
+      // The list went while it had the keys: Cancel has them now.
+      if (listFocused && list.hidden) cancel.focus()
+    }
+    const pick = (portId) => {
+      picked = portId
+      render()
+      list.focus()
+    }
+    dialog.update = ({ ports: given }) => {
+      if (!Array.isArray(given)) return
+      ports = given.filter((port) => typeof port?.portId === 'string' && typeof port.label === 'string')
+      if (!ports.some((port) => port.portId === picked)) picked = null
+      render()
+    }
+    dialog.update({ ports: dialog.ports })
+
+    list.addEventListener('keydown', (event) => {
+      if (!ports.length) return
+      const at = ports.findIndex((port) => port.portId === picked)
+      let next = null
+      if (event.key === 'ArrowDown') next = at === -1 ? 0 : Math.min(at + 1, ports.length - 1)
+      else if (event.key === 'ArrowUp') next = at === -1 ? ports.length - 1 : Math.max(at - 1, 0)
+      else if (event.key === 'Home') next = 0
+      else if (event.key === 'End') next = ports.length - 1
+      else if (event.key === 'Enter' && picked != null) {
+        event.preventDefault()
+        form.requestSubmit()
+        return
+      }
+      if (next == null) return
+      event.preventDefault()
+      pick(ports[next].portId)
+    })
+    form.addEventListener('submit', (event) => {
+      event.preventDefault()
+      if (picked != null) done({ portId: picked })
+    })
+    cancel.addEventListener('click', () => done(null))
+    keys(form, () => done(null))
     return form
   }
 })()
