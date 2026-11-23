@@ -1,5 +1,7 @@
+import fs from 'node:fs'
 import { expect } from 'chai'
 import { FileProblem, problemLines } from '../../src/pages/p2p/ai-chat/files.js'
+import { FILES_WEB_RESERVE, WEB_RESERVE } from '../../src/pages/p2p/ai-chat/web.js'
 import {
   MAX_FILE_BYTES, MAX_LOCAL_BYTES, MAX_PARTS, MAX_REMOTE_BYTES, MIN_PICTURE_SIDE, PICTURE_SIDE,
   budgetFor, cleanName, cutText, decodeText, extensionOf, fileBlock, fileKind, fileNoteLines, messageContent, nameList,
@@ -368,6 +370,45 @@ describe('AI Chat: what the note under a question says about its files', functio
     const two = fileNoteLines({ read: [PDF, { ...PDF, name: 'other.pdf' }] }, { moreContext: 32768 })
     expect(two[0]).to.equal('paper.pdf is long, so the model read the parts that best match your question (about 3 of 9 pages).')
     expect(two[1]).to.match(/^other\.pdf is long, .* raise Context length to 32,768 in Settings > AI \/ LLMs\.$/)
+  })
+
+  // A picture sent in a long chat: the chat's oldest messages, then the
+  // memory, give way to it, and the note says so. The picture used to be the
+  // one left out.
+  it('says what the model did not read to make room for the files', function () {
+    expect(fileNoteLines({ room: { messages: 1, memory: false } })).to.deep.equal(['To make room for this, the model did not read the oldest message of this chat.'])
+    expect(fileNoteLines({ room: { messages: 6, memory: true } })).to.deep.equal(['To make room for this, the model did not read the 6 oldest messages of this chat or what it remembers of other chats.'])
+    expect(fileNoteLines({ room: { messages: 0, memory: true } })).to.deep.equal(['To make room for this, the model did not read what it remembers of other chats.'])
+    // Some files fit even so, and some did not.
+    expect(fileNoteLines({ left: ['b.png'], room: { messages: 2, memory: true } })[0]).to.equal('To make room for what fit, the model did not read the 2 oldest messages of this chat or what it remembers of other chats.')
+    expect(fileNoteLines({ room: { messages: 0, memory: false } })).to.deep.equal([])
+    expect(fileNoteLines({ room: null })).to.deep.equal([])
+  })
+
+  it('gives a question\'s own files the room before the chat\'s oldest messages, then before the memory', function () {
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    const build = page.slice(page.indexOf('async function buildRequest('), page.indexOf('async function requestFor('))
+    // With the memory first, then without it; each time the oldest messages
+    // go one by one, never the question's own.
+    expect(build).to.include('for (const text of lean && lean !== system ? [system, lean] : [system]) {')
+    expect(build).to.include('for (let skip = 0; skip <= Math.max(0, firstFresh); skip++) {')
+    expect(build).to.include('request = await requestFor(text, info, all.slice(skip), fresh, search);')
+    // Stops as soon as the files fit, or straight away with no files.
+    expect(build).to.include('if (request.fits || !fresh.some(m => m._files?.length)) return withRoomNote(request, fresh);')
+    expect(page).to.include('const fits = fresh.every(m => !(notes.get(m)?.left.length));')
+    // And the memory goes only for files that need its room.
+    expect(page).to.include("await buildRequest(systemWith(memCtx), info, msgEl, webAsk && fileSearch ? 'files' : webAsk, chat, { lean: memCtx ? systemWith('') : null })")
+  })
+
+  // A question with files keeps less room for web pages, which it may not
+  // need: its pictures stay big enough to read a page's small print.
+  it('keeps less room for web pages beside a question\'s files', function () {
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include("const reserve = search === 'files' ? FILES_WEB_RESERVE : WEB_RESERVE;")
+    expect(FILES_WEB_RESERVE.tokens).to.be.below(WEB_RESERVE.tokens)
+    // A picture beside it, on 8,192 tokens, keeps its whole size.
+    const budget = budgetFor({ contextTokens: 8192, usedTokens: 200 + FILES_WEB_RESERVE.tokens })
+    expect(pictureSide(1, budget.tokens)).to.equal(1568)
   })
 
   it('names each file left out once', function () {

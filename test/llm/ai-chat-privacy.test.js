@@ -46,6 +46,6 @@ describe('AI Chat: questions about privacy and security', function () {
   it('goes with the question only when it asks about privacy', function () {
     const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
     expect(page).to.include("const facts = !made && asksPrivacy(question) ? '\\n\\n' + privacyFacts({ builtin, publicMesh: publicMeshOn(info?.route) }) : '';")
-    expect(page).to.include('memCtx + facts + (askFirst')
+    expect(page).to.include('memory + facts + (askFirst')
   })
 })

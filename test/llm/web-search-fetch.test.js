@@ -257,6 +257,24 @@ describe('AI Chat web search: one stream of steps, then the answer', function ()
     expect(answered[1].content).to.match(/\[1\] Cheetah speed\nhttps:\/\/example\.com\/cheetah\nThe cheetah runs 100 km\/h\.\n\nQuestion: How fast is a cheetah\?$/)
   })
 
+  // A question with a picture of a paper: the query step gets the picture,
+  // and only the model's queries, from it, are searched.
+  it('passes a question\'s files on, so the model searches only for what they show', async function () {
+    const { searchAndAnswer } = await load()
+    const picture = { type: 'image_url', image_url: { url: 'data:image/png;base64,UEFQRVI=' } }
+    const asked = []
+    const fetchText = async (url) => ({ status: 200, url, type: 'text/html', text: '' })
+    const values = await collect(searchAndAnswer({
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'please find the pdf link for this paper' }, picture] }],
+      chatOnce: async (messages) => { asked.push(messages); return 'The entropic brain pdf' },
+      answer: async function * () { yield { content: 'ok' } },
+      fetchText,
+      files: true
+    }))
+    expect(asked[0][1].content.map((p) => p.type)).to.deep.equal(['text', 'image_url'])
+    expect(values.find((v) => v.search?.step === 'searching').search.queries).to.deep.equal(['The entropic brain pdf'])
+  })
+
   it('answers straight away when no search would help', async function () {
     const { searchAndAnswer } = await load()
     const values = await collect(searchAndAnswer({

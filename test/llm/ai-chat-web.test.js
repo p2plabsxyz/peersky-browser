@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import {
   MAP_FAILED, VPN_LINE, WEB_KEY, citationParts, cleanMap, cleanSources, hostOf, hueOf, isIconUrl, linkCitations, mapRecord, mapView, noteReason, saveWeb,
-  searchStep, showIcons, sourceHosts, sourcesList, splitSources, stepText, webNote, webOn, webTitle, withSources
+  filesNote, searchStep, showIcons, sourceHosts, sourcesList, splitSources, stepText, webNote, webOn, webTitle, withSources
 } from '../../src/pages/p2p/ai-chat/web.js'
 import { SERVICES, servicesAsked, trustLine } from '../../src/pages/p2p/ai-chat/start.js'
 import { mapsHref } from '../../src/pages/p2p/ai-chat/links.js'
@@ -122,13 +122,33 @@ describe('AI Chat: web search steps', function () {
     expect(searchStep(s, { step: 'surprise' })).to.deep.equal(s)
   })
 
-  it('never searches a question with files, globe on or off', async function () {
+  // A picture of a paper and "find the PDF of this": the model sees the
+  // picture and searches for its title. Questions with files were never
+  // searched, so the paper could not be found.
+  it('searches a question with files only as the model decides, having seen them, globe on or off', async function () {
     const { readFile } = await import('node:fs/promises')
     const src = await readFile(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
     expect(src).to.match(/const fresh\s*=\s*hasFreshFiles\(\);/)
+    // Not as an ordinary search, nor an ordinary strict one.
     expect(src).to.match(/const search\s*=\s*web && searchAvailable\(\) && !fresh && !askFirst && !spoken;/)
     expect(src).to.match(/const auto\s*=\s*!search && searchAvailable\(\) && !fresh && !askFirst;/)
-    expect(src).to.match(/if \(web && searchAvailable\(\) && fresh\) setWebNote\(me\.msgEl, 'files'\);/)
+    // As a search with files, which the AI mesh's webSearch runs strictly.
+    expect(src).to.include('const fileSearch = fresh && searchAvailable() && !askFirst && !spoken;')
+    expect(src).to.match(/if \(fileSearch && webAsk\) \{\s*args\.strict = true;\s*args\.files = true;\s*\}/)
+    // No longer said to stay off.
+    expect(src).to.not.include("setWebNote(me.msgEl, 'files')")
+    // The words it searched are named above the answer.
+    expect(src).to.include('setWebNote(msgEl, fileSearch && searching.done.searched ? filesNote(searching.queries) : noteReason(searching.done) || (turnedOn ? \'auto\' : null));')
+  })
+
+  it('names the words a question with files was searched for, and nothing more', function () {
+    const reason = filesNote(['The entropic brain pdf', 'entropic brain Carhart-Harris', 'third', 'a fourth'])
+    expect(webNote(reason)).to.equal('Searched the web for words from your files: “The entropic brain pdf”, “entropic brain Carhart-Harris”, “third”. The files themselves stayed on this computer.')
+    expect(webNote(filesNote([]))).to.equal('Searched the web for words from your files. The files themselves stayed on this computer.')
+    // A saved reason that does not read is still the note, with no words.
+    expect(webNote('files:not json')).to.equal('Searched the web for words from your files. The files themselves stayed on this computer.')
+    // Words are plain text, cut short.
+    expect(webNote(filesNote(['<b>x</b>\u202e'.repeat(1) + 'a'.repeat(300)]))).to.not.include('\u202e')
   })
 
   it('notes a search that could not help, and only then', function () {
@@ -137,7 +157,7 @@ describe('AI Chat: web search steps', function () {
     expect(webNote('no-results')).to.match(/found nothing, so this answer is from the model alone\.$/)
     expect(webNote(null)).to.equal('')
     expect(webNote('<b>made up</b>')).to.equal('')
-    // A question with files is never searched, and says so.
+    // Saved with answers from before a question with files could be searched.
     expect(webNote('files')).to.equal('Web search stays off for questions with files, so nothing from them leaves this computer.')
     const done = (d) => searchStep(null, { step: 'done', ...d }).done
     expect(noteReason(done({ searched: true, sources: [], reason: 'offline' }))).to.equal('offline')
@@ -423,7 +443,7 @@ describe('AI Chat: the services an answer points to', function () {
     const src = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
     // In the system prompt of an ask that may get a service, web searches included.
     expect(src).to.include("const services = !made && !facts && servicesAsked(question) ? ' ' + SERVICES : '';")
-    expect(src).to.include("await buildRequest(SYSTEM_PROMPT + services + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + memCtx")
+    expect(src).to.include("const systemWith = (memory) => SYSTEM_PROMPT + services + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + memory")
   })
 
   // In every prompt, it sent 2 of 18 answers to everyday asks to PeerSky's apps.

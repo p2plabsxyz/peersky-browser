@@ -379,10 +379,18 @@ message gives the parts that match the question being answered. A question
 that may go to another device stays under the 4 MB such a request may
 carry.
 
+A question's own files come before the rest of the chat. When they do not
+fit beside it, the chat's oldest messages are left out, one at a time, then
+what AI Chat remembers of other chats, until they do; the question itself is
+never left out. A long chat used to keep every old message and leave out the
+picture just sent.
+
 Under the question, one short line each says what the model did not see
 whole: "This PDF is long, so the model read the parts that best match your
 question (about 3 of 9 pages).", the files that did not fit (each named
-once), and pictures of a PDF's pages that did not fit. When the model runs
+once), pictures of a PDF's pages that did not fit, and what was left out to
+make room: "To make room for this, the model did not read the 4 oldest
+messages of this chat." When the model runs
 on this computer, was made for at least twice its Context length, and the
 memory for the bigger cache is free with room to spare, the line adds
 "Your model and this computer can read more at once: raise Context length to
@@ -620,8 +628,20 @@ translation, math and code never reach the model or the network, clear web
 words search, and the model decides the rest, asked to search only for live
 or current information. When it searches, the globe goes on and stays on, and
 a note above the answer says "Web search is on now, since this needs the
-web." Otherwise the question is answered as a chat, with nothing sent. A
-question with files stays a chat.
+web." Otherwise the question is answered as a chat, with nothing sent.
+
+A question with files, the globe on or off, is sent with `files: true`, and
+the AI mesh's `webSearch` lets the model decide having seen them: their text
+and up to four of their pictures go to the step that writes the queries. It
+searches only when the question asks for something on the web about the
+files, such as a paper's PDF, a download, where to buy it, a newer version,
+news or reviews, and writes the queries from what they show (the paper's
+title, not "find this paper"). The model is told that reading, summarizing,
+explaining or translating a file needs no search, and translation, writing,
+math and code never reach it. The files themselves never go to DuckDuckGo, only the words the
+model wrote, and a note above the answer names them: "Searched the web for
+words from your files: "The entropic brain pdf". The files themselves stayed
+on this computer."
 
 Each source card shows its site's icon, from DuckDuckGo's icon service
 (`https://icons.duckduckgo.com/ip3/<site>.ico`). DuckDuckGo returned these

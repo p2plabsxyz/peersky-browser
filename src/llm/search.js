@@ -273,7 +273,7 @@ function shownStep (step) {
 // about: the question this one replies to, when AI Chat answered that one
 // with a question of its own ("Plan a day hike for me." "Where are you?").
 // With strict, a reply that names a place is then searched (webNeed).
-export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, about = '', listen = null }) {
+export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, files = false, about = '', listen = null }) {
   const queue = []
   let wake = null
   let done = false
@@ -290,7 +290,7 @@ export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText
     poke()
   })
   const room = Number.isFinite(maxChars) && maxChars > 0 ? { maxChars: Math.floor(maxChars) } : {}
-  const run = webSearch({ messages, chat: chatOnce, fetchText, signal, date, strict: strict === true, about: typeof about === 'string' ? about.slice(0, 400) : '', ...room, onStep: (step) => { queue.push({ search: shownStep(step) }); poke() } })
+  const run = webSearch({ messages, chat: chatOnce, fetchText, signal, date, strict: strict === true, files: files === true, about: typeof about === 'string' ? about.slice(0, 400) : '', ...room, onStep: (step) => { queue.push({ search: shownStep(step) }); poke() } })
     .then((r) => { result = r }, (err) => { failure = err })
     .finally(() => { done = true; poke() })
   for (;;) {

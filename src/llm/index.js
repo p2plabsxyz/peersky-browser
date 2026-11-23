@@ -743,10 +743,13 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   // strict: a question sent with web search off, searched only when it
   // needs the web (the SDK's webNeed, then the model).
   const strict = args?.strict === true
+  // files: the question came with files. The model sees them and searches
+  // only for something on the web about them (the SDK's webSearch files).
+  const files = args?.files === true
   // The question this one replies to, when AI Chat asked one of its own
   // first: its reply naming a place is searched as that question would be.
   const about = typeof args?.about === 'string' ? args.about.slice(0, 400) : ''
-  const iterator = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars, strict, about, listen: (fn) => { tell = fn } })
+  const iterator = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars, strict, files, about, listen: (fn) => { tell = fn } })
   return track(event, iterator, controller)
 })
 
