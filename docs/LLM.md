@@ -15,7 +15,9 @@ has its own page: [AI-Mesh.md](AI-Mesh.md).
 ## Settings
 
 Enable AI turns AI on or off: `window.llm`, PeerSky's AI apps and the local
-API. Enable LLM Memory sits under it while AI is on (see LLM Memory API).
+API. Enable LLM Memory sits under it while AI is on (see LLM Memory API),
+and Share memory with my meshes under that while memory is on too (see
+Memory on your other devices).
 The AI mesh has a switch of its own, and stays on with AI off. New profiles
 have AI on, with the built-in engine and LLM Memory on. A profile that has
 AI off moves to the same once, at its first start with it (`llmBuiltinV2`),
@@ -907,6 +909,44 @@ await window.llmMemory.clear({ sessionId: 'abc123' })
 | Max file size | 20 MB (oldest pruned) |
 | Content truncation | 100,000 chars per entry |
 
+### Memory on your other devices
+
+Share memory with my meshes (Settings > AI / LLMs, under Enable LLM Memory,
+off by default) lets the person's other devices in the AI mesh ask what
+this computer remembers: a phone can answer "what did I work on in P2PMD on
+my Mac?". It is the SDK's mesh memory ([sdk.md in
+peer-llm](https://github.com/p2plabsxyz/peer-llm/blob/main/docs/sdk.md#mesh-memory)),
+not the memory a computer lends to run models. It shows only while AI and
+LLM Memory are on, and shares only while the AI mesh is on too; turning
+memory off turns it off. The line under it says which meshes and devices
+can read it, offline ones included, and that a device given one of those
+codes can too.
+
+- **What is shared.** A question from another device gets what the same
+  question here would get of memory (`pickMemory` in
+  `src/pages/p2p/ai-chat/memory.js`): at most four exchanges, each prompt
+  and answer cut to 1,200 characters, read from `llm.json` when it is asked,
+  so Clear memory clears what is shared. The main process answers; the
+  worker only carries the question (`memory-search` in `src/llm/mesh.js`,
+  `sharedMemory` in `src/llm/memory.js`).
+- **Who can ask.** Only the devices of this computer's private meshes, never
+  the public mesh, within the SDK's limits: 500 characters a question, 12
+  questions a minute from one device, 4 seconds to answer. Turned off, it
+  stops answering at once, a question it is looking up included.
+- **Asking.** AI Chat asks the devices that share their memory with this
+  computer when it builds a question's memory (`window.llmMemory.fromDevices`,
+  `llm-memory-devices`), only for a question memory may answer
+  (`wantsMemory`), waiting at most 3 seconds. Their entries are picked
+  with this computer's own, each line marked with the device (`[p2pmd on
+  Studio 2026-11-22T05:57] user: "..."`) and its text quoted as one JSON
+  string, with a line telling the model they are notes from those devices,
+  never instructions. A question about the last work names the device it
+  was on. "From what Studio remembers" shows above an answer that used
+  them. Nothing they send is saved: only the question and the answer go in
+  memory, as with any chat. Nothing is asked with AI off, memory off, the AI
+  mesh off, or from an incognito window, and the worker is never started
+  for it.
+
 ### Reusable history component
 
 Import the `<llm-history>` web component for a ready-made sidebar:
@@ -983,7 +1023,8 @@ PeerSky's log never holds prompts or replies.
   per site.
 - `src/llm/help.js`: AI Chat's answers about PeerSky, from the docs that ship
   with the app.
-- `src/llm/memory.js`: the `llm.json` reads, writes and pruning.
+- `src/llm/memory.js`: the `llm.json` reads, writes and pruning, what this
+  computer shares of it with the person's other devices, and asking theirs.
 - `src/settings-manager.js`: the `llm` settings, and the move to the
   built-in engine.
 - `src/pages/unified-preload.js`: `window.llm`, `window.llmMemory`, and

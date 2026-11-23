@@ -114,7 +114,9 @@ async function loadMesh ({ settings = {}, battery = false, packaged = false, ans
     clipboard: { text: '', reads: 0 },
     dialog: { result: { canceled: true, filePaths: [] }, shown: [] },
     logs: [],
-    aiListeners: []
+    aiListeners: [],
+    shared: [],
+    sharedMemory: async (args) => { env.shared.push(args); return [{ text: 'From llm.json', role: 'user', app: 'p2pmd' }] }
   }
   const logger = {}
   for (const level of ['debug', 'info', 'warn', 'error']) logger[level] = (line) => env.logs.push([level, line])
@@ -151,7 +153,9 @@ async function loadMesh ({ settings = {}, battery = false, packaged = false, ans
     '../../src/logger.js': { createLogger: () => logger },
     // The one picture engine this computer has, which AI Chat uses too.
     // mesh.js imports it when the first picture is asked for.
-    '../../src/llm/image/ipc.js': { generateImage: (input, opts) => env.generateImage(input, opts) }
+    '../../src/llm/image/ipc.js': { generateImage: (input, opts) => env.generateImage(input, opts) },
+    // What this computer shares of llm.json, read when another device asks.
+    '../../src/llm/memory.js': { sharedMemory: (args) => env.sharedMemory(args) }
   })
   const m = {
     mesh,
@@ -886,7 +890,9 @@ describe('the AI mesh in the main process', function () {
         contextLength: 16384,
         api: { port: 12345 },
         // Where the worker finds the picture engine and models, as AI Chat does.
-        images: { dir: path.join(m.userData, 'ai-mesh', 'images'), sdDirs: m.mesh.imagesConfig().sdDirs, model: null }
+        images: { dir: path.join(m.userData, 'ai-mesh', 'images'), sdDirs: m.mesh.imagesConfig().sdDirs, model: null },
+        // Off until Share memory with my meshes is turned on.
+        meshMemory: { share: false }
       })
       expect(m.mesh.imagesConfig().sdDirs.at(-1)).to.equal(path.join(m.userData, 'ai-mesh', 'cache', 'sd'))
 
@@ -955,7 +961,7 @@ describe('the AI mesh in the main process', function () {
       const calls = m.child().sent.filter((msg) => msg.type === 'call').map(({ method, args }) => [method, ...args])
       expect(calls).to.deep.equal([
         ['setNetwork', true],
-        ['configure', { name: 'Desk', share: config.share, scheduler: config.scheduler, api: { port: 12000 }, contextLength: 8192, images: { model: null } }],
+        ['configure', { name: 'Desk', share: config.share, scheduler: config.scheduler, api: { port: 12000 }, contextLength: 8192, images: { model: null }, meshMemory: { share: false } }],
         ['setPublic', { enabled: true, use: false, serve: true, topic: '' }]
       ])
     })
@@ -974,6 +980,60 @@ describe('the AI mesh in the main process', function () {
       const vendor = path.resolve('vendor', 'llama', `${process.platform}-${process.arch}`)
       // Fetched with npm run fetch:llama, or downloaded by the SDK on first use.
       expect(m.mesh.llamaDir()).to.equal(existsSync(vendor) ? vendor : null)
+    })
+  })
+
+  describe('mesh memory', function () {
+    it('is shared only with AI, LLM Memory, the AI mesh and its own switch on', async function () {
+      const on = { llm: { enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true, meshMemory: true }, aiMesh: { ...AI_MESH_DEFAULTS, enabled: true } }
+      const m = await loadMesh({ settings: on })
+      expect(m.mesh.workerConfig().meshMemory).to.deep.equal({ share: true })
+      expect(m.mesh.meshMemoryOn(on)).to.equal(true)
+      for (const off of [
+        { ...on, llm: { ...on.llm, enabled: false } },
+        { ...on, llm: { ...on.llm, memoryEnabled: false } },
+        { ...on, llm: { ...on.llm, meshMemory: false } },
+        { ...on, llm: { ...on.llm, meshMemory: 'yes' } },
+        { ...on, aiMesh: { ...on.aiMesh, enabled: false } }
+      ]) {
+        expect(m.mesh.workerConfig(off).meshMemory, JSON.stringify(off)).to.deep.equal({ share: false })
+      }
+      // Turned off while the worker runs: it hears so with the other settings.
+      await m.mesh.warmupAiMesh()
+      m.env.settings = { ...on, llm: { ...on.llm, meshMemory: false } }
+      await m.mesh.applyAiMeshSettings()
+      expect(m.calls('configure').at(-1).args[0].meshMemory).to.deep.equal({ share: false })
+    })
+
+    it('answers another device\'s question from llm.json only while it is shared, and only to its own worker', async function () {
+      const on = { llm: { enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true, meshMemory: true }, aiMesh: { ...AI_MESH_DEFAULTS, enabled: true } }
+      const m = await loadMesh({ settings: on })
+      await m.mesh.warmupAiMesh()
+      const child = m.child()
+      child.say({ type: 'memory-search', id: 7, query: 'p2pmd', limit: 99, from: 'Phone' })
+      await until(() => child.sent.some((msg) => msg.type === 'memory-reply'), 'the memory reply')
+      expect(child.sent.find((msg) => msg.type === 'memory-reply')).to.deep.equal({ type: 'memory-reply', id: 7, value: [{ text: 'From llm.json', role: 'user', app: 'p2pmd' }] })
+      expect(m.env.shared).to.deep.equal([{ query: 'p2pmd', limit: 16 }])
+      // Off: nothing is read, and the answer is empty.
+      m.env.settings = { ...on, llm: { ...on.llm, meshMemory: false } }
+      child.say({ type: 'memory-search', id: 8, query: 'p2pmd' })
+      await until(() => child.sent.some((msg) => msg.type === 'memory-reply' && msg.id === 8), 'the second reply')
+      expect(child.sent.find((msg) => msg.id === 8 && msg.type === 'memory-reply').value).to.deep.equal([])
+      expect(m.env.shared).to.have.length(1)
+    })
+
+    it('asks the other devices only through a worker already running, and never starts one for it', async function () {
+      const on = { llm: { enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true }, aiMesh: { ...AI_MESH_DEFAULTS, enabled: true } }
+      const m = await loadMesh({ settings: on, answers: { askMemory: (args) => ({ items: [{ text: args.query, device: { id: 'b'.repeat(64), name: 'Studio' } }], devices: [] }) } })
+      expect(await m.mesh.aiMeshAskMemory('what did I do')).to.deep.equal({ items: [], devices: [] })
+      expect(m.forks).to.have.length(0)
+      await m.mesh.warmupAiMesh()
+      const got = await m.mesh.aiMeshAskMemory('x'.repeat(900))
+      expect(got.items[0].text).to.have.length(500)
+      // AI off: nothing is asked.
+      m.env.settings = { ...on, llm: { ...on.llm, enabled: false } }
+      expect(await m.mesh.aiMeshAskMemory('what did I do')).to.deep.equal({ items: [], devices: [] })
+      expect(m.calls('askMemory')).to.have.length(1)
     })
   })
 

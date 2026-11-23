@@ -97,7 +97,10 @@ const DEFAULT_SETTINGS = {
     model: 'qwen2.5-coder:3b',
     // The built-in engine's model: an id or alias, empty for the default.
     builtinModel: '',
-    memoryEnabled: true
+    memoryEnabled: true,
+    // Share memory with my meshes: what LLM Memory keeps, for the person's
+    // other devices in the AI mesh to read. Off until turned on here.
+    meshMemory: false
   },
   // Set once a profile has been moved to the built-in engine (loadSettings).
   llmBuiltinV2: true,
@@ -823,6 +826,7 @@ class SettingsManager {
             model: llmSettings.model || DEFAULT_SETTINGS.llm.model,
             builtinModel: typeof llmSettings.builtinModel === 'string' ? llmSettings.builtinModel.slice(0, 200) : '',
             memoryEnabled: typeof llmSettings.memoryEnabled === 'boolean' ? llmSettings.memoryEnabled : false,
+            meshMemory: llmSettings.meshMemory === true,
             ...mediaChoices(llmSettings)
           }
         } else if (key === 'aiMesh') {
@@ -947,6 +951,7 @@ class SettingsManager {
         if (typeof v.apiKey !== 'string') return false
         if (typeof v.model !== 'string') return false
         if (v.memoryEnabled !== undefined && typeof v.memoryEnabled !== 'boolean') return false
+        if (v.meshMemory !== undefined && typeof v.meshMemory !== 'boolean') return false
         if (v.provider !== undefined && v.provider !== 'builtin' && v.provider !== 'custom') return false
         if (v.builtinModel !== undefined && (typeof v.builtinModel !== 'string' || v.builtinModel.length > 200)) return false
         // The picture model, speech to text model and voice: '' or one PeerSky offers.

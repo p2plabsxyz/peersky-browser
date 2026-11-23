@@ -137,6 +137,18 @@ class FakeMesh extends EventEmitter {
   async setPublic (opts) { this.note('setPublic', opts) }
   async configure (opts) { this.note('configure', opts) }
 
+  // As the SDK asks the devices that share their memory with this one. A
+  // question that says 'loopback' is put to this device's own search hook,
+  // the way another device's question reaches it.
+  async askMemory (query, opts) {
+    this.note('askMemory', query, opts)
+    if (query === 'loopback') {
+      const items = await this.options.meshMemory.search({ query: 'p2pmd', limit: 8 }, { signal: new AbortController().signal, peer: { id: 'b'.repeat(64), name: 'Phone', meshes: [] } })
+      return { items, devices: [] }
+    }
+    return { items: [{ text: 'Wrote the release checklist', role: 'assistant', app: 'p2pmd', at: 1, device: { id: 'b'.repeat(64), name: 'Studio' } }], devices: [{ id: 'b'.repeat(64), name: 'Studio', ok: true, count: 1 }] }
+  }
+
   async setNetwork (enabled) {
     this.note('setNetwork', enabled)
     return enabled

@@ -4,6 +4,7 @@ import path from 'path'
 import settingsManager from '../settings-manager.js'
 import { getIncognitoSession } from '../session.js'
 import { isOwnPeerskyPage } from '../backup/ipc-caller.js'
+import { appsAsked, pickMemory, withAppEntries } from '../pages/p2p/ai-chat/memory.js'
 
 const LLM_MEMORY_FILE = path.join(app.getPath('userData'), 'llm.json')
 const MAX_ENTRIES = 2000
@@ -44,6 +45,37 @@ async function save (data) {
 
 function isMemoryEnabled () {
   return !!(settingsManager.settings?.llm?.memoryEnabled)
+}
+
+// Mesh memory: what this computer remembers, for the person's other devices
+// in the AI mesh to read. Only with AI on, LLM Memory on, the AI mesh on and
+// "Share memory with my meshes" on: off by default.
+export function meshMemoryOn (all = settingsManager.settings) {
+  const llm = all?.llm
+  return llm?.enabled === true && llm.memoryEnabled === true && llm.meshMemory === true && all.aiMesh?.enabled === true
+}
+
+// How far back an ask from another device looks, as AI Chat's own questions
+// do: the newest entries, and an app's own newest for a question naming it.
+const SHARED_LOOKBACK = 200
+const SHARED_APP_LOOKBACK = 40
+
+/**
+ * What this computer tells another of the person's devices that asks what it
+ * remembers ({ query, limit } from the AI mesh worker): the exchanges that
+ * bear on the question, as AI Chat picks them, or [] while sharing is off.
+ * Read from llm.json when asked, so Clear memory clears what is shared.
+ */
+export async function sharedMemory ({ query = '', limit } = {}) {
+  if (!meshMemoryOn()) return []
+  const question = typeof query === 'string' ? query.slice(0, 500) : ''
+  const entries = (await load()).entries
+  if (!Array.isArray(entries) || !entries.length) return []
+  let picked = entries.slice(-SHARED_LOOKBACK)
+  for (const appId of appsAsked(question)) picked = withAppEntries(picked, entries.filter((e) => e?.appId === appId).slice(-SHARED_APP_LOOKBACK))
+  // Turned off while it read: nothing.
+  if (!meshMemoryOn()) return []
+  return pickMemory(picked, question, { limit: Number.isInteger(limit) ? limit : undefined })
 }
 
 // The memory holds every chat with the AI. The preload hands it to PeerSky's
@@ -172,6 +204,27 @@ ipcMain.handle('llm-memory-clear', async (event, opts = {}) => {
 ipcMain.handle('llm-memory-enabled', async (event) => {
   assertOwnPage(event)
   return isMemoryEnabled()
+})
+
+// What the person's other devices in the AI mesh remember about a question,
+// from those that share it with this computer: { items: [{ text, role, app,
+// at, device: { id, name } }] }. Nothing is asked with AI off, memory off,
+// the AI mesh off or from an incognito window, and nothing of it is saved.
+ipcMain.handle('llm-memory-devices', async (event, opts = {}) => {
+  assertOwnPage(event)
+  const all = settingsManager.settings || {}
+  if (all.llm?.enabled !== true) return { items: [], reason: 'ai_off' }
+  if (!isMemoryEnabled()) return { items: [], reason: 'memory_disabled' }
+  if (event.sender.session === getIncognitoSession()) return { items: [], reason: 'incognito' }
+  if (all.aiMesh?.enabled !== true) return { items: [], reason: 'mesh_off' }
+  const question = opts && typeof opts.question === 'string' ? opts.question.slice(0, 4000) : ''
+  try {
+    const { aiMeshAskMemory } = await import('./mesh.js')
+    const result = await aiMeshAskMemory(question)
+    return { items: Array.isArray(result?.items) ? result.items : [] }
+  } catch {
+    return { items: [], reason: 'failed' }
+  }
 })
 
 export function resetCache () {

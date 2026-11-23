@@ -136,7 +136,10 @@ export function workerConfig (all = settings()) {
     // off or another server, Settings hides the Local API row.
     api: m.api === false || !builtinOn(all) ? false : { port: m.apiPort || 11435 },
     // Pictures for the person's other devices, while this one lends.
-    images: imagesConfig(all)
+    images: imagesConfig(all),
+    // What this computer remembers, for the person's other devices: only
+    // with "Share memory with my meshes" on, and LLM Memory and AI on.
+    meshMemory: { share: meshMemoryOn(all) }
   }
 }
 
@@ -263,10 +266,34 @@ function onmessage (child, msg) {
     case 'storage-put':
       onStorage(child, msg)
       return
+    case 'memory-search':
+      onMemorySearch(child, msg)
+      return
     case 'log': {
       const level = ['error', 'warn', 'info', 'debug'].includes(msg.level) ? msg.level : 'info'
       log[level](msg.message)
     }
+  }
+}
+
+// Mesh memory is shared only with AI on, LLM Memory on, the AI mesh on and
+// "Share memory with my meshes" on, as memory.js meshMemoryOn says too.
+export function meshMemoryOn (all = settings()) {
+  const llm = all.llm
+  return llm?.enabled === true && llm.memoryEnabled === true && llm.meshMemory === true && all.aiMesh?.enabled === true
+}
+
+// Another of the person's devices asks what this computer remembers: llm.json
+// is read now, and only while sharing is on (memory.js sharedMemory).
+async function onMemorySearch (child, msg) {
+  const reply = (answer) => { if (child === worker) child.send({ type: 'memory-reply', id: msg.id, ...answer }) }
+  try {
+    const limit = Number.isInteger(msg.limit) && msg.limit > 0 ? Math.min(msg.limit, 16) : undefined
+    if (!meshMemoryOn()) return reply({ value: [] })
+    const { sharedMemory } = await import('./memory.js')
+    reply({ value: await sharedMemory({ query: typeof msg.query === 'string' ? msg.query : '', limit }) })
+  } catch (err) {
+    reply({ error: err.message })
   }
 }
 
@@ -521,6 +548,17 @@ export async function aiMeshImageModels () {
   return call('imageModels')
 }
 
+/**
+ * What the person's other devices remember about a question, from those that
+ * share their memory with this computer: { items, devices }, each item with
+ * the device it came from. The worker is never started for this: with it
+ * down there is no mesh to ask.
+ */
+export async function aiMeshAskMemory (question) {
+  if (!aiOn() || !worker || starting) return { items: [], devices: [] }
+  return call('askMemory', { query: String(question || '').slice(0, 500) })
+}
+
 // The models a chat may pick, for llm-models.
 export async function aiMeshModels () {
   return call('models')
@@ -550,7 +588,7 @@ export async function applyAiMeshSettings () {
   }
   const config = workerConfig()
   await call('setNetwork', config.network)
-  await call('configure', { name: config.name, share: config.share, scheduler: config.scheduler, api: config.api, contextLength: config.contextLength, images: { model: config.images.model } })
+  await call('configure', { name: config.name, share: config.share, scheduler: config.scheduler, api: config.api, contextLength: config.contextLength, images: { model: config.images.model }, meshMemory: config.meshMemory })
   await call('setPublic', config.public)
 }
 

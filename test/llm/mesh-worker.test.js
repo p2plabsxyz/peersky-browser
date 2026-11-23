@@ -174,6 +174,8 @@ describe('the AI mesh worker', function () {
           public: publicMesh,
           scheduler,
           llama: { binDir: null, contextLength: 8192 },
+          // Mesh memory is off unless Settings turned it on.
+          meshMemory: { share: false },
           // The worker runs the API itself, so it can say when the port is taken.
           http: false
         }]
@@ -183,6 +185,31 @@ describe('the AI mesh worker', function () {
     // The SDK's log lines reach the main process, with or without a level.
     expect(await w.take((m) => m.type === 'log')).to.deep.equal({ type: 'log', level: 'info', message: 'fake mesh for Test Mac' })
     expect(await w.take((m) => m.type === 'log')).to.deep.equal({ type: 'log', level: 'info', message: 'llama.cpp: fake engine ready' })
+  })
+
+  it('shares memory only as the main process says, from the main process, and asks for AI Chat', async function () {
+    const w = await startWorker()
+    expect((await w.start(config(w.dir, { network: true, meshMemory: { share: true } }))).type).to.equal('ready')
+    const [created] = await w.sdk()
+    expect(created.args[0].meshMemory).to.deep.equal({ share: true })
+    // Turned off in Settings: the mesh hears only that.
+    await w.call('configure', { name: 'Test Mac', meshMemory: { share: false, search: 'not a function' } })
+    const configured = (await w.sdk()).filter((entry) => entry.call === 'configure')
+    expect(configured.at(-1).args[0].meshMemory).to.deep.equal({ share: false })
+
+    // AI Chat asks the other devices, with the question cut short and a short wait.
+    const asked = await w.call('askMemory', { query: 'x'.repeat(900) })
+    expect(asked.value.items[0]).to.deep.include({ text: 'Wrote the release checklist', device: { id: 'b'.repeat(64), name: 'Studio' } })
+    const ask = (await w.sdk()).find((entry) => entry.call === 'askMemory')
+    expect(ask.args[0]).to.have.length(500)
+    expect(ask.args[1]).to.deep.equal({ limit: 8, timeout: 2500 })
+
+    // Another device's question goes to the main process, which reads llm.json.
+    const loop = w.call('askMemory', { query: 'loopback' })
+    const search = await w.take((m) => m.type === 'memory-search', 'memory-search')
+    expect(search).to.deep.include({ query: 'p2pmd', limit: 8, from: 'Phone' })
+    w.send({ type: 'memory-reply', id: search.id, value: [{ text: 'From llm.json', role: 'user', app: 'p2pmd' }] })
+    expect((await loop).value.items).to.deep.equal([{ text: 'From llm.json', role: 'user', app: 'p2pmd' }])
   })
 
   it('reads keys that are there instead of making new ones', async function () {

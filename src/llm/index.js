@@ -428,8 +428,11 @@ ipcMain.handle('llm-update-settings', async (event, newSettings) => {
     newSettings = {
       provider: currentSettings.llm?.provider || 'custom',
       builtinModel: currentSettings.llm?.builtinModel || '',
+      meshMemory: currentSettings.llm?.meshMemory === true,
       ...newSettings
     }
+    // Shared only what LLM Memory keeps: with memory off, sharing is off too.
+    newSettings.meshMemory = newSettings.meshMemory === true && newSettings.memoryEnabled === true
     currentSettings.llm = newSettings
     await settingsManager.saveSettings()
 

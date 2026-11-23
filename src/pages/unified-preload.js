@@ -453,7 +453,10 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
       list: (opts) => ipcRenderer.invoke('llm-memory-list', opts || {}),
       listSessions: (opts) => ipcRenderer.invoke('llm-memory-list-sessions', opts || {}),
       clear: (opts) => ipcRenderer.invoke('llm-memory-clear', opts || {}),
-      isEnabled: () => ipcRenderer.invoke('llm-memory-enabled')
+      isEnabled: () => ipcRenderer.invoke('llm-memory-enabled'),
+      // What the person's other devices remember about a question, from
+      // those that share their memory with this computer.
+      fromDevices: (opts) => ipcRenderer.invoke('llm-memory-devices', { question: typeof opts?.question === 'string' ? opts.question.slice(0, 4000) : '' })
     })
   }
 

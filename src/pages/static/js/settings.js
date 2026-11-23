@@ -956,6 +956,9 @@ function populateFormFields (settings) {
     if (llmMemoryEnabled) {
       llmMemoryEnabled.checked = settings.llm.memoryEnabled || false
     }
+    const llmMeshMemory = document.getElementById('llm-mesh-memory')
+    if (llmMeshMemory) llmMeshMemory.checked = settings.llm.meshMemory === true && settings.llm.memoryEnabled === true
+    showMeshMemoryRow()
 
     // Saved without a provider: from before the built-in engine, so the
     // server above, as the main process reads it.
@@ -1527,6 +1530,16 @@ const LLM_PROVIDER_HINTS = {
 }
 
 // Built in or Another server: which fields show. The caller saves.
+// "Share memory with my meshes" shows only while AI and LLM Memory are on:
+// with either off there is nothing to share.
+function showMeshMemoryRow () {
+  const row = document.getElementById('llm-mesh-memory-row')
+  if (!row) return
+  const ai = document.getElementById('llm-enabled')?.checked === true
+  const memory = document.getElementById('llm-memory-enabled')?.checked === true
+  row.hidden = !(ai && memory)
+}
+
 function setLLMProvider (provider) {
   const value = provider === 'custom' ? 'custom' : 'builtin'
   const input = document.getElementById('llm-provider')
@@ -1604,6 +1617,7 @@ function initializeLLMSettings () {
     llmConfig.style.display = enabled ? 'block' : 'none'
     const memoryRow = document.getElementById('llm-memory-row')
     if (memoryRow) memoryRow.hidden = !enabled
+    showMeshMemoryRow()
 
     // Clean up progress container when LLM is disabled
     if (!enabled) {
@@ -1620,6 +1634,16 @@ function initializeLLMSettings () {
   // Memory toggle – save immediately when changed
   const llmMemoryToggle = document.getElementById('llm-memory-enabled')
   llmMemoryToggle?.addEventListener('change', async () => {
+    // What memory keeps is all there is to share: with memory off, sharing
+    // goes off too, and stays off when memory comes back on.
+    const share = document.getElementById('llm-mesh-memory')
+    if (share && !llmMemoryToggle.checked) share.checked = false
+    showMeshMemoryRow()
+    await saveLLMSettings()
+  })
+
+  // Share memory with my meshes – saved at once; off by default.
+  document.getElementById('llm-mesh-memory')?.addEventListener('change', async () => {
     await saveLLMSettings()
   })
 
@@ -1794,6 +1818,8 @@ function initializeLLMSettings () {
       model: ollamaModelValue,
       builtinModel: builtinModel.slice(0, 200),
       memoryEnabled: llmMemoryEnabledInput?.checked || false,
+      // Only what memory keeps can be shared.
+      meshMemory: !!(llmMemoryEnabledInput?.checked && document.getElementById('llm-mesh-memory')?.checked),
       ...media
     }
 

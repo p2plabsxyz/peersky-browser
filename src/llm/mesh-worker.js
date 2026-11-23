@@ -18,8 +18,10 @@ import { planRequest } from './plan-request.js'
 const CALLS = new Set([
   'status', 'create', 'join', 'invite', 'leave', 'rename', 'rejoin', 'forget', 'setPublic', 'configure', 'setNetwork',
   'searchModels', 'modelFiles', 'recommended', 'download', 'cancelDownload', 'removeModel',
-  'importModel', 'plan', 'projector', 'addProjector', 'models', 'imageModels'
+  'importModel', 'plan', 'projector', 'addProjector', 'models', 'imageModels', 'askMemory'
 ])
+// How long a question to the person's other devices waits for them.
+const ASK_MEMORY_MS = 2500
 // How often the picture models on this computer are looked at again: Settings
 // downloads them in the main process.
 const PICTURES_EVERY = 30_000
@@ -51,6 +53,13 @@ function ask (type, body) {
     waiting.set(id, { resolve, reject })
     send({ type, id, ...body })
   })
+}
+
+// What this computer remembers, for another of the person's devices that
+// asks: the main process reads llm.json, and gives nothing while sharing is
+// off there (src/llm/memory.js sharedMemory).
+function searchMemory (question, { peer } = {}) {
+  return ask('memory-search', { query: question.query, limit: question.limit, from: typeof peer?.name === 'string' ? peer.name.slice(0, 64) : '' })
 }
 
 // Storage that lives in the main process, sealed there.
@@ -209,6 +218,8 @@ async function start (cfg) {
     scheduler: cfg.scheduler,
     llama: { binDir: cfg.llamaDir, contextLength: cfg.contextLength },
     ...(pictures ? { images: pictures.hook } : {}),
+    // Off unless Settings turned it on (mesh.js workerConfig).
+    meshMemory: { share: cfg.meshMemory?.share === true, search: searchMemory },
     http: false,
     // The SDK's engine and model store call log(line), with no level.
     log: (level, message) => message === undefined ? log('info', level) : log(level, message)
@@ -259,6 +270,8 @@ async function call (method, args = []) {
     case 'models': return chatModels(mesh)
     // The picture models on this computer and the person's other devices.
     case 'imageModels': return mesh.imageModels()
+    // What the person's other devices remember, from those that share it.
+    case 'askMemory': return mesh.askMemory(typeof args[0]?.query === 'string' ? args[0].query.slice(0, 500) : '', { limit: 8, timeout: ASK_MEMORY_MS })
     case 'create': return mesh.create(args[0] || '')
     case 'join': return mesh.join(args[0], args[1] || '')
     case 'invite': return { code: mesh.invite(args[0]) }
@@ -270,7 +283,9 @@ async function call (method, args = []) {
     case 'setNetwork': return mesh.setNetwork?.(!!args[0])
     case 'configure': {
       const next = args[0] || {}
-      if (next.name !== undefined || next.share || next.scheduler) await mesh.configure(next)
+      if (next.name !== undefined || next.share || next.scheduler || next.meshMemory) {
+        await mesh.configure({ ...next, meshMemory: next.meshMemory ? { share: next.meshMemory.share === true } : undefined })
+      }
       if (next.images && pictures) {
         pictures.setModel(next.images.model)
         await pictures.refresh().catch(() => {})
@@ -510,7 +525,8 @@ process.on('message', async (msg) => {
     case 'image-failed':
       onPicture(msg)
       return
-    case 'storage-reply': {
+    case 'storage-reply':
+    case 'memory-reply': {
       const w = waiting.get(msg.id)
       if (!w) return
       waiting.delete(msg.id)

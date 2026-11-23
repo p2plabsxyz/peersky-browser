@@ -843,7 +843,7 @@ describe('window.llm on the built-in engine', function () {
     const { handlers, env, mesh } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
     const saved = { enabled: true, baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: true }
     expect(await handlers['llm-update-settings'](pageEvent('peersky://settings/llm'), saved)).to.deep.equal({ success: true })
-    expect(env.settings.llm).to.deep.equal({ provider: 'builtin', builtinModel: 'qwen3.5-0.8b', ...saved })
+    expect(env.settings.llm).to.deep.equal({ provider: 'builtin', builtinModel: 'qwen3.5-0.8b', ...saved, meshMemory: false })
     // The running mesh hears about it; nothing is pulled from Ollama.
     const deadline = performance.now() + 5000
     while (mesh.applied === 0 && performance.now() < deadline) await new Promise((resolve) => setImmediate(resolve))

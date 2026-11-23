@@ -411,6 +411,34 @@ export function meshDevicesFor (status, meshId, options = {}) {
   }, options)
 }
 
+// "Home and Work", "Home, Work and Club".
+function andList (names) {
+  if (names.length <= 1) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+/**
+ * The line under "Share memory with my meshes": which meshes and devices can
+ * read what this computer remembers, from the AI mesh status (the SDK's
+ * meshMemory.readers). on: the switch; meshOn: the AI mesh switch.
+ */
+export function meshMemoryText ({ on = false, meshOn = false, status = null } = {}) {
+  if (!meshOn) return 'Turn on the AI mesh below first. Then your devices in it can ask what this computer remembers of your chats with AI.'
+  if (!status || status.idle || !status.running) return on ? 'Shared with your meshes once the AI mesh is running.' : 'Your devices in the AI mesh can ask what this computer remembers of your chats with AI.'
+  const readers = status.meshMemory?.readers
+  const meshes = (Array.isArray(readers?.meshes) ? readers.meshes : Array.isArray(status.meshes) ? status.meshes : []).filter((m) => m && typeof m.id === 'string')
+  if (meshes.length === 0) return 'Create or join a mesh below first.'
+  const where = andList(meshes.map((m, i) => meshName(m, i, meshes.length)))
+  const devices = (Array.isArray(readers?.devices) ? readers.devices : [])
+    .filter((d) => d && typeof d.id === 'string')
+    .slice(0, 12)
+    .map((d) => (plainName(d.name) || 'Unnamed device') + (d.online === false ? ' (offline)' : ''))
+  const who = devices.length ? `: ${andList(devices)}` : ''
+  return on
+    ? `The devices in ${where} can read what this computer remembers of your chats with AI${who}. So can any device you give one of those codes.`
+    : `Off. On, the devices in ${where} can ask what this computer remembers of your chats with AI${who}.`
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 // When a mesh was left: "Left Nov 21", with the year when it was another.
@@ -994,6 +1022,12 @@ function start () {
     renderPanel()
     renderApi()
     renderMesh()
+    renderMeshMemory()
+  }
+
+  // Who can read this computer's memory, under its switch in LLM Memory.
+  function renderMeshMemory () {
+    setText('llm-mesh-memory-hint', meshMemoryText({ on: !!$('llm-mesh-memory')?.checked, meshOn: !!state.aiMesh.enabled, status: state.status }))
   }
 
   function renderVisibility () {
@@ -1969,6 +2003,8 @@ function start () {
   document.addEventListener('llm-settings-saved', () => {
     if (live) refresh(true)
   })
+  $('llm-mesh-memory')?.addEventListener('change', renderMeshMemory)
+  $('llm-memory-enabled')?.addEventListener('change', renderMeshMemory)
 
   new MutationObserver(updateLive).observe(section, { attributes: true, attributeFilter: ['class'] })
   document.addEventListener('visibilitychange', updateLive)

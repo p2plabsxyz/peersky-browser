@@ -183,11 +183,24 @@ describe('loading settings with the built-in engine', function () {
   it('a profile that never set up AI moves to the built-in engine with AI and memory on, once', async function () {
     const { manager, written } = await loadManager(v1({ llm: { ...OLD_LLM } }))
     const settings = await manager.loadSettings()
-    expect(settings.llm).to.deep.equal({ ...OLD_LLM, enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true })
+    expect(settings.llm).to.deep.equal({ ...OLD_LLM, enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true, meshMemory: false })
     expect(settings.theme).to.equal('dark')
     expect(written).to.have.length(1)
     expect(written[0]).to.include({ llmBuiltinV2: true, theme: 'dark' })
     expect(written[0].llm).to.include({ enabled: true, provider: 'builtin', memoryEnabled: true })
+  })
+
+  it('Share memory with my meshes is off unless it was turned on, and only true turns it on', async function () {
+    for (const [value, kept] of [[true, true], [false, false], ['yes', false], [1, false], [undefined, false]]) {
+      const saved = { ...OLD_LLM, enabled: true, memoryEnabled: true, provider: 'builtin', builtinModel: '', meshMemory: value }
+      const { manager } = await loadManager(v1({ llmBuiltinV2: true, llm: saved }))
+      const settings = await manager.loadSettings()
+      expect(settings.llm.meshMemory, String(value)).to.equal(kept)
+    }
+    const { manager } = await loadManager(v1({ llmBuiltinV2: true }))
+    await manager.loadSettings()
+    expect(manager.validateSetting('llm', { ...OLD_LLM, meshMemory: true })).to.equal(true)
+    expect(manager.validateSetting('llm', { ...OLD_LLM, meshMemory: 'on' })).to.equal(false)
   })
 
   it('a profile with no llm block at all moves too', async function () {
@@ -200,7 +213,7 @@ describe('loading settings with the built-in engine', function () {
     const chosen = { enabled: true, baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'llama3.2:3b', memoryEnabled: false }
     const { manager, written } = await loadManager(v1({ llm: chosen }))
     const settings = await manager.loadSettings()
-    expect(settings.llm).to.deep.equal({ ...chosen, provider: 'custom', builtinModel: '' })
+    expect(settings.llm).to.deep.equal({ ...chosen, provider: 'custom', builtinModel: '', meshMemory: false })
     expect(written.at(-1)).to.include({ llmBuiltinV2: true })
     expect(written.at(-1).llm).to.include({ provider: 'custom', model: 'llama3.2:3b' })
   })
@@ -209,7 +222,7 @@ describe('loading settings with the built-in engine', function () {
     const chosen = { enabled: false, baseURL: 'https://openrouter.ai/api/v1', apiKey: 'sk-or-v1-abc', model: 'openai/gpt-oss-20b', memoryEnabled: false }
     const { manager, written } = await loadManager(v1({ llm: chosen }))
     const settings = await manager.loadSettings()
-    expect(settings.llm).to.deep.equal({ ...chosen, enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true })
+    expect(settings.llm).to.deep.equal({ ...chosen, enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true, meshMemory: false })
     expect(written).to.have.length(1)
   })
 
@@ -228,7 +241,8 @@ describe('loading settings with the built-in engine', function () {
     const saved = { ...OLD_LLM, provider: 'builtin', builtinModel: 'qwen3.5-0.8b' }
     const { manager, written } = await loadManager(v1({ llmBuiltinV2: true, llm: saved }))
     const settings = await manager.loadSettings()
-    expect(settings.llm).to.deep.equal(saved)
+    // Mesh memory is off for a profile that never chose it.
+    expect(settings.llm).to.deep.equal({ ...saved, meshMemory: false })
     expect(written).to.deep.equal([])
   })
 

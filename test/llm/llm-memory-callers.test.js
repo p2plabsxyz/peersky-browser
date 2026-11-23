@@ -9,23 +9,30 @@ import { mkdtemp, readFile } from 'fs/promises'
 import esmock from 'esmock'
 
 const NORMAL = { name: 'normal' }
+const INCOGNITO = { name: 'incognito' }
 
-async function loadMemory () {
+async function loadMemory ({ settings = { llm: { enabled: true, memoryEnabled: true } }, ask = async () => ({ items: [], devices: [] }) } = {}) {
   const userData = await mkdtemp(path.join(os.tmpdir(), 'peersky-llm-memory-'))
   const handlers = new Map()
-  await esmock.strict('../../src/llm/memory.js', {
-    '../../src/settings-manager.js': { default: { settings: { llm: { enabled: true, memoryEnabled: true } } } },
-    '../../src/session.js': { getIncognitoSession: () => ({ name: 'incognito' }) }
+  const env = { settings, asked: [] }
+  // .p: the mesh, imported when a page asks the other devices.
+  const memory = await esmock.strict.p('../../src/llm/memory.js', {
+    '../../src/settings-manager.js': { default: { get settings () { return env.settings } } },
+    '../../src/session.js': { getIncognitoSession: () => INCOGNITO },
+    '../../src/llm/mesh.js': { aiMeshAskMemory: async (question) => { env.asked.push(question); return ask(question) } }
   }, {
     electron: {
       app: { getPath: () => userData },
       ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) }
     }
   })
-  return (url, channel, arg) => handlers.get(channel)({ senderFrame: url === null ? null : { url }, sender: { session: NORMAL } }, arg)
+  const call = (url, channel, arg, session = NORMAL) => handlers.get(channel)({ senderFrame: url === null ? null : { url }, sender: { session } }, arg)
+  call.memory = memory
+  call.env = env
+  return call
 }
 
-const CHANNELS = ['llm-memory-add', 'llm-memory-list', 'llm-memory-list-sessions', 'llm-memory-clear', 'llm-memory-enabled']
+const CHANNELS = ['llm-memory-add', 'llm-memory-list', 'llm-memory-list-sessions', 'llm-memory-clear', 'llm-memory-enabled', 'llm-memory-devices']
 
 describe('the AI memory', function () {
   it("answers PeerSky's own pages", async function () {
@@ -58,5 +65,56 @@ describe('the AI memory', function () {
     const preload = await readFile(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
     expect(preload).to.match(/if \(pageProtocol === 'peersky:' && !isUserP2PApp\) \{\s*contextBridge\.exposeInMainWorld\('llmMemory'/)
     expect(preload.match(/exposeInMainWorld\('llmMemory'/g)).to.have.length(1)
+  })
+
+  it('asks the other devices for PeerSky\'s own pages only, never with AI, memory or the AI mesh off, nor from incognito', async function () {
+    const studio = { id: 'b'.repeat(64), name: 'Studio' }
+    const on = { llm: { enabled: true, memoryEnabled: true }, aiMesh: { enabled: true } }
+    const call = await loadMemory({ settings: on, ask: async () => ({ items: [{ text: 'Wrote the checklist', role: 'assistant', app: 'p2pmd', at: 1, device: studio }], devices: [] }) })
+    const got = await call('peersky://p2p/ai-chat/', 'llm-memory-devices', { question: 'What did I do in P2PMD?' })
+    expect(got).to.deep.equal({ items: [{ text: 'Wrote the checklist', role: 'assistant', app: 'p2pmd', at: 1, device: studio }] })
+    expect(call.env.asked).to.deep.equal(['What did I do in P2PMD?'])
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-devices', { question: 'again' }, INCOGNITO)).to.deep.equal({ items: [], reason: 'incognito' })
+    for (const [settings, reason] of [
+      [{ ...on, llm: { enabled: false, memoryEnabled: true } }, 'ai_off'],
+      [{ ...on, llm: { enabled: true, memoryEnabled: false } }, 'memory_disabled'],
+      [{ ...on, aiMesh: { enabled: false } }, 'mesh_off']
+    ]) {
+      call.env.settings = settings
+      expect(await call('peersky://p2p/ai-chat/', 'llm-memory-devices', { question: 'x' })).to.deep.equal({ items: [], reason })
+    }
+    expect(call.env.asked).to.have.length(1)
+    // A question that is not text asks with nothing.
+    call.env.settings = on
+    await call('peersky://p2p/ai-chat/', 'llm-memory-devices', { question: { a: 1 } })
+    expect(call.env.asked.at(-1)).to.equal('')
+  })
+
+  it('shares what bears on another device\'s question, read from llm.json when asked, and nothing while it is off', async function () {
+    const on = { llm: { enabled: true, memoryEnabled: true, meshMemory: true }, aiMesh: { enabled: true } }
+    const call = await loadMemory({ settings: on })
+    const ts = '2026-11-22T05:57:00.000Z'
+    await call('peersky://p2p/p2pmd/', 'llm-memory-add', { appId: 'p2pmd', sessionId: 'n1', role: 'user', content: 'Write the release checklist', ts })
+    await call('peersky://p2p/p2pmd/', 'llm-memory-add', { appId: 'p2pmd', sessionId: 'n1', role: 'assistant', content: '1. Tag the release', ts })
+    await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 'c1', role: 'user', content: 'Plan a hike near Pune', ts: '2026-11-22T06:10:00.000Z' })
+    const items = await call.memory.sharedMemory({ query: 'What did I work on in P2PMD on my Mac?' })
+    expect(items).to.deep.equal([
+      { text: 'Write the release checklist', role: 'user', app: 'p2pmd', at: Date.parse(ts) },
+      { text: '1. Tag the release', role: 'assistant', app: 'p2pmd', at: Date.parse(ts) }
+    ])
+    // Off in any of its ways: nothing.
+    for (const settings of [
+      { ...on, llm: { ...on.llm, meshMemory: false } },
+      { ...on, llm: { ...on.llm, memoryEnabled: false } },
+      { ...on, llm: { ...on.llm, enabled: false } },
+      { ...on, aiMesh: { enabled: false } }
+    ]) {
+      call.env.settings = settings
+      expect(await call.memory.sharedMemory({ query: 'P2PMD' }), JSON.stringify(settings)).to.deep.equal([])
+    }
+    // Clear memory clears what is shared.
+    call.env.settings = on
+    await call('peersky://p2p/ai-chat/', 'llm-memory-clear', {})
+    expect(await call.memory.sharedMemory({ query: 'P2PMD' })).to.deep.equal([])
   })
 })

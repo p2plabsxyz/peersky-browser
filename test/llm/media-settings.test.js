@@ -7,7 +7,7 @@ import { isSttChoice, isVoiceChoice, nativePackages, voiceSupport } from '../../
 // AI / LLMs (llm.imageModel, llm.sttModel, llm.voice), as settings-manager.js
 // loads and checks them, and where the voice engines run.
 
-const LLM = { enabled: true, provider: 'builtin', baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', builtinModel: '', memoryEnabled: true }
+const LLM = { enabled: true, provider: 'builtin', baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', builtinModel: '', memoryEnabled: true, meshMemory: false }
 
 async function loadManager (saved) {
   const written = []

@@ -358,6 +358,11 @@ change applies from the next request, Context length aside.
   sealed with the system's safe storage. The worker asks for them by name.
 - A device's list of models is only its word: a member, or a stranger,
   can answer with another model than the one it names.
+- Mesh memory, what a device remembers of chats with AI, goes to other
+  devices only from one where Share memory with my meshes is on, only to the
+  devices of its private meshes, never to the public mesh. What another
+  device sends is put in a prompt as quoted notes from that device, never as
+  instructions ([Memory on your other devices](LLM.md#memory-on-your-other-devices)).
 
 The local API lets programs on this computer use all of this: see
 [The local API](LLM.md#the-local-api).
@@ -433,16 +438,18 @@ the next start.
 
 The two talk over the fork's IPC channel (`serialization: 'advanced'`). The
 main process sends `start` with the settings, `call`, `chat`, `cancel`,
-`storage-reply` and `stop`. The worker answers `ready` or `start-failed`,
+`storage-reply`, `memory-reply` and `stop`. The worker answers `ready` or `start-failed`,
 `result` for a call, `chunk`, `end` and `fail` for a chat, and sends
-`event` (`update`, `download`, `engine`) and `log` lines. A start gets two
+`event` (`update`, `download`, `engine`) and `log` lines, and
+`memory-search` when another device asks what this computer remembers,
+which the main process answers from `llm.json` only while it is shared. A start gets two
 minutes, and a call one, except adding a `.gguf` file, which hashes all of
 it.
 
 The worker answers only the calls on its list: `status`, `create`, `join`,
 `invite`, `leave`, `setPublic`, `setNetwork`, `configure`, `searchModels`,
 `modelFiles`, `recommended`, `download`, `cancelDownload`, `removeModel`,
-`importModel` and `plan`. It asks for its state by name, `identity`,
+`importModel`, `plan` and `askMemory`. It asks for its state by name, `identity`,
 `meshes` or `reputation` and no other, with `storage-get` and
 `storage-put`. The main process writes each name one write at a time, in
 order, and answers only the worker that asked.

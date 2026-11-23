@@ -33,6 +33,7 @@ import {
   defaultMeshName,
   leftText,
   describeOfflineDevice,
+  meshMemoryText,
   meshName,
   meshSummary,
   mergeDownloads,
@@ -861,7 +862,7 @@ describe('Settings, AI: the llm settings settings.js saves', function () {
 
   const LLM_IDS = [
     'llm-enabled', 'llm-config', 'ollama-url', 'api-key', 'ollama-model', 'model-capability', 'toggle-api-key-visibility',
-    'llm-memory-enabled', 'llm-provider', 'llm-provider-builtin', 'llm-provider-custom', 'llm-provider-hint',
+    'llm-memory-enabled', 'llm-memory-row', 'llm-mesh-memory-row', 'llm-mesh-memory', 'llm-provider', 'llm-provider-builtin', 'llm-provider-custom', 'llm-provider-hint',
     'llm-builtin', 'llm-custom', 'llm-custom-setup', 'llm-builtin-model',
     'llm-image-model', 'llm-stt-model', 'llm-voice'
   ]
@@ -954,6 +955,7 @@ describe('Settings, AI: the llm settings settings.js saves', function () {
       model: 'qwen2.5-coder:3b',
       builtinModel: 'c'.repeat(64),
       memoryEnabled: true,
+      meshMemory: false,
       imageModel: '',
       sttModel: '',
       voice: ''
@@ -978,6 +980,76 @@ describe('Settings, AI: the llm settings settings.js saves', function () {
     await settle()
     expect(savedLlm(calls)).to.have.length(before)
     expect(errors).to.deep.equal([])
+  })
+
+  it('Share memory with my meshes shows only with AI and memory on, is off by default, and goes off with memory', async function () {
+    const { context, elements, calls, errors } = loadPage()
+    context.initializeLLMSettings()
+    const base = { enabled: true, provider: 'builtin', baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', builtinModel: '' }
+    const row = elements.get('llm-mesh-memory-row')
+    const share = elements.get('llm-mesh-memory')
+    const memory = elements.get('llm-memory-enabled')
+    context.populateFormFields({ llm: { ...base, memoryEnabled: true } })
+    expect(row.hidden).to.equal(false)
+    expect(share.checked).to.equal(false)
+    // Saved on: on. Saved on with memory off: off, and hidden.
+    context.populateFormFields({ llm: { ...base, memoryEnabled: true, meshMemory: true } })
+    expect(share.checked).to.equal(true)
+    context.populateFormFields({ llm: { ...base, memoryEnabled: false, meshMemory: true } })
+    expect(share.checked).to.equal(false)
+    expect(row.hidden).to.equal(true)
+    context.populateFormFields({ llm: { ...base, enabled: false, memoryEnabled: true } })
+    expect(row.hidden).to.equal(true)
+
+    context.populateFormFields({ llm: { ...base, memoryEnabled: true } })
+    share.checked = true
+    share.dispatchEvent(new Event('change'))
+    await settle()
+    expect(savedLlm(calls).at(-1)).to.include({ memoryEnabled: true, meshMemory: true })
+    // Memory off takes sharing with it.
+    memory.checked = false
+    memory.dispatchEvent(new Event('change'))
+    await settle()
+    expect(share.checked).to.equal(false)
+    expect(row.hidden).to.equal(true)
+    expect(savedLlm(calls).at(-1)).to.include({ memoryEnabled: false, meshMemory: false })
+    // AI off hides it too.
+    memory.checked = true
+    memory.dispatchEvent(new Event('change'))
+    await settle()
+    expect(row.hidden).to.equal(false)
+    elements.get('llm-enabled').checked = false
+    elements.get('llm-enabled').dispatchEvent(new Event('change'))
+    await settle()
+    expect(row.hidden).to.equal(true)
+    expect(errors).to.deep.equal([])
+  })
+
+  it('says which meshes and devices can read what this computer remembers', function () {
+    const status = {
+      running: true,
+      meshes: [{ id: 'a'.repeat(64), name: 'Home' }, { id: 'b'.repeat(64), name: 'Club' }],
+      meshMemory: {
+        share: true,
+        readers: {
+          meshes: [{ id: 'a'.repeat(64), name: 'Home' }, { id: 'b'.repeat(64), name: 'Club' }],
+          devices: [{ id: 'c'.repeat(64), name: 'iPhone', online: true }, { id: 'd'.repeat(64), name: '\u202eStudio', online: false }]
+        }
+      }
+    }
+    expect(meshMemoryText({ on: true, meshOn: true, status })).to.equal('The devices in Home and Club can read what this computer remembers of your chats with AI: iPhone and Studio (offline). So can any device you give one of those codes.')
+    expect(meshMemoryText({ on: false, meshOn: true, status })).to.equal('Off. On, the devices in Home and Club can ask what this computer remembers of your chats with AI: iPhone and Studio (offline).')
+    expect(meshMemoryText({ on: true, meshOn: false, status })).to.match(/^Turn on the AI mesh below first/)
+    expect(meshMemoryText({ on: true, meshOn: true, status: { running: true, meshes: [], meshMemory: { readers: { meshes: [], devices: [] } } } })).to.equal('Create or join a mesh below first.')
+    expect(meshMemoryText({ on: true, meshOn: true, status: { idle: true } })).to.equal('Shared with your meshes once the AI mesh is running.')
+    // Only one mesh and no device yet.
+    expect(meshMemoryText({ on: true, meshOn: true, status: { running: true, meshMemory: { readers: { meshes: [{ id: 'a'.repeat(64), name: '' }], devices: [] } } } })).to.equal('The devices in Your mesh can read what this computer remembers of your chats with AI. So can any device you give one of those codes.')
+    // The row, its switch and its line are in the page, off by default.
+    const html = read('settings.html')
+    expect(html).to.match(/<div class="setting-row aim-toggle-row" id="llm-mesh-memory-row" hidden>/)
+    expect(html).to.include('<div>Share memory with my meshes</div>')
+    expect(html).to.match(/<input type="checkbox" id="llm-mesh-memory" class="toggle-input" aria-label="Share memory with my meshes">/)
+    expect(html).to.include('id="llm-mesh-memory-hint" role="status"')
   })
 
   it('still says what the other server\'s model takes when Settings opens on it', async function () {
