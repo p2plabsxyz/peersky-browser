@@ -485,8 +485,10 @@ empty chat.
 An answer that loops, writing the same emoji, line, sentence or paragraph
 over and over, is stopped as it streams (`repeat.js`): the first copy stays,
 and "Stopped: the model kept repeating itself." with Retry shows under it.
-Code blocks are never checked, and tables, lists and rules of dashes repeat
-their markup, not their words, so they pass.
+Lines in code blocks may repeat, so code is stopped only for one stretch of
+up to 8 characters written out to 600 or more, such as `0.000...` with no
+end. Tables, lists and rules of dashes repeat their markup, not their words,
+so they pass.
 
 With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
 

@@ -40,6 +40,21 @@ describe('AI Chat: an answer that keeps repeating itself', function () {
     for (const text of fine) expect(repeatCut(text), text.slice(0, 40)).to.equal(null)
   })
 
+  // A small model wrote "const mass = 0.000..." for two minutes, until Stop.
+  it('stops a code block that writes one short stretch hundreds of times', function () {
+    const start = 'Here:\n```js\nfunction calculateE() {\n  const mass = 0.'
+    for (const run of ['0'.repeat(700), '00 '.repeat(300), 'ab'.repeat(400)]) {
+      const text = start + run
+      const cut = repeatCut(text)
+      expect(cut, run.slice(0, 6)).to.not.equal(null)
+      expect(text.slice(0, cut.at).length).to.be.below(start.length + 9)
+    }
+    // Not yet at 600 characters, and real code, are left alone.
+    for (const text of [start + '0'.repeat(500), '```\n' + '='.repeat(120) + '\n' + 'row = [0, 0, 0, 0]\n'.repeat(60), '```\n' + ' '.repeat(2000)]) {
+      expect(repeatCut(text), text.slice(0, 30)).to.equal(null)
+    }
+  })
+
   it('looks only at the end, quickly, however long the answer', function () {
     const start = Date.now()
     for (let i = 0; i < 50; i++) repeatCut('word '.repeat(4000) + i)
