@@ -504,8 +504,40 @@ describe('a page with no title of its own', function () {
 
   it('takes that title only when the page gave none since it navigated', function () {
     expect(tabBar).to.contain('if (tab) tab.pageNamedItself = false')
-    expect(tabBar).to.contain('if (tab) tab.pageNamedItself = true')
-    expect(tabBar).to.match(/loaded\.pageNamedItself === false[\s\S]{0,300}titleFromAddress\(url\)/)
+    expect(tabBar).to.contain('if (tab) tab.pageNamedItself = Boolean(e.title)')
+    expect(tabBar).to.match(/loaded\.pageNamedItself === false[\s\S]{0,300}titleWithoutOwn\(webview\.getURL\(\), webview\.getTitle\(\)\)/)
+  })
+})
+
+// A .txt tab brought back by Reopen Closed Tab, or moved to another window,
+// said "Untitled" in the tab and the window's title: its page sends an empty
+// title as it loads from the tab's saved pages.
+describe('a page that sends an empty title', function () {
+  const fn = (name) => {
+    const start = tabBar.indexOf(`function ${name} (`)
+    expect(start, `tab-bar.js has ${name}`).to.not.equal(-1)
+    return tabBar.slice(start, tabBar.indexOf('\n}\n', start) + 2)
+  }
+  const handler = tabBar.slice(
+    tabBar.indexOf("webview.addEventListener('page-title-updated'"),
+    tabBar.indexOf("webview.addEventListener('did-navigate', (e) => {")
+  )
+
+  it('is named after its address, as when it first loaded', function () {
+    // eslint-disable-next-line no-new-func
+    const titleWithoutOwn = new Function(`${fn('titleFromAddress')}\n${fn('titleWithoutOwn')}; return titleWithoutOwn`)()
+    const url = 'https://www.rfc-editor.org/rfc/rfc2324.txt'
+    expect(titleWithoutOwn(url, 'rfc-editor.org/rfc/rfc2324.txt')).to.equal('rfc-editor.org/rfc/rfc2324.txt')
+    expect(titleWithoutOwn(url, url)).to.equal('rfc2324.txt')
+    expect(titleWithoutOwn(url, '')).to.equal('rfc2324.txt')
+    expect(titleWithoutOwn('hyper://blog.example/', '')).to.equal('blog.example')
+  })
+
+  it('never turns an empty title into "Untitled" when the address names the page', function () {
+    expect(handler).to.not.match(/e\.title \|\| 'Untitled'/)
+    expect(handler).to.contain("e.title || titleWithoutOwn(webview.getURL(), webview.getTitle()) || 'Untitled'")
+    // Not named by the page: the address's name may still follow when it stops loading.
+    expect(handler).to.contain('if (tab) tab.pageNamedItself = Boolean(e.title)')
   })
 })
 

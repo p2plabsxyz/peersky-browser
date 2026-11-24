@@ -20,6 +20,13 @@ function titleFromAddress (url) {
   }
 }
 
+// What a page with no title of its own is called: the name Chromium made for
+// it from its address, such as "example.com/notes.txt", or else its file's
+// name or its site.
+function titleWithoutOwn (url, made) {
+  return made && made !== url ? made : titleFromAddress(url)
+}
+
 // A failed load is shown by navigating the tab to peersky://error.html, so a
 // plain reload reloads the error page and the address that failed is never
 // tried again. The scheme is checked because the url parameter travels in a
@@ -1310,9 +1317,7 @@ class TabBar extends HTMLElement {
       // for it, or its file's name, never the last page's.
       const loaded = this.tabs.find(t => t.id === tabId)
       if (loaded && loaded.pageNamedItself === false) {
-        const url = webview.getURL()
-        const made = webview.getTitle()
-        const title = made && made !== url ? made : titleFromAddress(url)
+        const title = titleWithoutOwn(webview.getURL(), webview.getTitle())
         if (title) this.updateTab(tabId, { title })
       }
       if (tabElement) {
@@ -1342,9 +1347,12 @@ class TabBar extends HTMLElement {
     })
 
     webview.addEventListener('page-title-updated', (e) => {
-      const newTitle = e.title || 'Untitled'
+      // A text file that Reopen Closed Tab or a move to another window brings
+      // back sends an empty title: it keeps the name its address gives it, as
+      // when it first loaded, not "Untitled".
+      const newTitle = e.title || titleWithoutOwn(webview.getURL(), webview.getTitle()) || 'Untitled'
       const tab = this.tabs.find(t => t.id === tabId)
-      if (tab) tab.pageNamedItself = true
+      if (tab) tab.pageNamedItself = Boolean(e.title)
       if (tab && tab.savedNavigation && tab.savedNavigation.entries && tab.savedNavigation.entries[tab.savedNavigation.activeIndex]) {
         tab.savedNavigation.entries[tab.savedNavigation.activeIndex].title = newTitle
       }
