@@ -514,3 +514,19 @@ export async function withPeerskyHelp (messages, { contextTokens = 8192, answerT
   }
   return [{ role: 'system', content: extra }, ...messages]
 }
+
+/**
+ * Whether the person's last message asks about PeerSky: its docs have
+ * sections that answer it, as withPeerskyHelp would add them. AI Chat
+ * answers such a question from the docs alone, without a web search: pages
+ * about other apps only lead a model away from them.
+ */
+export async function asksAboutPeersky (messages, { root = APP_ROOT } = {}) {
+  if (!Array.isArray(messages)) return false
+  const users = []
+  for (let i = messages.length - 1; i >= 0 && users.length < 2; i--) {
+    if (messages[i]?.role === 'user') users.push(textOf(messages[i].content))
+  }
+  if (!users[0]?.trim() || askedToMake(users[0])) return false
+  return searchHelp(await loadHelpIndex(root), users[0], { context: users[1] || '' }).length > 0
+}

@@ -6,7 +6,7 @@ import path from 'path'
 import { promises as fsp } from 'fs'
 import { Agent, fetch as undiciFetch } from 'undici'
 import { mayUseLLM } from './access.js'
-import { withPeerskyHelp } from './help.js'
+import { asksAboutPeersky, withPeerskyHelp } from './help.js'
 import { askedToMake, audioKind, picturePrompt, speechText } from '@p2plabs/peer-llm/intent'
 import { isPeerskyAppPage, isPeerskyPage } from '../backup/ipc-caller.js'
 
@@ -752,10 +752,14 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   // files: the question came with files. The model sees them and searches
   // only for something on the web about them (the SDK's webSearch files).
   const files = args?.files === true
+  // A question about PeerSky is answered from its docs alone: the web knows
+  // other apps by those words, and their pages led small models away from
+  // the docs. The question then stays on this computer too.
+  const docsOnly = !files && await asksAboutPeersky(messages).catch(() => false)
   // The question this one replies to, when AI Chat asked one of its own
   // first: its reply naming a place is searched as that question would be.
   const about = typeof args?.about === 'string' ? args.about.slice(0, 400) : ''
-  const iterator = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars, strict, files, about, listen: (fn) => { tell = fn } })
+  const iterator = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars, strict, files, about, search: !docsOnly, listen: (fn) => { tell = fn } })
   return track(event, iterator, controller)
 })
 

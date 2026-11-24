@@ -273,7 +273,13 @@ function shownStep (step) {
 // about: the question this one replies to, when AI Chat answered that one
 // with a question of its own ("Plan a day hike for me." "Where are you?").
 // With strict, a reply that names a place is then searched (webNeed).
-export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, files = false, about = '', listen = null }) {
+// search: false answers without searching, as when no search would help.
+export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, files = false, about = '', search = true, listen = null }) {
+  if (search === false) {
+    yield { search: { step: 'done', queries: [], sources: [], searched: false, reason: null } }
+    yield * answer(messages)
+    return
+  }
   const queue = []
   let wake = null
   let done = false

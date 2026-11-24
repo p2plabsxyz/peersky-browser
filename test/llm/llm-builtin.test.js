@@ -127,8 +127,8 @@ async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
         icons: async (hosts) => { search.media.push(['icons', hosts]); return Object.fromEntries(hosts.map((h) => [h, null])) },
         map: async (question) => { search.media.push(['map', question]); return null }
       }),
-      searchAndAnswer: async function * ({ messages, chatOnce, answer, signal, maxChars, strict, about, listen }) {
-        search.calls.push({ messages, signal, maxChars, strict, about })
+      searchAndAnswer: async function * ({ messages, chatOnce, answer, signal, maxChars, strict, about, listen, search: web }) {
+        search.calls.push({ messages, signal, maxChars, strict, about, web })
         const told = []
         listen?.((value) => told.push(value))
         search.queries.push(await chatOnce([{ role: 'user', content: 'queries for: ' + messages.at(-1).content }], { maxTokens: 96, temperature: 0.1, signal }))
@@ -502,6 +502,24 @@ describe('window.llm on the built-in engine', function () {
     expect(search.network).to.have.length(1)
     expect(search.network[0].getSession()).to.equal('browser-session')
     expect(search.network[0].logIn).to.equal(logIn)
+  })
+
+  // With the globe on, "How do I make slides in P2PMD?" went to DuckDuckGo,
+  // and pages about other apps' slides led the model to invent the steps.
+  it('answers a question about PeerSky from its docs, without a web search', async function () {
+    const { handlers, mesh, search } = await loadLLM()
+    const own = pageEvent(OWN)
+    for (const [content, web] of [['How do I make slides in P2PMD?', false], ['how do I leave a PeerChat room?', false], ['How fast is a cheetah?', true], ['Where is Hampi?', true]]) {
+      const { id } = await handlers['llm-search-stream'](own, { messages: [{ role: 'user', content }] })
+      await readAll(handlers, own, id)
+      expect(search.calls.at(-1).web, content).to.equal(web)
+    }
+    // The docs still go with it.
+    expect(mesh.chats.some((c) => c.request.body.messages.some((m) => String(m.content).includes('P2PMD docs, part "Slides Mode":')))).to.equal(true)
+    // A question with files is the files' own search.
+    const { id } = await handlers['llm-search-stream'](own, { messages: [{ role: 'user', content: 'How do I make slides in P2PMD?' }], files: true, strict: true })
+    await readAll(handlers, own, id)
+    expect(search.calls.at(-1).web).to.equal(true)
   })
 
   it('sends nothing to the web when no device has a model to answer', async function () {

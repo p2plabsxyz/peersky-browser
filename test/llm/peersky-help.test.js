@@ -370,7 +370,7 @@ describe('PeerSky help in AI Chat: who gets it', function () {
   })
 
   it('leaves the chat as the page sent it when the docs cannot be used', async function () {
-    const help = { withPeerskyHelp: async () => { throw new Error('No docs') } }
+    const help = { withPeerskyHelp: async () => { throw new Error('No docs') }, asksAboutPeersky: async () => { throw new Error('No docs') } }
     const { handlers, chats } = await loadLLM({ llm: { provider: 'builtin', builtinModel: '' }, help })
     const values = await streamFrom(handlers, AI_CHAT, chat(SLIDES))
     expect(values).to.deep.equal([{ content: 'Use three dashes.' }])

@@ -342,7 +342,10 @@ system message: about 2,000 tokens at most, and only what the model's
 context leaves after the conversation. A question about anything else gets
 none. Every AI Chat answer is asked to be short, a few sentences or a short
 list of steps, and to say so when the docs do not cover the question. Other
-pages that use `window.llm` get neither (`src/llm/help.js`).
+pages that use `window.llm` get neither (`src/llm/help.js`). A question the
+docs answer is not searched on the web, even with the globe on: pages about
+other apps by the same words led small models away from the docs, and the
+question stays on this computer (`asksAboutPeersky`).
 
 AI Chat takes any number of files at once, from the paperclip, dropped on
 the page or pasted:
@@ -599,7 +602,7 @@ computer (`peersky:ai-chat:web`). With it on, a question goes as a web search
    math or code never reaches that step, unless its words ask for something
    that changes ("a summary of today's news"): a small model wrote queries
    for a haiku too, then answered from the pages instead of writing it (the
-   AI mesh's `needsNoWeb`).
+   AI mesh's `needsNoWeb`). Nor does a question PeerSky's docs answer.
 2. DuckDuckGo finds pages for the queries. PeerSky opens the first four,
    without cookies, and only public web pages.
 3. The model answers from what they say, and cites them as [1], [2].
