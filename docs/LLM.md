@@ -595,8 +595,11 @@ computer (`peersky:ai-chat:web`). With it on, a question goes as a web search
 (`window._llmBridge.searchStream`, which only AI Chat may use):
 
 1. The model writes up to three short search queries, or none when the web
-   would not help, such as for a greeting, writing or math. Then it just
-   answers.
+   would not help. Then it just answers. A greeting, writing, translation,
+   math or code never reaches that step, unless its words ask for something
+   that changes ("a summary of today's news"): a small model wrote queries
+   for a haiku too, then answered from the pages instead of writing it (the
+   AI mesh's `needsNoWeb`).
 2. DuckDuckGo finds pages for the queries. PeerSky opens the first four,
    without cookies, and only public web pages.
 3. The model answers from what they say, and cites them as [1], [2].

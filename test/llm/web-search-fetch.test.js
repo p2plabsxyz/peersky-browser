@@ -278,7 +278,7 @@ describe('AI Chat web search: one stream of steps, then the answer', function ()
   it('answers straight away when no search would help', async function () {
     const { searchAndAnswer } = await load()
     const values = await collect(searchAndAnswer({
-      messages: [{ role: 'user', content: 'write me a short poem about rain' }],
+      messages: [{ role: 'user', content: 'What are rain clouds called?' }],
       chatOnce: async () => 'NONE',
       answer: async function * (messages) { yield { content: `got ${messages.length}` } },
       fetchText: async () => { throw new Error('no network expected') }
@@ -422,8 +422,11 @@ describe('AI Chat web search: strict, for a question sent with web search off', 
     expect(haiku[0].search.searched).to.equal(false)
     expect(asked).to.have.length(0)
     expect(fetched).to.have.length(0)
-    // Without strict the model is asked, as before.
+    // Without strict, writing is not searched either (the SDK's needsNoWeb),
+    // and a question the words leave open goes to the model.
     await run('Write a haiku about the first snow.', false)
+    expect(asked).to.have.length(0)
+    await run('What are rain clouds called?', false)
     expect(asked).to.have.length(1)
     // A question that needs the web searches even when the model says NONE.
     const news = await run('What is the latest news about the Mars mission?', true)
