@@ -63,6 +63,7 @@ describe('AI pictures: the engine', function () {
   })
 
   afterEach(async () => {
+    await stopFakes()
     delete process.env.FAKE_SD_LOG
     await rm(tmp, { recursive: true, force: true })
   })
@@ -70,6 +71,9 @@ describe('AI pictures: the engine', function () {
   // The fake sd-cli as a real process: node runs the script with the
   // arguments the engine passes to sd-cli.
   const spawns = []
+  // Every fake still running. A "hang" fake never ends by itself, so a test
+  // that times out or fails before it stops one would leave it running.
+  const fakes = new Set()
   function engine (opts = {}) {
     return createImageEngine({
       models: fakeModels(),
@@ -78,10 +82,21 @@ describe('AI pictures: the engine', function () {
       memory: () => 32 * GiB,
       spawn: (cli, args, options) => {
         spawns.push({ cli, args, options })
-        return nodeSpawn(process.execPath, [FAKE, ...args], options)
+        const child = nodeSpawn(process.execPath, [FAKE, ...args], options)
+        fakes.add(child)
+        child.once('exit', () => fakes.delete(child))
+        return child
       },
       ...opts
     })
+  }
+
+  // After each test, whatever it left running.
+  async function stopFakes () {
+    await Promise.all([...fakes].map((child) => new Promise((resolve) => {
+      child.once('exit', resolve)
+      child.kill('SIGKILL')
+    })))
   }
 
   async function leftovers () {
@@ -277,6 +292,25 @@ describe('AI pictures: the engine', function () {
       expect(await a).to.equal('ERR_ABORTED')
       // The turn passed on: the next one runs.
       expect(await e.generate({ model: 'sdxs-512', prompt: 'a dog' }).then((png) => png.length)).to.be.above(0)
+    })
+  })
+
+  // As a test that times out leaves it: a fake that never ends, still running
+  // when its test is over. The next test finds it gone.
+  describe('clean-up', () => {
+    let left = null
+
+    it('leaves a picture running when the test ends', async () => {
+      engine().generate({ model: 'sdxs-512', prompt: 'hang' }).catch(() => {})
+      for (let i = 0; i < 100 && fakes.size === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(fakes.size).to.equal(1)
+      left = [...fakes][0]
+    })
+
+    it('finds that fake stopped by the next test', () => {
+      expect(left).to.not.equal(null)
+      expect(left.exitCode !== null || left.signalCode !== null).to.equal(true)
+      expect(fakes.size).to.equal(0)
     })
   })
 })

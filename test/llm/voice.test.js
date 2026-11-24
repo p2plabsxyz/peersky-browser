@@ -323,10 +323,18 @@ describe('voice: the worker process', function () {
     await take((m) => m.type === 'ready')
   })
   afterEach(async function () {
-    if (child.exitCode === null) {
+    if (child.exitCode === null && child.signalCode === null) {
       const exited = new Promise((resolve) => child.once('exit', resolve))
-      child.send({ type: 'stop' })
+      // A worker that does not stop when asked is killed, so no test leaves
+      // one running.
+      const kill = setTimeout(() => child.kill('SIGKILL'), 3000)
+      try {
+        child.send({ type: 'stop' })
+      } catch {
+        child.kill('SIGKILL')
+      }
       await exited
+      clearTimeout(kill)
     }
   })
 
