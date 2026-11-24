@@ -133,6 +133,8 @@ Use a .gguf file adds a model file already on this computer, or the first
 file of a model in parts. PeerSky reads it once for its SHA-256, which takes
 a while for a big file and shows as progress, and runs it from where it is.
 Delete removes a downloaded model's files, and only forgets an added file.
+A model that is loaded stops first, so the disk space its files took comes
+back at once.
 
 A model's id is the SHA-256 of its first file, so the same file from any
 repository is the same model. Models live in `<userData>/ai-mesh/models`,
