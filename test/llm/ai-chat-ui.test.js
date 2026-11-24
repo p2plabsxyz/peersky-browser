@@ -385,6 +385,14 @@ describe('AI Chat: the page', function () {
     expect(page).to.include("if (!isIncognito(sessionId)) await putMedia(media, made.wav, 'audio/wav').catch(() => {});")
   })
 
+  // "bicycle", said only inside a chat called "Planets and bikes", found nothing.
+  it('finds a chat by the words in its messages too, not only its title', function () {
+    expect(page).to.include('const found = await window.llmMemory.list({ appId: APP_ID, search: q });')
+    expect(page).to.include("item.style.display = q && !title.includes(q) && !inside.has(item.dataset.sessionId) ? 'none' : '';")
+    // An answer for an older key press is dropped.
+    expect(page).to.include('if (mine !== historyQuery) return;')
+  })
+
   it('stops an answer that keeps repeating itself, keeping the first copy, with Retry', function () {
     expect(page).to.include('const inAnswer = repeatCut(parts.answer);')
     expect(page).to.include('if (repeated) setStopped(msgEl);')

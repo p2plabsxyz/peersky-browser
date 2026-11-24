@@ -1050,7 +1050,8 @@ PeerSky's log never holds prompts or replies.
 - `src/pages/static/js/ai-media-settings.js`: Pictures and Voice in Settings.
 - [AI Chat](https://github.com/p2plabsxyz/ai-chat/blob/main/index.html)
   (`src/pages/p2p/ai-chat`): chat with a session sidebar, files and a model
-  menu.
+  menu. Search chats in the sidebar finds the words in a chat's title or in
+  any of its messages (`window.llmMemory.list({ search })`).
 - [P2PMD's AI generator](https://github.com/p2plabsxyz/p2pmd/blob/main/ai-generator.js)
   and [PeerPad's](https://github.com/p2plabsxyz/peerpad/blob/main/ai-generator.js),
   each with a History button.
