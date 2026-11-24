@@ -43,6 +43,8 @@ import {
   normalizeCode,
   parseNumberField,
   planText,
+  drawMeshList,
+  codeProblem,
   quantRows
 } from '../../src/pages/static/js/ai-mesh-settings.js'
 
@@ -453,6 +455,37 @@ describe('Settings, AI: models', function () {
 })
 
 describe('Settings, AI: the mesh\'s devices', function () {
+  it('draws only the device rows again while a mesh is renamed, so its name box keeps what is typed', function () {
+    const node = (cls) => {
+      const n = { className: cls, children: [], replaced: 0 }
+      n.replaceChildren = (...kids) => { n.children = kids; n.replaced++ }
+      n.querySelector = (sel) => sel === ':scope > .aim-list' ? n.children.find((c) => c.className === 'aim-list') || null : null
+      return n
+    }
+    const list = node('list')
+    list.dataset = {}
+    const card = (c) => { const k = node('aim-mesh-card'); k.children = [node('aim-item'), node('aim-list')]; k.title = c.title; return k }
+    const device = (d) => ({ row: d })
+    const cards = (rtt) => [{ mesh: { id: 'm1' }, title: 'Home', devices: [{ name: 'Studio', rtt }] }]
+    expect(drawMeshList(list, cards(4), 'm1', { card, device })).to.equal('all')
+    const box = list.children[0]
+    // A round trip moved: the same card, with its rows drawn again.
+    expect(drawMeshList(list, cards(19), 'm1', { card, device })).to.equal('devices')
+    expect(list.children[0]).to.equal(box)
+    expect(box.children[1].children).to.deep.equal([{ row: { name: 'Studio', rtt: 19 } }])
+    expect(drawMeshList(list, cards(19), 'm1', { card, device })).to.equal('none')
+    // Saved or cancelled, or a mesh renamed elsewhere: all of it.
+    expect(drawMeshList(list, cards(19), null, { card, device })).to.equal('all')
+    expect(list.children[0]).to.not.equal(box)
+  })
+
+  it('says when a code is cut short, and when it is no code at all', function () {
+    expect(codeProblem('aimesh1taeqyyzxwxobce1spybfp9pk5k9zcda49dnszz3pco7ndnha775z46e')).to.equal('')
+    expect(codeProblem('aimesh1taeqyyzxwx')).to.equal('This AI mesh code is not whole. Copy all of it again from your other device.')
+    expect(codeProblem('AIMESH1 abc')).to.equal('This AI mesh code is not whole. Copy all of it again from your other device.')
+    expect(codeProblem('hyper://abc')).to.equal('That is not an AI mesh code. It starts with aimesh1.')
+  })
+
   const studio = {
     id: 'p1',
     scope: 'private',

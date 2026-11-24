@@ -31,11 +31,17 @@ code goes only to the person's own devices, as the dialog says. A code does
 not expire, and Add a device shows the same one again later. Closing the
 dialog clears it from the page.
 
-Leave mesh takes this computer out. The other devices stay in the mesh, and
-joining again takes the code from one of them. No device can put another
-out of a mesh: whoever has the code can always come back. To shut a device
-out, or after a code got out, every device leaves and one of them creates a
-new mesh for the others to join.
+The name given at Create a mesh goes to the devices that join, inside the
+mesh's encrypted connections, and each device can Rename a mesh for itself
+alone.
+
+Leave mesh takes this computer out. The other devices stay in the mesh.
+The mesh stays under Left meshes on this computer with its code, so Rejoin
+joins it again without one, under the name it had, and Forget deletes the
+code; joining it again then takes the code from one of its devices. No
+device can put another out of a mesh: whoever has the code can always come
+back. To shut a device out, or after a code got out, every device leaves and
+forgets it, and one of them creates a new mesh for the others to join.
 
 Turning the switch off disconnects this computer and keeps its meshes:
 turned on again, it joins them again. The switch is apart from Enable AI.
@@ -151,9 +157,9 @@ under 10 billion, under 40 billion, and larger. The question goes to the
 smallest tier at or above its level that a device can run now, one device
 before a split, then the fastest. When no model that large can run, the
 largest that can does. The person's own devices come first: a stranger's
-model is used only when none of theirs can run the question. No model says
-yet that it reads pictures, so a question with a picture gets "None of
-your models can read pictures".
+model is used only when none of theirs can run the question. A question
+with a picture goes to a model that reads pictures, and when none of the
+person's models does, it gets "None of your models can read pictures".
 
 ### Models bigger than memory
 
@@ -386,7 +392,10 @@ Under `<userData>/ai-mesh`:
   development checkout downloads.
 - `state/`: `identity.json` (this computer's key seeds, one for its private
   meshes and one for the public mesh), `meshes.json` (the meshes it is in,
-  with their secrets) and `reputation.json` (strangers' trust scores). Each
+  with their secrets), `left.json` (the meshes it left, with their secrets,
+  until they are forgotten), `devices.json` (the devices of its meshes it
+  has met, listed as Offline when they are not connected) and
+  `reputation.json` (strangers' trust scores). Each
   is sealed with the system's safe storage (`src/backup/sealed-file.js`):
   the Keychain on macOS, DPAPI on Windows, the keyring on Linux. Where the
   system has no safe storage, they stay plain JSON that only this user can
@@ -451,11 +460,12 @@ minutes, and a call one, except adding a `.gguf` file, which hashes all of
 it.
 
 The worker answers only the calls on its list: `status`, `create`, `join`,
-`invite`, `leave`, `setPublic`, `setNetwork`, `configure`, `searchModels`,
-`modelFiles`, `recommended`, `download`, `cancelDownload`, `removeModel`,
-`importModel`, `plan` and `askMemory`. It asks for its state by name, `identity`,
-`meshes` or `reputation` and no other, with `storage-get` and
-`storage-put`. The main process writes each name one write at a time, in
+`invite`, `leave`, `rename`, `rejoin`, `forget`, `setPublic`, `setNetwork`,
+`configure`, `searchModels`, `modelFiles`, `recommended`, `download`,
+`cancelDownload`, `removeModel`, `importModel`, `plan`, `projector`,
+`addProjector`, `models`, `imageModels` and `askMemory`. It asks for its
+state by name, `identity`, `meshes`, `reputation`, `devices` or `left` and
+no other, with `storage-get` and `storage-put`. The main process writes each name one write at a time, in
 order, and answers only the worker that asked.
 
 ## Settings page IPC
@@ -466,8 +476,9 @@ page does. Each channel answers for `peersky://settings` alone
 
 - `ai-mesh-status`: whether the worker runs, the meshes, devices, models,
   downloads, the local API and whether this computer is on battery.
-- `ai-mesh-create`, `ai-mesh-join`, `ai-mesh-invite`, `ai-mesh-leave`:
-  meshes. Join takes only an `aimesh1` code.
+- `ai-mesh-create`, `ai-mesh-join`, `ai-mesh-invite`, `ai-mesh-leave`,
+  `ai-mesh-rename`, `ai-mesh-rejoin`, `ai-mesh-forget`: meshes. Join takes
+  only an `aimesh1` code.
 - `ai-mesh-read-code`: an `aimesh1` code from the clipboard, or nothing.
 - `ai-mesh-models-search`, `ai-mesh-models-files`,
   `ai-mesh-models-recommended`: Hugging Face search, a repository's

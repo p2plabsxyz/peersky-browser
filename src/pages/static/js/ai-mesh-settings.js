@@ -181,6 +181,15 @@ export function isMeshCode (text) {
   return MESH_CODE.test(normalizeCode(text))
 }
 
+// What is wrong with a code typed or pasted, before it goes to the mesh, or
+// '' when it looks like one. Only a whole code is checked there.
+export function codeProblem (text) {
+  if (isMeshCode(text)) return ''
+  return /^aimesh1/i.test(normalizeCode(text))
+    ? 'This AI mesh code is not whole. Copy all of it again from your other device.'
+    : 'That is not an AI mesh code. It starts with aimesh1.'
+}
+
 // Text from another device or the network, on one line and not too long.
 // Control characters become spaces; the ones that turn text around go, so
 // a name cannot pass for another.
@@ -300,6 +309,25 @@ const NOT_LENDING = Object.freeze({
   'no-model': 'no model',
   'no-engine': 'no AI engine'
 })
+
+// The meshes and their devices, drawn again only where something changed.
+// The devices refresh every few seconds (round trips move), and only their
+// rows are drawn then: a mesh's name being typed keeps its box, its focus
+// and what is typed so far.
+export function drawMeshList (list, cards, renaming, { card, device }) {
+  const structure = JSON.stringify([cards.map((c) => [c.mesh.id, c.title, !!c.mesh.linked]), renaming || null])
+  const devices = JSON.stringify(cards.map((c) => c.devices))
+  if (list.dataset.structure !== structure) {
+    list.dataset.structure = structure
+    list.dataset.devices = devices
+    list.replaceChildren(...cards.map(card))
+    return 'all'
+  }
+  if (list.dataset.devices === devices) return 'none'
+  list.dataset.devices = devices
+  cards.forEach((c, i) => list.children[i]?.querySelector(':scope > .aim-list')?.replaceChildren(...c.devices.map(device)))
+  return 'devices'
+}
 
 // No device lends a model, while some of the person's own have one:
 // "Studio has a model but is not lending it now (on battery)."
@@ -1424,14 +1452,7 @@ function start () {
         title: meshName(mesh, index, meshes.length),
         devices: meshDevicesFor(status, mesh.id, { name: m.name })
       }))
-      const list = $('ai-mesh-list')
-      // Drawn again only when something in it changed; a name being typed
-      // stays as it is.
-      const signature = JSON.stringify([cards.map((c) => [c.mesh.id, c.title, !!c.mesh.linked, c.devices]), state.renaming])
-      if (list.dataset.signature !== signature) {
-        list.dataset.signature = signature
-        list.replaceChildren(...cards.map(meshCard))
-      }
+      drawMeshList($('ai-mesh-list'), cards, state.renaming, { card: meshCard, device: deviceRow })
     }
     if (ready && left.length > 0) {
       const box = $('ai-left-list')
@@ -1752,8 +1773,9 @@ function start () {
   async function join () {
     const input = $('ai-join-code')
     const code = normalizeCode(input.value)
-    if (!isMeshCode(code)) {
-      setText('ai-mesh-error', 'That is not an AI mesh code. It starts with aimesh1.')
+    const problem = codeProblem(code)
+    if (problem) {
+      setText('ai-mesh-error', problem)
       return
     }
     setText('ai-mesh-error', '')
