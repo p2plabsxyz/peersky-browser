@@ -1,6 +1,6 @@
 /* A dialog a tab asked for, over that tab's page (pages/tab-dialogs.js): a
-   site's sign-in, a page's alert, confirm or prompt, or the serial port
-   chooser. The layer covers the page so it takes no clicks, and leaves it in
+   site's sign-in, a page's alert, confirm or prompt, the serial port
+   chooser, or a site asking to use AI. The layer covers the page so it takes no clicks, and leaves it in
    view, as Chrome does. */
 .tab-dialog-layer {
   position: absolute;

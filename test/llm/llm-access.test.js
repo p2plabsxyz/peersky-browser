@@ -32,6 +32,7 @@ async function loadAccess (answers = []) {
     electron: {
       app: { getPath: () => userData },
       dialog,
+      ipcMain: { on () {} },
       BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] }
     }
   })

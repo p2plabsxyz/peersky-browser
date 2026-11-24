@@ -3,8 +3,38 @@ import os from 'os'
 import path from 'path'
 import { mkdtemp, readFile } from 'fs/promises'
 import esmock from 'esmock'
+import { EventEmitter } from 'events'
 
-async function loadPermissions (dialog = { showMessageBox: async () => ({ response: 1 }) }) {
+// The tab dialogs (src/tab-dialogs.js): no page here is a tab's, unless a
+// test says otherwise.
+const NO_TABS = { askInTab: async () => null, closeTabDialogs () {}, tabHost: () => null }
+
+// A tab's page and the dialogs over it: askInTab answers from the list.
+function tabWithDialogs (answers) {
+  const asked = []
+  const closed = []
+  const guest = new EventEmitter()
+  guest.id = 7
+  guest.getType = () => 'webview'
+  const tab = {
+    tabHost: (contents) => contents?.getType?.() === 'webview' ? { id: 1 } : null,
+    askInTab: async (contents, dialog) => {
+      asked.push(dialog)
+      return answers.shift() ?? null
+    },
+    closeTabDialogs: (id, kinds) => closed.push([id, kinds])
+  }
+  const dialog = {
+    calls: 0,
+    async showMessageBox () {
+      dialog.calls++
+      return { response: 1 }
+    }
+  }
+  return { tab, guest, asked, closed, dialog }
+}
+
+async function loadPermissions (dialog = { showMessageBox: async () => ({ response: 1 }) }, tabDialogs = NO_TABS) {
   const userData = await mkdtemp(path.join(os.tmpdir(), 'peersky-perms-'))
   let requestHandler = null
   let checkHandler = null
@@ -17,7 +47,8 @@ async function loadPermissions (dialog = { showMessageBox: async () => ({ respon
         fromWebContents: () => null,
         getAllWindows: () => []
       }
-    }
+    },
+    '../../src/tab-dialogs.js': tabDialogs
   })
 
   const session = {
@@ -243,6 +274,59 @@ describe('the AI permission', function () {
     expect(rows('ipfs://bafy/')).to.include('llm')
     expect(rows('peersky://p2p/ai-chat/')).to.deep.equal(others)
     expect(rows('https://example.com/')).to.deep.equal(others)
+  })
+
+  // It asked in a window of its own (dialog.showMessageBox), outside the
+  // page and over every app on the screen.
+  it('asks over the tab that asks, with the same answers, and remembers them as before', async function () {
+    const { tab, guest, asked, dialog } = tabWithDialogs([{ choice: 0 }])
+    const { requestSitePermission, getPermissionsForOrigin } = await loadPermissions(dialog, tab)
+    expect(await requestSitePermission(guest, 'hyper://abc', 'llm')).to.equal(true)
+    expect(await requestSitePermission(guest, 'hyper://abc', 'llm')).to.equal(true)
+    expect(asked).to.have.length(1)
+    expect(asked[0]).to.deep.include({ kind: 'site-permission', title: 'Allow "AI"?', origin: 'hyper://abc', buttons: ['Allow always', 'Allow this time', 'Block'] })
+    expect(asked[0].detail).to.match(/^This page wants to send prompts/)
+    expect(dialog.calls).to.equal(0)
+    expect(getPermissionsForOrigin('hyper://abc').llm).to.equal('allow')
+  })
+
+  it('refuses once and remembers nothing when the tab closes, goes to another page, or Escape is pressed', async function () {
+    const { tab, guest, asked, dialog, closed } = tabWithDialogs([null, { choice: 9 }, { choice: 2 }])
+    const { requestSitePermission, getPermissionsForOrigin } = await loadPermissions(dialog, tab)
+    expect(await requestSitePermission(guest, 'ipfs://bafy', 'llm')).to.equal(false)
+    expect(getPermissionsForOrigin('ipfs://bafy').llm).to.equal('ask')
+    // An answer that is no button is none.
+    expect(await requestSitePermission(guest, 'ipfs://bafy', 'llm')).to.equal(false)
+    expect(getPermissionsForOrigin('ipfs://bafy').llm).to.equal('ask')
+    expect(await requestSitePermission(guest, 'ipfs://bafy', 'llm')).to.equal(false)
+    expect(getPermissionsForOrigin('ipfs://bafy').llm).to.equal('block')
+    expect(asked).to.have.length(3)
+    // Another page in the tab takes the question down; a frame or the same
+    // page does not.
+    guest.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false })
+    guest.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true })
+    expect(closed).to.deep.equal([])
+    guest.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+    expect(closed).to.deep.equal([[7, ['site-permission']]])
+  })
+
+  it('asks with Allow and Block in incognito, and the other permissions as before', async function () {
+    const { tab, guest, asked, dialog } = tabWithDialogs([{ choice: 0 }])
+    const { requestSitePermission } = await loadPermissions(dialog, tab)
+    expect(await requestSitePermission(guest, 'hyper://abc', 'llm', { incognito: true })).to.equal(true)
+    expect(asked[0].buttons).to.deep.equal(['Allow', 'Block'])
+    // The camera still asks in a window of its own.
+    await requestSitePermission(guest, 'https://example.com', 'media')
+    expect(dialog.calls).to.equal(1)
+    expect(asked).to.have.length(1)
+  })
+
+  it('asks in a window of its own for a page that is not a tab\'s', async function () {
+    const { tab, asked, dialog } = tabWithDialogs([{ choice: 0 }])
+    const { requestSitePermission } = await loadPermissions(dialog, tab)
+    await requestSitePermission({ id: 3, getType: () => 'window' }, 'hyper://abc', 'llm')
+    expect(asked).to.have.length(0)
+    expect(dialog.calls).to.equal(1)
   })
 
   it('remembers an AI answer like any other permission', async function () {

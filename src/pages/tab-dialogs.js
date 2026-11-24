@@ -1,6 +1,7 @@
 // Dialogs a tab asked for, drawn over that tab (src/tab-dialogs.js): a site's
 // sign-in (src/http-auth.js), a page's alert(), confirm() and prompt()
-// (src/page-dialogs.js), and the serial port chooser (src/serial-ports.js). As in Chrome a dialog belongs to its tab: it is on
+// (src/page-dialogs.js), the serial port chooser (src/serial-ports.js), and a
+// site asking to use AI (src/permissions.js). As in Chrome a dialog belongs to its tab: it is on
 // screen only while its tab is, keeps what was typed while another tab is in
 // front, and keeps clicks and keys from that page only.
 //
@@ -18,7 +19,8 @@
     alert: pageDialog,
     confirm: pageDialog,
     prompt: pageDialog,
-    'serial-port': serialPort
+    'serial-port': serialPort,
+    'site-permission': sitePermission
   }
   const PAGE_KINDS = ['alert', 'confirm', 'prompt']
 
@@ -338,6 +340,32 @@
     keys(form, () => answer(dialog.kind === 'alert'))
     dialog.focusTarget = input || ok
     dialog.selectOnce = Boolean(input)
+    return form
+  }
+
+  // A site asking for something PeerSky gives (window.llm): what it asks,
+  // the site, what it would do with it, and the answers PeerSky offers. Block
+  // has the keys at first, so Enter never allows by accident. Escape answers
+  // nothing, which refuses this once and remembers nothing.
+  function sitePermission (dialog, done) {
+    const form = frame(dialog, 'alertdialog', dialog.title)
+    form.append(make('p', 'tab-dialog-origin', dialog.origin))
+    if (dialog.detail) {
+      const detail = make('p', 'tab-dialog-message', dialog.detail)
+      detail.id = `tab-dialog-${dialog.id}-message`
+      form.setAttribute('aria-describedby', detail.id)
+      form.append(detail)
+    }
+    const labels = (Array.isArray(dialog.buttons) ? dialog.buttons : []).filter((label) => typeof label === 'string').slice(0, 3)
+    const choices = labels.map((label, choice) => {
+      const element = button(label)
+      element.addEventListener('click', () => done({ choice }))
+      return element
+    })
+    form.append(buttons(...choices))
+    form.addEventListener('submit', (event) => event.preventDefault())
+    keys(form, () => done(null))
+    dialog.focusTarget = choices[choices.length - 1] || null
     return form
   }
 

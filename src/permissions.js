@@ -3,6 +3,7 @@ import fs from 'fs/promises'
 import path from 'path'
 import { NAVIGABLE_SCHEMES } from './utils.js'
 import { aiIsOn } from './ai-on.js'
+import { askInTab, closeTabDialogs, tabHost } from './tab-dialogs.js'
 
 export const MANAGED_PERMISSIONS = [
   { id: 'geolocation', label: 'Location' },
@@ -374,6 +375,35 @@ export function requestSitePermission (webContents, origin, permission, { incogn
   return pendingPrompts.get(pendingKey)
 }
 
+// AI (window.llm) is asked over the tab that asks, the way a page's own
+// dialogs are, not in a window of its own: the tab's window draws it
+// (pages/tab-dialogs.js), and it goes with the tab or its page.
+export const SITE_PERMISSION_DIALOG = 'site-permission'
+const ASKED_IN_TAB = new Set(['llm'])
+
+// Answered over the tab: the index of the button pressed, or -1 when the
+// dialog went without one (the tab closed or went to another page, or
+// Escape), which refuses this once and remembers nothing.
+async function askOverTab (webContents, { buttons, message, origin, detail }) {
+  closePromptOnNavigation(webContents)
+  const answer = await askInTab(webContents, { kind: SITE_PERMISSION_DIALOG, title: message, origin, detail: detail || '', buttons })
+  const choice = answer?.choice
+  return Number.isInteger(choice) && choice >= 0 && choice < buttons.length ? choice : -1
+}
+
+// Another page in the tab takes the question down: it was the last page's.
+const promptNavigationWatched = new Set() // webContents ids
+
+function closePromptOnNavigation (guest) {
+  const id = guest.id
+  if (promptNavigationWatched.has(id)) return
+  promptNavigationWatched.add(id)
+  guest.on('did-start-navigation', (details) => {
+    if (details?.isMainFrame && !details.isSameDocument) closeTabDialogs(id, [SITE_PERMISSION_DIALOG])
+  })
+  guest.once('destroyed', () => promptNavigationWatched.delete(id))
+}
+
 async function promptForPermission (webContents, origin, permission, { incognito = false } = {}) {
   const key = cacheKey(origin, permission)
   const meta = MANAGED_PERMISSIONS.find(p => p.id === permission)
@@ -387,10 +417,15 @@ async function promptForPermission (webContents, origin, permission, { incognito
     detail: meta?.detail ? `${origin}\n\n${meta.detail}` : origin
   }
   try {
-    const host = webContents?.hostWebContents || webContents
-    const win = host ? BrowserWindow.fromWebContents(host) : null
-    const parent = win && !win.isDestroyed() ? win : BrowserWindow.getAllWindows()[0]
-    const { response } = await (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options))
+    let response
+    if (ASKED_IN_TAB.has(permission) && tabHost(webContents)) {
+      response = await askOverTab(webContents, { buttons: options.buttons, message: options.message, origin, detail: meta?.detail })
+    } else {
+      const host = webContents?.hostWebContents || webContents
+      const win = host ? BrowserWindow.fromWebContents(host) : null
+      const parent = win && !win.isDestroyed() ? win : BrowserWindow.getAllWindows()[0]
+      response = (await (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options))).response
+    }
     if (incognito) {
       if (response === 0 || response === 1) {
         incognitoCache.set(key, { state: response === 0 ? 'allow' : 'block', permanent: false })

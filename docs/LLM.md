@@ -1033,10 +1033,14 @@ PeerSky's log never holds prompts or replies.
   check for it as it loads, and a page whose Content-Security-Policy allows
   no inline scripts gets it too.
 - PeerSky's own pages use it without asking. Every other page asks first,
-  once per site, in the same prompt as camera or location: anyone can
-  publish a `hyper://` or `ipfs://` page, and with a hosted model every
-  prompt can cost money. The answer shows under AI in the site panel by the
-  address bar and on the site settings page, where it can be changed.
+  once per site: anyone can publish a `hyper://` or `ipfs://` page, and with
+  a hosted model every prompt can cost money. The question shows over the
+  tab that asks, the way a page's own dialogs do, with Allow always, Allow
+  this time and Block (Allow and Block in incognito), and Block ready for
+  Enter. A tab that closes or goes to another page while it is up, or
+  Escape, refuses that once and remembers nothing. The answer shows under
+  AI in the site panel by the address bar and on the site settings page,
+  where it can be changed.
 - `isSupported()` never shows the prompt. It says whether AI is on, or
   `false` on a page that was blocked, so a page can offer AI before asking;
   the prompt comes with the first `chat` or `complete`. A refused call

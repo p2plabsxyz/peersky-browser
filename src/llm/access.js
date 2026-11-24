@@ -11,8 +11,8 @@ import { getIncognitoSession } from '../session.js'
 
 /**
  * Whether the page behind an IPC event may use AI. PeerSky's own pages may.
- * Any other page that has the bridge asks once per site, in the same prompt as
- * camera or location, and the answer shows in the site panel by the address
+ * Any other page that has the bridge asks once per site, over its tab
+ * (permissions.js), and the answer shows in the site panel by the address
  * bar. With `ask: false` nothing pops up and only a Block refuses, so
  * isSupported() can tell a page AI is there before it has asked.
  */

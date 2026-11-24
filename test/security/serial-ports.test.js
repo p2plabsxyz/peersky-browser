@@ -222,7 +222,8 @@ describe('who may ask for a serial port', function () {
         app: { getPath: () => userData },
         dialog: { showMessageBox: async () => ({ response: -1 }) },
         BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] }
-      }
+      },
+      '../../src/tab-dialogs.js': { askInTab: async () => null, closeTabDialogs () {}, tabHost: () => null }
     })
     const handlers = {}
     const session = (name) => ({
