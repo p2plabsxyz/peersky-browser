@@ -22,7 +22,7 @@ const CHANNELS = [
   'ai-mesh-rename', 'ai-mesh-rejoin', 'ai-mesh-forget',
   'ai-mesh-models-search', 'ai-mesh-models-files', 'ai-mesh-models-recommended', 'ai-mesh-models-download',
   'ai-mesh-models-cancel', 'ai-mesh-models-remove', 'ai-mesh-models-import', 'ai-mesh-plan',
-  'ai-mesh-models-projector', 'ai-mesh-models-add-projector'
+  'ai-mesh-models-projector', 'ai-mesh-models-add-projector', 'ai-mesh-models-unfinished', 'ai-mesh-models-discard'
 ]
 
 const from = (url) => ({ senderFrame: url === null ? null : { url }, sender: {} })
@@ -346,6 +346,57 @@ describe('the AI mesh in the main process', function () {
 
       m.env.dialog.result = { canceled: false, filePaths: ['/models/mine.gguf'] }
       expect(await m.handle('ai-mesh-models-import')).to.deep.equal({ id: 'model-2', file: '/models/mine.gguf' })
+    })
+  })
+
+  // After quitting mid-download, Settings said nothing of it.
+  describe('unfinished downloads', function () {
+    const ID = 'c'.repeat(64)
+    async function cutOff (m) {
+      const folder = path.join(m.userData, 'ai-mesh', 'models', ID)
+      await mkdir(folder, { recursive: true })
+      await writeFile(path.join(folder, '.download.json'), JSON.stringify({ version: 1, repo: 'test-org/Tiny-GGUF', revision: 'main', quant: 'Q4_K_M', files: [{ path: 'Tiny-Q4_K_M.gguf', bytes: 1000 }], extras: [], at: 1 }))
+      await writeFile(path.join(folder, 'Tiny-Q4_K_M.gguf.part'), Buffer.alloc(400))
+      return folder
+    }
+
+    it('are read from the models folder while no worker runs, and none is started for it', async function () {
+      const m = await loadMesh()
+      m.mesh.setupAiMeshIpc()
+      const folder = await cutOff(m)
+      await m.addModel()
+      expect(await m.handle('ai-mesh-models-unfinished')).to.deep.equal([
+        { id: ID, repo: 'test-org/Tiny-GGUF', revision: 'main', quant: 'Q4_K_M', name: 'Tiny-Q4_K_M', received: 400, total: 1000, at: 1 }
+      ])
+      // Only a download's folder, by its id.
+      for (const bad of ['a'.repeat(64), '../models', '', 42]) expect(await m.handle('ai-mesh-models-discard', bad)).to.equal(false)
+      expect(existsSync(path.join(m.userData, 'ai-mesh', 'models', 'index.json'))).to.equal(true)
+      expect(await m.handle('ai-mesh-models-discard', ID)).to.equal(true)
+      expect(existsSync(folder)).to.equal(false)
+      expect(await m.handle('ai-mesh-models-unfinished')).to.deep.equal([])
+      expect(m.forks).to.have.length(0)
+    })
+
+    it('are asked of the worker while it runs, which knows the ones on their way', async function () {
+      const m = await loadMesh({ answers: { unfinishedDownloads: [{ id: ID }], discardDownload: (id) => id === ID, searchModels: [] } })
+      m.mesh.setupAiMeshIpc()
+      await m.handle('ai-mesh-models-search', 'tiny')
+      expect(await m.handle('ai-mesh-models-unfinished')).to.deep.equal([{ id: ID }])
+      expect(await m.handle('ai-mesh-models-discard', ID)).to.equal(true)
+      expect(m.calls('unfinishedDownloads')).to.have.length(1)
+      expect(m.calls('discardDownload').map((c) => c.args)).to.deep.equal([[ID]])
+    })
+
+    it('are none, and nothing is deleted, with AI off or on another server', async function () {
+      for (const llm of [{ enabled: false, provider: 'builtin' }, { enabled: true, provider: 'custom' }]) {
+        const m = await loadMesh({ settings: { llm } })
+        m.mesh.setupAiMeshIpc()
+        const folder = await cutOff(m)
+        expect(await m.handle('ai-mesh-models-unfinished')).to.deep.equal([])
+        expect(await m.handle('ai-mesh-models-discard', ID)).to.equal(false)
+        expect(existsSync(folder)).to.equal(true)
+        expect(m.forks).to.have.length(0)
+      }
     })
   })
 

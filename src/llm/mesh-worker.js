@@ -17,7 +17,7 @@ import { planRequest } from './plan-request.js'
 
 const CALLS = new Set([
   'status', 'create', 'join', 'invite', 'leave', 'rename', 'rejoin', 'forget', 'setPublic', 'configure', 'setNetwork',
-  'searchModels', 'modelFiles', 'recommended', 'download', 'cancelDownload', 'removeModel',
+  'searchModels', 'modelFiles', 'recommended', 'download', 'cancelDownload', 'removeModel', 'unfinishedDownloads', 'discardDownload',
   'importModel', 'plan', 'projector', 'addProjector', 'models', 'imageModels', 'askMemory'
 ])
 // How long a question to the person's other devices waits for them.
@@ -371,6 +371,9 @@ async function call (method, args = []) {
       return { started: true, repo, quant }
     }
     case 'removeModel': return store.remove(args[0])
+    // Downloads cut off before they were done, and deleting what one left.
+    case 'unfinishedDownloads': return store.unfinished()
+    case 'discardDownload': return store.discard(String(args[0] || ''))
     case 'importModel': return store.importFile(args[0])
     case 'plan': {
       // The model, and the chat's messages when the caller has them.

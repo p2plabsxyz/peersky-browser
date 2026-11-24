@@ -13,6 +13,8 @@ import {
   apiProblem,
   apiShownAddress,
   lendSizes,
+  unfinishedRows,
+  unfinishedText,
   applyDownload,
   buildAiMesh,
   checkAiMeshValue,
@@ -696,6 +698,34 @@ describe('Settings, AI: the local API', function () {
     expect(page).to.include("setText('ai-api-problem', fieldErrors.has('ai-api-port') ? '' : problem || '')")
     expect(page).to.include("if (errorId === 'ai-api-error') renderApi()")
     expect(page).to.include("copyFrom(event.currentTarget, apiShownAddress(state.status, state.aiMesh), 'ai-api-error')")
+  })
+})
+
+describe('Settings, AI: unfinished downloads', function () {
+  const ID = 'c'.repeat(64)
+  it('lists the ones cut off, checked, and not one downloading now', function () {
+    const cut = { id: ID, repo: 'test-org/Tiny-GGUF', quant: 'Q4_K_M', received: 400, total: 1000, at: 1 }
+    expect(unfinishedRows([cut])).to.deep.equal([{ id: ID, repo: 'test-org/Tiny-GGUF', quant: 'Q4_K_M', received: 400, total: 1000 }])
+    const downloading = applyDownload(new Map(), { repo: 'test-org/Tiny-GGUF', quant: 'q4_k_m', received: 500, total: 1000 })
+    expect(unfinishedRows([cut], downloading)).to.deep.equal([])
+    for (const bad of [null, { ...cut, id: '../x' }, { ...cut, repo: '' }, { ...cut, id: 7 }]) expect(unfinishedRows([bad])).to.deep.equal([])
+    expect(unfinishedRows('nope')).to.deep.equal([])
+    expect(unfinishedRows([{ ...cut, received: 5000 }])[0].received).to.equal(1000)
+    expect(unfinishedText({ received: 400 * 1024 * 1024, total: 1000 * 1024 * 1024 })).to.equal('Stopped at 400 MB of 1000 MB.')
+    expect(unfinishedText({ received: 0, total: 0 })).to.equal('Stopped before it began.')
+  })
+
+  it('offers Resume, which downloads it again from where it stopped, and Delete', function () {
+    const page = readFileSync(path.join(PAGES, 'static/js/ai-mesh-settings.js'), 'utf8')
+    const html = readFileSync(path.join(PAGES, 'settings.html'), 'utf8')
+    expect(html).to.include('<div class="setting-row aim-block" id="ai-unfinished-row" hidden>')
+    expect(html).to.include('<div class="aim-subhead">Unfinished downloads</div>')
+    const draw = page.slice(page.indexOf('  function renderUnfinished () {'), page.indexOf('  function actionCell ('))
+    expect(draw).to.include('startDownload(u.repo, u.quant)')
+    expect(draw).to.include('await api.discard(u.id)')
+    // Asked when the section shows, and after a download ends either way.
+    expect(page).to.include('if (event?.done || event?.error) loadUnfinished()')
+    expect(page).to.include('      loadUnfinished()\n      timer = setInterval')
   })
 })
 

@@ -143,6 +143,37 @@ export function workerConfig (all = settings()) {
   }
 }
 
+// Downloads cut off before they were done, such as by quitting. The worker
+// knows them, and the ones on their way, while it runs; while it does not,
+// the models folder tells, without starting it for this.
+const DOWNLOAD_ID = /^(?:[0-9a-f]{64}|\.staging-[0-9a-f]{32})$/
+
+async function unfinishedDownloads () {
+  if (!aiOn() || !builtinOn()) return []
+  if (worker) return call('unfinishedDownloads')
+  const { listUnfinished } = await import('@p2plabs/peer-llm/node')
+  return listUnfinished(path.join(dataDir(), 'models'), { owned: await localModelIds() })
+}
+
+// Deletes what one of them left: only by its id, only a download's folder.
+async function discardDownload (id) {
+  if (!aiOn() || !builtinOn() || typeof id !== 'string' || !DOWNLOAD_ID.test(id)) return false
+  if (worker) return call('discardDownload', id)
+  const { discardUnfinished } = await import('@p2plabs/peer-llm/node')
+  return discardUnfinished(path.join(dataDir(), 'models'), id, { owned: await localModelIds() })
+}
+
+// The ids of the models the index lists, read from it.
+async function localModelIds () {
+  try {
+    const index = JSON.parse(await fs.readFile(path.join(dataDir(), 'models', 'index.json'), 'utf8'))
+    const models = Array.isArray(index) ? index : index?.models
+    return new Set((Array.isArray(models) ? models : []).map((m) => m?.id).filter((id) => typeof id === 'string'))
+  } catch {
+    return new Set()
+  }
+}
+
 async function hasLocalModels () {
   try {
     const index = JSON.parse(await fs.readFile(path.join(dataDir(), 'models', 'index.json'), 'utf8'))
@@ -678,6 +709,8 @@ export function setupAiMeshIpc () {
   handle('ai-mesh-models-download', (spec) => call('download', { repo: String(spec?.repo || ''), quant: String(spec?.quant || '') }))
   handle('ai-mesh-models-cancel', (spec) => call('cancelDownload', { repo: String(spec?.repo || ''), quant: String(spec?.quant || '') }))
   handle('ai-mesh-models-remove', (id) => call('removeModel', String(id || '')))
+  handle('ai-mesh-models-unfinished', () => unfinishedDownloads())
+  handle('ai-mesh-models-discard', (id) => discardDownload(id))
   handle('ai-mesh-models-projector', (id) => call('projector', String(id || '').slice(0, 200)))
   handle('ai-mesh-models-add-projector', (id) => call('addProjector', String(id || '').slice(0, 200)))
   handle('ai-mesh-models-import', async () => {

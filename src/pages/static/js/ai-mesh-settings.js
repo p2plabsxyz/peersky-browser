@@ -624,6 +624,29 @@ export function downloadText (entry) {
   return `${formatBytes(entry.received)} of ${formatBytes(entry.total)}`
 }
 
+// The downloads cut off before they were done that Settings lists: checked,
+// as the engine or the models folder gave them, and not one that is
+// downloading now.
+export function unfinishedRows (list, downloads = new Map()) {
+  if (!Array.isArray(list)) return []
+  const rows = []
+  for (const u of list.slice(0, 50)) {
+    if (!u || typeof u.id !== 'string' || !/^(?:[0-9a-f]{64}|\.staging-[0-9a-f]{32})$/.test(u.id)) continue
+    if (typeof u.repo !== 'string' || !u.repo) continue
+    const quant = typeof u.quant === 'string' ? u.quant : ''
+    if (downloads.has(downloadKey(u.repo, quant))) continue
+    const total = Number.isFinite(u.total) && u.total > 0 ? u.total : 0
+    const received = Number.isFinite(u.received) && u.received > 0 ? Math.min(u.received, total) : 0
+    rows.push({ id: u.id, repo: u.repo, quant, received, total })
+  }
+  return rows
+}
+
+export function unfinishedText (row) {
+  if (!(row?.total > 0)) return 'Stopped before it began.'
+  return `Stopped at ${formatBytes(row.received)} of ${formatBytes(row.total)}.`
+}
+
 // Whether a model on Hugging Face is on this computer already. The store
 // names a model by the SHA-256 of its first file, which Hugging Face lists;
 // without it, by the first file's name.
@@ -793,6 +816,8 @@ function start () {
     plan: null,
     starting: false,
     downloads: new Map(),
+    // Downloads cut off before they were done, as the engine lists them.
+    unfinished: [],
     recommended: null,
     search: null,
     files: new Map(),
@@ -1053,9 +1078,22 @@ function start () {
       toast(`Downloaded ${downloadTitle(before || event)}`)
       refresh(true)
     }
+    // One that ended, either way, may leave an unfinished download or end one.
+    if (event?.done || event?.error) loadUnfinished()
     renderDownloads()
     renderPanel()
     renderModels()
+  }
+
+  let unfinishedRequest = 0
+  function loadUnfinished () {
+    if (!api?.unfinished) return
+    const mine = ++unfinishedRequest
+    api.unfinished().then((list) => {
+      if (mine !== unfinishedRequest) return
+      state.unfinished = Array.isArray(list) ? list : []
+      renderUnfinished()
+    }, () => {})
   }
 
   // Live while the section shows: events, and a fresh status every 5 s.
@@ -1071,6 +1109,7 @@ function start () {
         console.warn('AI mesh events not available:', err)
       }
       refresh(true)
+      loadUnfinished()
       timer = setInterval(() => refresh(), 5000)
     } else {
       for (const off of unsubscribe.splice(0)) {
@@ -1095,6 +1134,7 @@ function start () {
     renderVisibility()
     renderModels()
     renderDownloads()
+    renderUnfinished()
     renderPanel()
     renderApi()
     renderMesh()
@@ -1246,6 +1286,50 @@ function start () {
       button.textContent = failed ? 'Dismiss' : 'Cancel'
     }
     row.hidden = state.downloads.size === 0
+    renderUnfinished()
+  }
+
+  // Unfinished downloads, each with Resume, which picks it up where it
+  // stopped, and Delete, which deletes what came.
+  function renderUnfinished () {
+    const box = $('ai-unfinished')
+    const row = $('ai-unfinished-row')
+    if (!box || !row) return
+    const rows = unfinishedRows(state.unfinished, state.downloads)
+    const signature = JSON.stringify(rows)
+    if (box.dataset.signature !== signature) {
+      box.dataset.signature = signature
+      box.replaceChildren(...rows.map((u) => {
+        const resume = el('button', { type: 'button', class: 'btn btn-primary', text: 'Resume' })
+        resume.addEventListener('click', () => {
+          setText('ai-unfinished-error', '')
+          // Downloading now: it shows there, and is listed here again only
+          // if it stops before it is done.
+          state.unfinished = state.unfinished.filter((x) => x?.id !== u.id)
+          startDownload(u.repo, u.quant)
+        })
+        const remove = el('button', { type: 'button', class: 'btn btn-secondary aim-btn-danger', text: 'Delete' })
+        remove.addEventListener('click', () => discardUnfinished(u))
+        return el('div', { class: 'aim-item' },
+          el('div', { class: 'aim-item-text' },
+            el('div', { class: 'aim-item-title', text: downloadTitle(u) }),
+            el('div', { class: 'aim-item-desc', text: unfinishedText(u) })
+          ),
+          el('div', { class: 'aim-actions' }, resume, remove)
+        )
+      }))
+    }
+    row.hidden = rows.length === 0
+  }
+
+  async function discardUnfinished (u) {
+    setText('ai-unfinished-error', '')
+    try {
+      if (!(await api.discard(u.id))) setText('ai-unfinished-error', 'That download could not be deleted. It may have started again.')
+    } catch (err) {
+      setText('ai-unfinished-error', cleanError(err))
+    }
+    loadUnfinished()
   }
 
   function actionCell (row, onDownload) {
@@ -1705,6 +1789,8 @@ function start () {
     } catch (err) {
       setText('ai-models-error', cleanError(err))
     }
+    // Cancel deletes what came: it is not unfinished either.
+    loadUnfinished()
   }
 
   // Whether a model here can get a file to read pictures: asked once per

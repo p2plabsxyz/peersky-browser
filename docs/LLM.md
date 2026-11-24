@@ -129,8 +129,11 @@ computer whose repository has a picture file it lacks, such as one
 downloaded before PeerSky fetched them, shows Read pictures with that
 file's size; it downloads only that file. Hugging Face is asked about each
 model once. Models that read pictures say Reads pictures. A download cut off by
-quitting PeerSky picks up where it was when it is chosen again, and parts of
-one nobody comes back to are deleted after a week.
+quitting PeerSky, or by an error, is listed under Unfinished downloads with
+how much of it came: Resume picks it up where it stopped, and Delete deletes
+what came. The list is read from the models folder, so it shows without
+starting the engine. Parts of one nobody comes back to are deleted after a
+week.
 
 Use a .gguf file adds a model file already on this computer, or the first
 file of a model in parts. PeerSky reads it once for its SHA-256, which takes

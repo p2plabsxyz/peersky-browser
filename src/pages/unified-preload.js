@@ -988,6 +988,8 @@ try {
         download: (spec) => ipcRenderer.invoke('ai-mesh-models-download', spec),
         cancel: (spec) => ipcRenderer.invoke('ai-mesh-models-cancel', spec),
         remove: (id) => ipcRenderer.invoke('ai-mesh-models-remove', id),
+        unfinished: () => ipcRenderer.invoke('ai-mesh-models-unfinished'),
+        discard: (id) => ipcRenderer.invoke('ai-mesh-models-discard', id),
         projector: (id) => ipcRenderer.invoke('ai-mesh-models-projector', id),
         addProjector: (id) => ipcRenderer.invoke('ai-mesh-models-add-projector', id),
         importModel: () => ipcRenderer.invoke('ai-mesh-models-import'),
