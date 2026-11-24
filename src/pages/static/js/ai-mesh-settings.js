@@ -509,6 +509,32 @@ export function apiAddress (aiMesh) {
   return `http://127.0.0.1:${apiPort(aiMesh)}/v1`
 }
 
+// The address the Local API row shows and Copy copies: where the local API
+// runs now, as the engine says; before it runs, where it will run; and none
+// while the port Settings has could not be used, so no app is sent to
+// another program's port.
+export function apiShownAddress (status, aiMesh) {
+  if (aiMesh?.api === false) return null
+  const running = status?.api?.url
+  if (typeof running === 'string' && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(running)) return `${running}/v1`
+  if (apiProblem(status, aiMesh)) return null
+  return apiAddress(aiMesh)
+}
+
+// The sizes Memory to lend offers besides Auto, in GB: those this computer
+// can lend (what Auto lends, from its capabilities), and the one saved,
+// whatever it is. All of them while that is not known yet.
+const GB = 1024 * 1024 * 1024
+
+export function lendSizes (status, saved = 0) {
+  const memory = status?.local?.memory
+  const most = Number.isFinite(memory?.lend) && memory.lend > 0 ? memory.lend : 0
+  const all = MEMORY_LIMITS.filter((gb) => gb > 0)
+  const sizes = most ? all.filter((gb) => gb * GB <= most) : all
+  if (Number.isInteger(saved) && saved > 0 && !sizes.includes(saved)) sizes.push(saved)
+  return sizes.sort((a, b) => a - b)
+}
+
 // Why the local API is not running on that port, or null.
 export function apiProblem (status, aiMesh) {
   if (aiMesh?.api === false) return null
@@ -906,6 +932,7 @@ function start () {
   function showErrors (errorId) {
     const messages = [...fieldErrors.values()].filter((e) => e.errorId === errorId).map((e) => e.message)
     setText(errorId, messages.join(' '))
+    if (errorId === 'ai-api-error') renderApi()
   }
 
   // The saved aiMesh settings, read once (and again by a save or a status
@@ -1329,12 +1356,14 @@ function start () {
     const on = state.aiMesh.api !== false
     setChecked('ai-api-enabled', on)
     $('ai-api-details').hidden = !on
-    const address = apiAddress(state.aiMesh) || ''
+    const address = apiShownAddress(state.status, state.aiMesh) || ''
     setText('ai-api-url', address)
     $('ai-api-copy').disabled = !address
     setField('ai-api-port', state.aiMesh.apiPort)
     const problem = apiProblem(state.status, state.aiMesh)
-    setText('ai-api-problem', problem || '')
+    // One message at a time: a port typed wrong says so, not the port
+    // before it as well.
+    setText('ai-api-problem', fieldErrors.has('ai-api-port') ? '' : problem || '')
     let note = ''
     if (on && !problem && state.status && !state.status.api?.url) {
       note = state.status.idle ? 'It starts once PeerSky has a model to run.' : 'Not running yet.'
@@ -1476,7 +1505,12 @@ function start () {
     const limit = $('ai-memory-limit')
     if (untouched(limit)) {
       const value = String(m.memoryLimitGB)
-      if (![...limit.options].some((o) => o.value === value)) limit.append(new Option(`${m.memoryLimitGB} GB`, value))
+      // Auto, then only sizes this computer can lend.
+      const sizes = lendSizes(status, m.memoryLimitGB)
+      const wanted = ['0', ...sizes.map(String)]
+      if ([...limit.options].map((o) => o.value).join() !== wanted.join()) {
+        limit.replaceChildren(new Option('Auto', '0'), ...sizes.map((gb) => new Option(`${gb} GB`, String(gb))))
+      }
       if (limit.value !== value) limit.value = value
     }
     setChecked('ai-plugged-in', m.pluggedInOnly)
@@ -1995,7 +2029,7 @@ function start () {
 
   onToggle('ai-api-enabled', 'api', 'ai-api-error')
   onField('ai-api-port', 'apiPort', 'ai-api-error', (raw) => parseNumberField('apiPort', raw))
-  $('ai-api-copy').addEventListener('click', (event) => copyFrom(event.currentTarget, apiAddress(state.aiMesh), 'ai-api-error'))
+  $('ai-api-copy').addEventListener('click', (event) => copyFrom(event.currentTarget, apiShownAddress(state.status, state.aiMesh), 'ai-api-error'))
 
   onToggle('ai-mesh-enabled', 'enabled', 'ai-mesh-error')
   $('ai-mesh-create').addEventListener('click', (event) => create(event.currentTarget))

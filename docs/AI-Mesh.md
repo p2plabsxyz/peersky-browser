@@ -182,7 +182,8 @@ These show while the mesh is on.
 - Lend this computer, on by default, lets the person's other devices run
   requests here and use this computer's memory for split models. Off, this
   computer still uses the mesh but runs nothing for the others.
-- Memory to lend caps what it lends: Auto, or 4 to 128 GB. A model can use
+- Memory to lend caps what it lends: Auto, or 4 to 128 GB, offering only
+  the sizes this computer can lend (a 32 GB Mac: 4, 8 and 16 GB). A model can use
   a graphics card's free memory; on a Mac with Apple silicon, the share of
   memory macOS lets the GPU use; on a computer without a graphics card, the
   free memory. On a Mac and without a graphics card, less 15% (at least

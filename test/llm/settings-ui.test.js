@@ -11,6 +11,8 @@ import {
   actionText,
   apiAddress,
   apiProblem,
+  apiShownAddress,
+  lendSizes,
   applyDownload,
   buildAiMesh,
   checkAiMeshValue,
@@ -672,6 +674,43 @@ describe('Settings, AI: the local API', function () {
     // old one.
     expect(apiProblem({ api: { port: 11435, url: null, error: 'port-in-use' } }, { ...settings, apiPort: 11436 })).to.equal(null)
     expect(apiProblem({ api: { url: null, error: 'port-in-use' } }, { ...settings, apiPort: 11436 })).to.equal('Port 11436 is in use. Choose another port.')
+  })
+
+  // With 28931 taken, the row showed http://127.0.0.1:28931/v1 and Copy gave
+  // apps another program's port.
+  it('shows the address the local API runs on, and none while its port is taken', function () {
+    const running = { api: { port: 12000, url: 'http://127.0.0.1:12000', error: null } }
+    expect(apiShownAddress(running, { ...settings, apiPort: 12000 })).to.equal('http://127.0.0.1:12000/v1')
+    // The engine is the one that knows: the port it really listens on.
+    expect(apiShownAddress(running, { ...settings, apiPort: 12001 })).to.equal('http://127.0.0.1:12000/v1')
+    expect(apiShownAddress({ api: { port: 12001, url: null, error: 'port-in-use' } }, { ...settings, apiPort: 12001 })).to.equal(null)
+    // Not running yet: where it will run.
+    expect(apiShownAddress({ api: { port: 12000, url: null, error: null } }, { ...settings, apiPort: 12000 })).to.equal('http://127.0.0.1:12000/v1')
+    expect(apiShownAddress(null, settings)).to.equal('http://127.0.0.1:11435/v1')
+    expect(apiShownAddress({ api: { url: 'http://evil.example:80' } }, settings)).to.equal('http://127.0.0.1:11435/v1')
+    expect(apiShownAddress(running, { ...settings, api: false })).to.equal(null)
+  })
+
+  it('shows one message at a time: a port typed wrong hides the one about the port before', function () {
+    const page = readFileSync(path.join(PAGES, 'static/js/ai-mesh-settings.js'), 'utf8')
+    expect(page).to.include("setText('ai-api-problem', fieldErrors.has('ai-api-port') ? '' : problem || '')")
+    expect(page).to.include("if (errorId === 'ai-api-error') renderApi()")
+    expect(page).to.include("copyFrom(event.currentTarget, apiShownAddress(state.status, state.aiMesh), 'ai-api-error')")
+  })
+})
+
+describe('Settings, AI: Memory to lend', function () {
+  const GB = 1024 ** 3
+  // A 32 GB Mac offered 64 and 128 GB.
+  it('offers only sizes this computer can lend, and the one saved', function () {
+    const mac = (lend) => ({ local: { memory: { total: 32 * GB, lend } } })
+    expect(lendSizes(mac(22.96 * GB))).to.deep.equal([4, 8, 16])
+    expect(lendSizes(mac(100 * GB))).to.deep.equal([4, 8, 16, 32, 64])
+    expect(lendSizes(mac(2 * GB))).to.deep.equal([])
+    expect(lendSizes(mac(22.96 * GB), 64)).to.deep.equal([4, 8, 16, 64])
+    // Before the engine says: all of them.
+    expect(lendSizes(null)).to.deep.equal([4, 8, 16, 32, 64, 128])
+    expect(lendSizes({ local: { memory: { lend: 'a lot' } } })).to.deep.equal([4, 8, 16, 32, 64, 128])
   })
 })
 
