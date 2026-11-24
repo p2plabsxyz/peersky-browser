@@ -588,7 +588,9 @@ told by the address's shape, a `maps.` host or a path that starts with
 A question about privacy or security ("How secure are you?") goes with a
 few lines of PeerSky's own facts, from PRIVACY.md, true for the way AI is
 set up (`privacy.js`). A small model used to answer as if a company kept
-what it is told, "without your explicit consent".
+what it is told, "without your explicit consent". It is not searched on the
+web, even with the globe on: pages about other apps' security once led a
+small model to say there was no browser called PeerSky.
 
 ## Web search
 
@@ -602,7 +604,8 @@ computer (`peersky:ai-chat:web`). With it on, a question goes as a web search
    math or code never reaches that step, unless its words ask for something
    that changes ("a summary of today's news"): a small model wrote queries
    for a haiku too, then answered from the pages instead of writing it (the
-   AI mesh's `needsNoWeb`). Nor does a question PeerSky's docs answer.
+   AI mesh's `needsNoWeb`). Nor does a question PeerSky's docs answer, or
+   one about privacy, answered from PeerSky's own facts.
 2. DuckDuckGo finds pages for the queries. PeerSky opens the first four,
    without cookies, and only public web pages.
 3. The model answers from what they say, and cites them as [1], [2].

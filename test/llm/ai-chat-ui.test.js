@@ -404,8 +404,8 @@ describe('AI Chat: the page', function () {
     expect(page).to.include('const auto    = !search && searchAvailable() && !fresh && !askFirst;')
     expect(page).to.include('if (auto && webAsk) args.strict = true;')
     expect(page).to.include('const opening = openChatStream(args, webAsk);')
-    // Only a question that memory answers is not searched.
-    expect(page).to.include('const webAsk = (search || auto || fileSearch) && !fromMemory;')
+    // A question that memory or PeerSky's privacy facts answer is not searched.
+    expect(page).to.include('const webAsk = (search || auto || fileSearch) && !fromMemory && !facts;')
     expect(page).to.include("if (auto && chunk.search.step === 'searching' && !turnedOn) {")
     expect(page).to.include("setWebNote(msgEl, 'auto');")
   })
