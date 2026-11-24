@@ -27,6 +27,7 @@
     "test:presence": "mocha \"test/peerchat-presence.test.js\" --timeout 10000",
     "test:badges": "mocha \"test/p2p-app-badges.test.js\" \"test/tab-on-screen.test.js\" \"test/tab-shown.test.js\" --timeout 10000",
     "test:about": "mocha \"test/about-pages.test.js\" --timeout 10000",
+    "test:browsing": "mocha \"test/devtools-dock.test.js\" \"test/error-page.test.js\" \"test/history-suggestions.test.js\" \"test/http-auth.test.js\" \"test/leave-site.test.js\" \"test/linux-keyring.test.js\" \"test/media-sound-notes.test.js\" \"test/mouse-buttons.test.js\" \"test/page-dialogs.test.js\" \"test/popups.test.js\" \"test/raw-text-page.test.js\" \"test/tab-shortcuts.test.js\" \"test/user-agent.test.js\" --timeout 20000 --exit",
     "test:integration": "mocha \"test/integration/**/*.test.js\" --timeout 300000",
     "test:p2pmd:gutter:e2e": "mocha \"test/integration/p2pmd-gutter-sync.e2e.test.js\" --timeout 300000 --exit",
     "test:load:p2pmd": "node ./test/load/p2pmd/run.mjs",
@@ -52,7 +53,7 @@
     "build-all": "electron-builder build -mwl",
     "lint": "standard",
     "lint:fix": "standard --fix",
-    "test:ci": "node test/run-tests.mjs backup p2p p2p:e2e extensions security llm updater perf launch-url url-input zoom tabs about presence badges"
+    "test:ci": "node test/run-tests.mjs backup p2p p2p:e2e extensions security llm updater perf launch-url url-input zoom tabs about presence badges settings browsing"
   },
   "build": {
     "npmRebuild": true,

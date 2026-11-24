@@ -11,6 +11,7 @@
 
 import { expect } from 'chai'
 import { readFileSync, readdirSync, existsSync, statSync } from 'fs'
+import { glob } from 'fs/promises'
 import path from 'path'
 
 const PAGES = path.resolve('src/pages')
@@ -156,5 +157,34 @@ describe('docs/Testing.md', function () {
     const suites = scripts['test:ci'].split(/\s+/).filter((word) => !/^(node|test\/run-tests\.mjs)$/.test(word))
     expect(suites).to.include('llm')
     for (const suite of suites) expect(doc, suite).to.contain(`npm run test:${suite} `)
+  })
+})
+
+// Sixteen test files ran in no CI job: test:ci runs only the suites it names,
+// and a file no suite claimed ran only when every suite was asked for. The
+// integration tests have a CI step of their own.
+describe('the test files CI runs', function () {
+  const scripts = JSON.parse(readFileSync(path.resolve('package.json'), 'utf8')).scripts
+  // As test/run-tests.mjs reads a suite's files from its script.
+  const SPEC_ARGS = /"([^"]+\.test\.js)"|'([^']+\.test\.js)'|(\S+\.test\.js)/g
+  // Paths as glob gives them, with \ on Windows, compared with /.
+  const posix = (file) => path.relative(process.cwd(), path.resolve(file)).split(path.sep).join('/')
+
+  it('includes every test file, in a suite test:ci runs', async function () {
+    const suites = scripts['test:ci'].split(/\s+/).filter((word) => !/^(node|test\/run-tests\.mjs)$/.test(word))
+    const claimed = new Set()
+    for (const suite of suites) {
+      expect(scripts, `test:${suite}`).to.have.property(`test:${suite}`)
+      for (const match of scripts[`test:${suite}`].matchAll(SPEC_ARGS)) {
+        for await (const file of glob(match[1] || match[2] || match[3])) claimed.add(posix(file))
+      }
+    }
+    const left = []
+    for await (const file of glob('test/**/*.test.js')) {
+      const rel = posix(file)
+      if (!rel.startsWith('test/integration/') && !claimed.has(rel)) left.push(rel)
+    }
+    expect(claimed.size).to.be.above(100)
+    expect(left.sort(), 'test files no suite in test:ci runs').to.deep.equal([])
   })
 })

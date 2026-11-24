@@ -6,7 +6,7 @@ Peersky Browser's test suites cover protocol handlers, P2P networking and file s
 
 ```bash
 npm test                    # Every suite + combined tally (~5 min)
-npm run test:ci             # The suites CI runs, all but integration (~4 min)
+npm run test:ci             # The suites CI runs: every test file but the integration tests (~4 min)
 npm run test:p2p            # Protocol handler units (~1 min)
 npm run test:p2p:e2e        # E2E sync (~1-3 min)
 npm run test:backup         # Backup / restore / identity transfer (~15s)
@@ -23,6 +23,7 @@ npm run test:about          # peersky://about and the About links (~1s)
 npm run test:presence       # PeerChat presence (~1s)
 npm run test:badges         # Counts on the home bar's apps, and tabs on screen (~1s)
 npm run test:settings       # Settings every window hears, the default tab layout, P2P data lists (~1s)
+npm run test:browsing       # Pages in tabs: sign-in and page dialogs, popups, Leave site?, error and text pages, keys, mouse buttons, history suggestions, user agent, DevTools dock, media notes, Linux keyring (~1s)
 npm run test:integration    # Real app restarts (~1 min)
 npm run coverage            # Coverage report
 ```
@@ -46,6 +47,11 @@ than counted as zero, and the run exits non-zero naming what failed.
 
 Pass suite names to run a subset: `node test/run-tests.mjs backup llm`.
 
+`test:ci` runs only the suites it names, so a new test file goes in one of
+those suites' scripts in `package.json`. The integration tests are the
+exception: CI runs `test:integration` as a step of its own on Windows and
+macOS. `test:about` fails when a test file is in no suite `test:ci` runs.
+
 Run single test:
 ```bash
 npx mocha test/p2p/ipfs-handler.test.js --timeout 20000
@@ -65,6 +71,7 @@ npx mocha test/p2p/ipfs-handler.test.js --grep "CID norm" --timeout 20000
 - `test/updater/` — Auto-updater states
 - `test/perf/` — Performance regressions (see `test/perf/README.md`)
 - `test/integration/` — Real Electron app restart
+- `test/*.test.js`: tabs, the address bar, zoom, settings and pages in tabs, in the suites `package.json` names for them
 - `test/fixtures/` — Shared fixtures (no specs)
 
 ### Key Components
