@@ -55,6 +55,27 @@ describe('AI Chat: the memory that goes with a question', function () {
     expect(memoryContext(many, 'How do P2PMD rooms sync?', { room: 500 }).length).to.be.at.most(700)
   })
 
+  // Each word looked back for its line, so a long line cost its length for
+  // every word on it: seconds for one entry of 120,000 characters, in
+  // the main process for each question another device asked.
+  it('reads a long line in one pass, and tells names from sentence starts as before', function () {
+    const line = 'Kyoto garden lantern river, '.repeat(4300).slice(0, 120000)
+    const long = [{ appId: 'ai-chat', sessionId: 'long', role: 'user', content: line, ts: '2026-11-19T10:00:00.000Z' }]
+    const started = performance.now()
+    expect(pickMemory(long, 'What did I note about the Kyoto garden?')).to.have.length(1)
+    expect(memoryContext(long, 'What did I note about the Kyoto garden?')).to.include('Kyoto garden')
+    expect(performance.now() - started).to.be.below(500)
+    // A capital inside a sentence makes a name, and one name is enough; at
+    // a line's start, after a list mark or a number, or after a sentence's
+    // end, it does not.
+    const trip = [{ appId: 'ai-chat', sessionId: 'n1', role: 'user', content: 'We went to see the lanterns in Kyoto.', ts: '2026-11-19T10:01:00.000Z' }]
+    expect(memoryContext(trip, 'Tell me about Kyoto')).to.include('lanterns in Kyoto')
+    expect(memoryContext(trip, 'In 2026 Kyoto')).to.include('lanterns in Kyoto')
+    for (const question of ['Kyoto', 'hi\n- Kyoto', '12. Kyoto', 'I saw it. Kyoto', 'I saw it:  Kyoto']) {
+      expect(memoryContext(trip, question), question).to.equal('')
+    }
+  })
+
   it('is what AI Chat sends, picked from the newest entries for the question being answered', function () {
     const page = fs.readFileSync(path.join(APP, 'llm-chat.js'), 'utf8')
     expect(page).to.include("import { appsAsked, asksRecent, meshEntries, memoryContextWith, wantsMemory, withAppEntries } from './memory.js';")
