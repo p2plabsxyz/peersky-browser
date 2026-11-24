@@ -473,8 +473,9 @@ export async function * aiMeshChat (request, { signal } = {}) {
       } else {
         finished = true
         const error = Object.assign(new Error(msg.error?.message || 'AI failed'), { code: msg.error?.code })
-        // As the SDK has it: the plan that found no device, by its cause.
-        if (typeof msg.error?.cause === 'string') error.plan = { cause: msg.error.cause }
+        // As the SDK has it: the plan that found no device, by its cause,
+        // and the devices that have the model but lend nothing now.
+        if (typeof msg.error?.cause === 'string') error.plan = { cause: msg.error.cause, ...(Array.isArray(msg.error.idle) && { idle: msg.error.idle }) }
         throw error
       }
     }

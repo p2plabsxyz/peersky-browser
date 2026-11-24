@@ -50,10 +50,14 @@ it, with how much memory they lend together, such as "3 devices, 96 GB
 together": what this computer has for models and what the others lend, as
 `peer-llm serve` counts it. Then comes each device, this computer first: its
 name, its memory, what it lends (Lends 16 GB in green, or Not lending in
-red), its models, Online on
+red, with why: turned off, on battery, Low Power Mode, too warm, app not
+open, memory is short or no AI engine), its models, Online on
 Wi-Fi when it is reached over the local network or else Online, and the
-round trip to it in milliseconds. A device that is not connected now is
-not listed. The list refreshes every 5 seconds while the section shows,
+round trip to it in milliseconds. A device of the mesh that is not
+connected now shows Offline. When only devices that lend nothing have a
+model, AI Chat and the Model row say which and why, such as "Studio has a
+model but is not lending it now (on battery)." The list refreshes every 5
+seconds while the section shows,
 and when the mesh says something changed. Strangers on the public mesh are
 never listed.
 

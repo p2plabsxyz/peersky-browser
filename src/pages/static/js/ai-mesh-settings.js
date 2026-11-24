@@ -251,6 +251,7 @@ export function planText (plan) {
     case 'no-lenders': return 'No other device lends memory to split this model.'
     case 'no-head': return 'No device that has this model can split it across devices.'
     case 'engine': return 'The devices that lend memory run another version of the AI engine. Update PeerSky on them.'
+    case 'not-lending': return notLendingText(plan.idle)
   }
   switch (plan.reason) {
     case 'no-model': return 'No model yet. Choose Get models to download one.'
@@ -299,6 +300,18 @@ const NOT_LENDING = Object.freeze({
   'no-model': 'no model',
   'no-engine': 'no AI engine'
 })
+
+// No device lends a model, while some of the person's own have one:
+// "Studio has a model but is not lending it now (on battery)."
+export function notLendingText (idle) {
+  const list = (Array.isArray(idle) ? idle : []).filter((d) => d && typeof d.name === 'string').slice(0, 4)
+  const names = list.map((d) => plainName(d.name) || 'A device')
+  if (!names.length) return 'No model yet. Choose Get models to download one.'
+  const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+  const whys = [...new Set(list.map((d) => d.why))]
+  const why = whys.length === 1 && Object.hasOwn(NOT_LENDING, whys[0]) ? ` (${NOT_LENDING[whys[0]]})` : ''
+  return `${who} ${names.length === 1 ? 'has a model but is' : 'have a model but are'} not lending it now${why}.`
+}
 
 // A row in the device list. self: this computer, from the status itself.
 export function describeDevice (peer, { self = false } = {}) {

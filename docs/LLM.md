@@ -798,6 +798,11 @@ A call rejects with a message a page can show:
   bar.` after the person said no.
 - `No model yet. Choose one in Settings > AI / LLMs.` with the built-in
   engine and no model on this computer or in the mesh.
+- `Studio has a model but is not lending it now (on battery).` when only
+  devices that lend nothing now have a model: it names them, and why when
+  they all say the same (turned off, on battery, Low Power Mode, too warm,
+  app not open, memory is short, no AI engine). Settings' Model row says the
+  same.
 - `None of your models can read pictures. Send the question without the
   picture.` when Automatic finds no model for a question with a picture.
 - `This model cannot read pictures. Choose one that can in Settings, or send

@@ -37,6 +37,33 @@ export const NO_VISION_MODEL = 'This model cannot read pictures. Choose one that
 export const DEVICE_LEFT = 'The device running this model left. Get a model on this computer in Settings > AI / LLMs, or try again when it is back.'
 export const TOO_LONG = 'This chat is more than the model can read at once. Start a new chat, or send fewer or shorter files.'
 
+// Why a device lends nothing, in the words of the device list in Settings
+// (ai-mesh-settings.js NOT_LENDING).
+const NOT_LENDING = Object.freeze({
+  off: 'turned off',
+  battery: 'on battery',
+  'low-power': 'Low Power Mode',
+  hot: 'too warm',
+  closed: 'app not open',
+  memory: 'memory is short',
+  'no-engine': 'no AI engine'
+})
+
+/**
+ * No device lends a model, while some of the person's own have one:
+ * "Studio has a model but is not lending it now (on battery)."
+ * @param {Array<{ name: string, why: string|null }>} idle As the mesh found them.
+ */
+export function notLendingText (idle) {
+  const list = (Array.isArray(idle) ? idle : []).filter((d) => d && typeof d.name === 'string').slice(0, 4)
+  const names = list.map((d) => d.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 64) || 'A device') // eslint-disable-line no-control-regex
+  if (!names.length) return NO_MODEL
+  const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+  const whys = [...new Set(list.map((d) => d.why))]
+  const why = whys.length === 1 && Object.hasOwn(NOT_LENDING, whys[0]) ? ` (${NOT_LENDING[whys[0]]})` : ''
+  return `${who} ${names.length === 1 ? 'has a model but is' : 'have a model but are'} not lending it now${why}.`
+}
+
 // How long one answer may take on another device. The SDK's default is ten
 // minutes for the whole answer, however steadily it streams, which cut off
 // long ones such as a page's CSS on a slow model. A device that stops
@@ -113,6 +140,8 @@ export function friendlyMeshError (error) {
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'vision') return new Error(NO_VISION)
   // The model chosen in Settings does not read pictures.
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'no-vision') return new Error(NO_VISION_MODEL)
+  // One of the person's devices has a model but lends nothing now.
+  if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'not-lending') return new Error(notLendingText(error.plan.idle))
   if (error?.code === 'ERR_NO_ROUTE' && /No model to run/.test(error.message || '')) return new Error(NO_MODEL)
   // The device running the answer went away, before or after its first
   // words, and no other device has the model to carry it on. The SDK says
@@ -693,13 +722,17 @@ async function webMediaFor () {
 // Whether no device, this one or a connected one, has a model to run. A
 // plan that fails for another reason, or cannot be made, leaves it to the
 // chat.
+// What to say instead of searching when no model can answer: none here or
+// on the devices that lend, or one only devices that lend nothing now have.
 async function noModelToRun (model) {
   try {
     const { aiMeshPlan } = await aiMesh()
     const plan = await aiMeshPlan(model)
-    return plan?.ok === false && plan.reason === 'no-model' && !plan.cause
+    if (plan?.ok !== false) return null
+    if (plan.cause === 'not-lending') return notLendingText(plan.idle)
+    return plan.reason === 'no-model' && !plan.cause ? NO_MODEL : null
   } catch {
-    return false
+    return null
   }
 }
 
@@ -714,7 +747,8 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   const model = builtin ? modelFor(event, args, settings) : undefined
   // With no model to answer, nothing goes to DuckDuckGo: the chat stops
   // here with what it would say after the search.
-  if (builtin && await noModelToRun(model)) return Promise.reject(new Error(NO_MODEL))
+  const noModel = builtin ? await noModelToRun(model) : null
+  if (noModel) return Promise.reject(new Error(noModel))
   // The queries: a short reply, with thinking off. A wait for another
   // answer to finish shows in AI Chat as it would for the answer.
   let tell = null

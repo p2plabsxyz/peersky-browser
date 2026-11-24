@@ -72,7 +72,21 @@ function errorOf (err) {
   const out = { message: err?.message || String(err), code: err?.code || 'ERR_AI_MESH' }
   // Why no device could run it, when the mesh says more than its message.
   if (typeof err?.plan?.cause === 'string') out.cause = err.plan.cause
+  const idle = idleOf(err?.plan)
+  if (idle) out.idle = idle
   return out
+}
+
+// The person's devices that have the model but lend nothing now, and why,
+// as the mesh found them (plan.cause 'not-lending'): names and reasons only.
+const IDLE_WHY = new Set(['off', 'battery', 'low-power', 'hot', 'closed', 'memory', 'no-engine'])
+function idleOf (plan) {
+  if (plan?.cause !== 'not-lending' || !Array.isArray(plan.idle)) return null
+  const out = plan.idle.slice(0, 4).map((d) => ({
+    name: typeof d?.name === 'string' ? d.name.slice(0, 64) : '',
+    why: IDLE_WHY.has(d?.why) ? d.why : null
+  }))
+  return out.length ? out : null
 }
 
 // What Settings and PeerSky's pages read of a plan's route. A plan that
@@ -377,6 +391,8 @@ async function call (method, args = []) {
         estimate: plan.estimate || null,
         need: plan.need ? { total: plan.need.total } : null
       }
+      const idle = idleOf(plan)
+      if (idle) out.idle = idle
       if (plan.choice) out.elsewhere = elsewhere(mesh)
       return out
     }

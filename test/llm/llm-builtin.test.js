@@ -811,6 +811,23 @@ describe('window.llm on the built-in engine', function () {
     expect((await rejection(handlers['llm-chat'](own, { messages }))).message).to.equal('The connected devices do not have the 18.2 GB this model needs')
   })
 
+  it('names the device that has a model but lends nothing now, and why, instead of no model', async function () {
+    const mesh = fakeMesh()
+    mesh.chunks = []
+    mesh.error = Object.assign(new Error('Studio has a model but is not lending it now: it is on battery'), { code: 'ERR_NO_ROUTE', plan: { cause: 'not-lending', idle: [{ name: 'Studio', why: 'battery' }] } })
+    const { handlers, module } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    expect((await rejection(handlers['llm-chat'](own, { messages }))).message).to.equal('Studio has a model but is not lending it now (on battery).')
+    // Before a web search too: nothing goes to the web.
+    mesh.plan = { ok: false, reason: 'no-model', cause: 'not-lending', idle: [{ name: 'Studio', why: 'off' }, { name: 'Laptop', why: 'off' }], model: null }
+    expect((await rejection(handlers['llm-search-stream'](own, { messages }))).message).to.equal('Studio and Laptop have a model but are not lending it now (turned off).')
+    // Reasons that differ, or one it does not know, are left out; a name
+    // keeps to one line.
+    expect(module.notLendingText([{ name: 'Studio', why: 'battery' }, { name: 'Pi', why: 'off' }])).to.equal('Studio and Pi have a model but are not lending it now.')
+    expect(module.notLendingText([{ name: 'Evil\nName', why: 'on fire' }])).to.equal('Evil Name has a model but is not lending it now.')
+    expect(module.notLendingText([])).to.equal(module.NO_MODEL)
+  })
+
   it('is there whenever AI is on, and stays quiet while it is off', async function () {
     const { handlers, env, mesh } = await loadLLM()
     expect(await handlers['llm-supported'](pageEvent(SITE))).to.equal(true)

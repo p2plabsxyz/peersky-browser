@@ -430,6 +430,9 @@ describe('Settings, AI: models', function () {
     expect(planText({ ok: false, reason: 'not-enough-memory', cause: 'no-head' })).to.equal('No device that has this model can split it across devices.')
     expect(planText({ ok: false, reason: 'not-enough-memory', cause: 'engine' })).to.equal('The devices that lend memory run another version of the AI engine. Update PeerSky on them.')
     expect(planText({ ok: false, reason: 'not-enough-memory', cause: 'memory', need: { total: 40 * GiB } })).to.equal('Your devices do not have the 40 GB this model needs.')
+    // A device of the person's has a model and lends nothing now.
+    expect(planText({ ok: false, reason: 'no-model', cause: 'not-lending', idle: [{ name: 'Studio', why: 'battery' }] })).to.equal('Studio has a model but is not lending it now (on battery).')
+    expect(planText({ ok: false, reason: 'no-model', cause: 'not-lending', idle: [{ name: 'Studio', why: 'off' }, { name: 'Pi', why: 'off' }] })).to.equal('Studio and Pi have a model but are not lending it now (turned off).')
   })
 
   it('says when the model would run from disk, where no device has the memory for it', function () {
