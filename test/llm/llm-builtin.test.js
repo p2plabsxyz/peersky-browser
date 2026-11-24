@@ -839,6 +839,15 @@ describe('window.llm on the built-in engine', function () {
     expect(env.settings.llm.enabled).to.equal(true)
   })
 
+  it('tests the connection for the Settings page alone', async function () {
+    const { handlers } = await loadLLM()
+    for (const url of [OWN, SITE, 'peersky://settings-evil/', 'peersky://myapps/settings/', 'file:///tmp/settings.html']) {
+      expect(await handlers['llm-test-connection'](pageEvent(url)), url).to.deep.equal({ success: false, error: 'Forbidden' })
+    }
+    // The Settings page gets the server's list (none here: nothing listens).
+    expect(await handlers['llm-test-connection'](pageEvent('peersky://settings/llm'))).to.deep.equal({ success: true, models: [] })
+  })
+
   it('keeps the engine and model when a Settings page that knows only five fields saves', async function () {
     const { handlers, env, mesh } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
     const saved = { enabled: true, baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: true }

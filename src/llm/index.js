@@ -568,6 +568,9 @@ ipcMain.handle('llm-update-settings', async (event, newSettings) => {
 })
 
 ipcMain.handle('llm-test-connection', async (event) => {
+  // Settings alone, as the switch and the server are: it lists the server's
+  // models and reaches the server PeerSky is set to use.
+  if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) return { success: false, error: 'Forbidden' }
   try {
     const settings = settingsManager.settings || {}
     if (!settings.llm?.enabled) {
