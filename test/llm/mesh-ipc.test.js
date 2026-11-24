@@ -1022,17 +1022,22 @@ describe('the AI mesh in the main process', function () {
       expect(m.env.shared).to.have.length(1)
     })
 
-    it('asks the other devices only through a worker already running, and never starts one for it', async function () {
-      const on = { llm: { enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true }, aiMesh: { ...AI_MESH_DEFAULTS, enabled: true } }
+    it('asks the other devices only with its own switch on, through a worker already running, and never starts one for it', async function () {
+      const on = { llm: { enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true, meshMemory: true }, aiMesh: { ...AI_MESH_DEFAULTS, enabled: true } }
       const m = await loadMesh({ settings: on, answers: { askMemory: (args) => ({ items: [{ text: args.query, device: { id: 'b'.repeat(64), name: 'Studio' } }], devices: [] }) } })
       expect(await m.mesh.aiMeshAskMemory('what did I do')).to.deep.equal({ items: [], devices: [] })
       expect(m.forks).to.have.length(0)
       await m.mesh.warmupAiMesh()
       const got = await m.mesh.aiMeshAskMemory('x'.repeat(900))
       expect(got.items[0].text).to.have.length(500)
-      // AI off: nothing is asked.
-      m.env.settings = { ...on, llm: { ...on.llm, enabled: false } }
-      expect(await m.mesh.aiMeshAskMemory('what did I do')).to.deep.equal({ items: [], devices: [] })
+      // Its own switch off: out of the pool, so nothing is asked.
+      m.env.settings = { ...on, llm: { ...on.llm, meshMemory: false } }
+      expect(await m.mesh.aiMeshAskMemory('what did I do')).to.deep.equal({ items: [], devices: [], reason: 'off' })
+      // AI off, or LLM Memory off: nothing is asked.
+      for (const llm of [{ ...on.llm, enabled: false }, { ...on.llm, memoryEnabled: false }]) {
+        m.env.settings = { ...on, llm }
+        expect(await m.mesh.aiMeshAskMemory('what did I do')).to.deep.equal({ items: [], devices: [], reason: 'off' })
+      }
       expect(m.calls('askMemory')).to.have.length(1)
     })
   })

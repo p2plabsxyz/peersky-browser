@@ -845,8 +845,11 @@ incognito window keeps nothing in it, and Reset P2P Data deletes it.
 AI Chat gives a question only the past prompts and answers that bear on
 it: an exchange that shares two words that say what it is about with the
 question, or a name ("Kyoto", "P2PMD"), or one word when the question
-points back ("what did I say about..."), at most four exchanges and 2,400
-characters (`src/pages/p2p/ai-chat/memory.js`). It used to send the newest
+points back ("what did I say about...", "which rivers did I ask about?",
+or one that names another device: "on my Studio", "from my phone"), at
+most four exchanges and 2,400 characters
+(`src/pages/p2p/ai-chat/memory.js`). A question and its answer are one
+exchange, also when an older AI Chat kept them at different times. It used to send the newest
 entries with every question, and a small model took them for the subject:
 "Help me pick a gift" was asked to choose between P2PMD and PeerChat.
 A question that names an app (P2PMD, PeerPad, AI Chat) gets that app's
@@ -860,6 +863,13 @@ out). P2PMD's work rarely says "P2PMD", so none of it was picked, and the
 model said it had no access to the notes; given the newest work among older
 ones, or with the P2PMD docs, Qwen3.5 0.8B named an older one or the docs.
 The chat being answered is left out: its messages go with the question.
+
+AI Chat keeps a question in memory with its answer, never before, and both
+with one time, so memory sees one exchange (`keepQuestions` in
+`llm-chat.js`, `questionsToKeep` in `memory.js`). A question that gets no
+answer, as with no model yet, an error or a stop before any word, is not
+kept. Messages sent while an answer comes go with the next one. A Retry
+that answers it later keeps it then.
 
 ### `window.llmMemory`
 
@@ -930,30 +940,38 @@ await window.llmMemory.clear({ sessionId: 'abc123' })
 ### Memory on your other devices
 
 Share memory with my meshes (Settings > AI / LLMs, under Enable LLM Memory,
-off by default) lets the person's other devices in the AI mesh ask what
-this computer remembers: a phone can answer "what did I work on in P2PMD on
-my Mac?". It is the SDK's mesh memory ([sdk.md in
+off by default) puts this computer in a pool with the person's other
+devices in the AI mesh that have it on too: they can read what this
+computer remembers, and AI Chat here reads theirs. A phone can answer "what
+did I work on in P2PMD on my Mac?", and this computer the same of the
+phone. Any device can ask, but only while its own switch is on: off, a
+device neither shares nor asks. It is the SDK's mesh memory ([sdk.md in
 peer-llm](https://github.com/p2plabsxyz/peer-llm/blob/main/docs/sdk.md#mesh-memory)),
 not the memory a computer lends to run models. It shows only while AI and
-LLM Memory are on, and shares only while the AI mesh is on too; turning
-memory off turns it off. The line under it says which meshes and devices
-can read it, offline ones included, and that a device given one of those
-codes can too.
+LLM Memory are on, and works only while the AI mesh is on too; turning
+memory off turns it off. The line under it says both ways, names the
+meshes, the devices that have it on now, and that a device given one of
+those codes can read it too.
 
 - **What is shared.** A question from another device gets what the same
   question here would get of memory (`pickMemory` in
-  `src/pages/p2p/ai-chat/memory.js`): at most four exchanges, each prompt
-  and answer cut to 1,200 characters, read from `llm.json` when it is asked,
-  so Clear memory clears what is shared. The main process answers; the
+  `src/pages/p2p/ai-chat/memory.js`), except that it is a recall, so one
+  word it shares is enough (`peer-llm recall rivers` finds "Name three
+  rivers."): at most four exchanges, whole, a question always with its
+  answer and both with one time, each prompt and answer cut to 1,200
+  characters, read from `llm.json` when it is asked, so Clear memory clears
+  what is shared. The main process answers; the
   worker only carries the question (`memory-search` in `src/llm/mesh.js`,
   `sharedMemory` in `src/llm/memory.js`).
-- **Who can ask.** Only the devices of this computer's private meshes, never
-  the public mesh, within the SDK's limits: 500 characters a question, 12
-  questions a minute from one device, 4 seconds to answer. Turned off, it
-  stops answering at once, a question it is looking up included.
-- **Asking.** AI Chat asks the devices that share their memory with this
-  computer when it builds a question's memory (`window.llmMemory.fromDevices`,
-  `llm-memory-devices`), only for a question memory may answer
+- **Who can ask.** Only the devices of this computer's private meshes that
+  have it on too, never the public mesh, within the SDK's limits: 500
+  characters a question, 12 questions a minute from one device, 4 seconds to
+  answer. Turned off, it stops answering at once, a question it is looking
+  up included.
+- **Asking.** With the switch on, AI Chat asks the devices in the pool with
+  this computer when it builds a question's memory
+  (`window.llmMemory.fromDevices`, `llm-memory-devices`), only for a
+  question memory may answer
   (`wantsMemory`), waiting at most 3 seconds. Their entries are picked
   with this computer's own, each line marked with the device (`[p2pmd on
   Studio 2026-11-22T05:57] user: "..."`) and its text quoted as one JSON
@@ -962,8 +980,8 @@ codes can too.
   was on, and quotes its words as JSON strings too. "From what Studio remembers" shows above an answer that used
   them. Nothing they send is saved: only the question and the answer go in
   memory, as with any chat. Nothing is asked with AI off, memory off, the AI
-  mesh off, or from an incognito window, and the worker is never started
-  for it.
+  mesh off, the switch off (`mesh_memory_off`), or from an incognito window,
+  and the worker is never started for it.
 
 ### Reusable history component
 

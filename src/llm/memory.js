@@ -47,9 +47,10 @@ function isMemoryEnabled () {
   return !!(settingsManager.settings?.llm?.memoryEnabled)
 }
 
-// Mesh memory: what this computer remembers, for the person's other devices
-// in the AI mesh to read. Only with AI on, LLM Memory on, the AI mesh on and
-// "Share memory with my meshes" on: off by default.
+// Mesh memory, a pool: with it on, the person's other devices in the AI mesh
+// that have it on too read what this computer remembers, and AI Chat here
+// reads theirs. Only with AI on, LLM Memory on, the AI mesh on and "Share
+// memory with my meshes" on: off by default. Off, it neither shares nor asks.
 export function meshMemoryOn (all = settingsManager.settings) {
   const llm = all?.llm
   return llm?.enabled === true && llm.memoryEnabled === true && llm.meshMemory === true && all.aiMesh?.enabled === true
@@ -207,9 +208,10 @@ ipcMain.handle('llm-memory-enabled', async (event) => {
 })
 
 // What the person's other devices in the AI mesh remember about a question,
-// from those that share it with this computer: { items: [{ text, role, app,
+// from those in the pool with this computer: { items: [{ text, role, app,
 // at, device: { id, name } }] }. Nothing is asked with AI off, memory off,
-// the AI mesh off or from an incognito window, and nothing of it is saved.
+// the AI mesh off, "Share memory with my meshes" off (this computer is then
+// out of the pool) or from an incognito window, and nothing of it is saved.
 ipcMain.handle('llm-memory-devices', async (event, opts = {}) => {
   assertOwnPage(event)
   const all = settingsManager.settings || {}
@@ -217,6 +219,7 @@ ipcMain.handle('llm-memory-devices', async (event, opts = {}) => {
   if (!isMemoryEnabled()) return { items: [], reason: 'memory_disabled' }
   if (event.sender.session === getIncognitoSession()) return { items: [], reason: 'incognito' }
   if (all.aiMesh?.enabled !== true) return { items: [], reason: 'mesh_off' }
+  if (all.llm?.meshMemory !== true) return { items: [], reason: 'mesh_memory_off' }
   const question = opts && typeof opts.question === 'string' ? opts.question.slice(0, 4000) : ''
   try {
     const { aiMeshAskMemory } = await import('./mesh.js')

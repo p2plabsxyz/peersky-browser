@@ -1062,31 +1062,41 @@ describe('Settings, AI: the llm settings settings.js saves', function () {
     expect(errors).to.deep.equal([])
   })
 
-  it('says which meshes and devices can read what this computer remembers', function () {
+  it('says both ways which meshes and devices share what they remember with this computer', function () {
     const status = {
       running: true,
       meshes: [{ id: 'a'.repeat(64), name: 'Home' }, { id: 'b'.repeat(64), name: 'Club' }],
       meshMemory: {
         share: true,
+        pool: true,
         readers: {
           meshes: [{ id: 'a'.repeat(64), name: 'Home' }, { id: 'b'.repeat(64), name: 'Club' }],
-          devices: [{ id: 'c'.repeat(64), name: 'iPhone', online: true }, { id: 'd'.repeat(64), name: '\u202eStudio', online: false }]
+          devices: [
+            { id: 'c'.repeat(64), name: 'iPhone', online: true, pool: true },
+            { id: 'd'.repeat(64), name: '\u202eStudio', online: true, pool: true },
+            // Its own switch off, or offline: not in the pool now.
+            { id: 'e'.repeat(64), name: 'Laptop', online: true, pool: false },
+            { id: 'f'.repeat(64), name: 'Tablet', online: false, pool: false }
+          ]
         }
       }
     }
-    expect(meshMemoryText({ on: true, meshOn: true, status })).to.equal('The devices in Home and Club can read what this computer remembers of your chats with AI: iPhone and Studio (offline). So can any device you give one of those codes.')
-    expect(meshMemoryText({ on: false, meshOn: true, status })).to.equal('Off. On, the devices in Home and Club can ask what this computer remembers of your chats with AI: iPhone and Studio (offline).')
-    expect(meshMemoryText({ on: true, meshOn: false, status })).to.match(/^Turn on the AI mesh below first/)
+    expect(meshMemoryText({ on: true, meshOn: true, status })).to.equal('Your devices in Home and Club that have this on too can read what this computer remembers of your chats with AI, and AI Chat here reads theirs. So can any device you give one of those codes. iPhone and Studio have it on now.')
+    expect(meshMemoryText({ on: false, meshOn: true, status })).to.equal('Off. With it on, your devices in Home and Club that have it on too can read what this computer remembers of your chats with AI, and AI Chat here reads theirs. iPhone and Studio have it on now.')
+    const one = { ...status, meshMemory: { ...status.meshMemory, readers: { ...status.meshMemory.readers, devices: status.meshMemory.readers.devices.slice(1) } } }
+    expect(meshMemoryText({ on: true, meshOn: true, status: one })).to.match(/ Studio has it on now\.$/)
+    expect(meshMemoryText({ on: true, meshOn: false, status })).to.equal('Turn on the AI mesh below first. Then your devices in it that have this on too can read what this computer remembers of your chats with AI, and AI Chat here reads theirs.')
     expect(meshMemoryText({ on: true, meshOn: true, status: { running: true, meshes: [], meshMemory: { readers: { meshes: [], devices: [] } } } })).to.equal('Create or join a mesh below first.')
-    expect(meshMemoryText({ on: true, meshOn: true, status: { idle: true } })).to.equal('Shared with your meshes once the AI mesh is running.')
-    // Only one mesh and no device yet.
-    expect(meshMemoryText({ on: true, meshOn: true, status: { running: true, meshMemory: { readers: { meshes: [{ id: 'a'.repeat(64), name: '' }], devices: [] } } } })).to.equal('The devices in Your mesh can read what this computer remembers of your chats with AI. So can any device you give one of those codes.')
+    expect(meshMemoryText({ on: true, meshOn: true, status: { idle: true } })).to.equal('Once the AI mesh is running, your devices in it that have this on too can read what this computer remembers, and AI Chat here reads theirs.')
+    expect(meshMemoryText({ on: false, meshOn: true, status: { idle: true } })).to.equal('With it on, your devices in the AI mesh that have it on too can read what this computer remembers of your chats with AI, and AI Chat here reads theirs.')
+    // Only one mesh and no device in the pool yet.
+    expect(meshMemoryText({ on: true, meshOn: true, status: { running: true, meshMemory: { readers: { meshes: [{ id: 'a'.repeat(64), name: '' }], devices: [{ id: 'e'.repeat(64), name: 'Laptop', online: true, pool: false }] } } } })).to.equal('Your devices in Your mesh that have this on too can read what this computer remembers of your chats with AI, and AI Chat here reads theirs. So can any device you give one of those codes.')
     // The row, its switch and its line are in the page, off by default.
     const html = read('settings.html')
     expect(html).to.match(/<div class="setting-row aim-toggle-row" id="llm-mesh-memory-row" hidden>/)
     expect(html).to.include('<div>Share memory with my meshes</div>')
     expect(html).to.match(/<input type="checkbox" id="llm-mesh-memory" class="toggle-input" aria-label="Share memory with my meshes">/)
-    expect(html).to.include('id="llm-mesh-memory-hint" role="status"')
+    expect(html).to.include('id="llm-mesh-memory-hint" role="status">With it on, your devices in the AI mesh that have it on too can read what this computer remembers of your chats with AI, and AI Chat here reads theirs.</div>')
   })
 
   it('still says what the other server\'s model takes when Settings opens on it', async function () {

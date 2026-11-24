@@ -223,16 +223,16 @@ LLMs, it keeps no more, and Reset P2P Data deletes what it kept. Incognito
 windows keep none.
 
 Share memory with my meshes is off until you turn it on, under AI memory.
-With it on and the AI mesh on, the devices in your meshes can ask this
-computer what it remembers about a question, and get the few past prompts
-and answers that bear on it. Settings says which meshes and devices can.
-Anyone you give one of those meshes' codes can join and ask too, and a
-stranger on the public mesh never can. Turned off, it stops at once.
-While AI memory is on, AI Chat sends your question to the devices of your
-meshes that share their memory with this computer, so they can look, and
-uses what they send for the answer, saying which device it came from. What
-they send is not kept; your question and the answer are kept as any chat
-is. An incognito window asks none of them.
+It works both ways. With it on and the AI mesh on, the devices in your
+meshes that have it on too can ask this computer what it remembers about a
+question, and get the few past prompts and answers that bear on it, and AI
+Chat here sends your question to them, so they can look, and uses what they
+send for the answer, saying which device it came from. Settings says which
+meshes and devices. Anyone you give one of those meshes' codes can join and
+ask too, and a stranger on the public mesh never can. Turned off, this
+computer shares nothing and asks no one, at once. What the other devices
+send is not kept; your question and the answer are kept as any chat is. An
+incognito window asks none of them.
 
 AI Chat makes pictures, writes down what you say and reads answers out loud on
 your computer, with models on your computer. With the AI mesh on, a picture

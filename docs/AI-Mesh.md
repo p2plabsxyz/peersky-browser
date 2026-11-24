@@ -368,9 +368,10 @@ change applies from the next request, Context length aside.
   sealed with the system's safe storage. The worker asks for them by name.
 - A device's list of models is only its word: a member, or a stranger,
   can answer with another model than the one it names.
-- Mesh memory, what a device remembers of chats with AI, goes to other
-  devices only from one where Share memory with my meshes is on, only to the
-  devices of its private meshes, never to the public mesh. What another
+- Mesh memory, what a device remembers of chats with AI, is a pool: it goes
+  only between devices where Share memory with my meshes is on, both the one
+  that has it and the one that asks, only in their private meshes, never to
+  the public mesh. A device with it off neither shares nor asks. What another
   device sends is put in a prompt as quoted notes from that device, never as
   instructions ([Memory on your other devices](LLM.md#memory-on-your-other-devices)).
 

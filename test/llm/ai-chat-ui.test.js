@@ -466,7 +466,8 @@ describe('AI Chat: the page', function () {
     expect(page).to.include("if (controller.signal.aborted || errorText(err) === 'Stopped') {\n      setBubble(bubble, answer.trim() ? withSources(answer, sources) : '', true);\n      if (me.reason !== 'restart') setStopped(msgEl, 'stop');")
     // Stop part way: the words stay, marked stopped, and still go to memory.
     expect(page).to.include("} else if (controller.signal.aborted && me.reason !== 'restart' && !repeated) {\n      // Stopped part way: what was written stays, and says it was stopped.\n      setStopped(msgEl, 'stop');")
-    expect(page).to.include("if (answer.trim() && me.reason !== 'restart') await saveToMemory('assistant', withSources(answer, sources), sessionId,")
+    expect(page).to.include("if (answer.trim() && me.reason !== 'restart') {\n      // The questions it answers go to memory with it, at its time: never")
+    expect(page).to.include("await saveToMemory('assistant', withSources(answer, sources), sessionId,")
     // What is written so far is kept while it comes, and as the page goes.
     expect(page).to.include("if (run && run.msgEl === m) {\n    rec.content = typeof bubble?._raw === 'string' ? bubble._raw : '';\n    rec.stopped = 'stop';")
     expect(page).to.include("window.addEventListener('pagehide', () => {\n  if (!run) return;\n  try {\n    if (run.sessionId === currentSessionId) saveMsgsToLS();")

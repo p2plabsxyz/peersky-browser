@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MEMORY_APPS, RELEVANT_CHARS, RELEVANT_EXCHANGES, SHARED_ITEMS, appsAsked, asksRecent, memoryContext, memoryContextWith, meshEntries, pickMemory, wantsMemory, withAppEntries } from '../../src/pages/p2p/ai-chat/memory.js'
+import { MEMORY_APPS, RELEVANT_CHARS, RELEVANT_EXCHANGES, SHARED_ITEMS, appsAsked, asksRecent, memoryContext, memoryContextWith, meshEntries, pickMemory, pointsBack, questionsToKeep, wantsMemory, withAppEntries } from '../../src/pages/p2p/ai-chat/memory.js'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p/ai-chat')
 
@@ -78,7 +78,7 @@ describe('AI Chat: the memory that goes with a question', function () {
 
   it('is what AI Chat sends, picked from the newest entries for the question being answered', function () {
     const page = fs.readFileSync(path.join(APP, 'llm-chat.js'), 'utf8')
-    expect(page).to.include("import { appsAsked, asksRecent, meshEntries, memoryContextWith, wantsMemory, withAppEntries } from './memory.js';")
+    expect(page).to.include("import { appsAsked, asksRecent, meshEntries, memoryContextWith, pointsBack, questionsToKeep, wantsMemory, withAppEntries } from './memory.js';")
     expect(page).to.include("await buildMemoryContext(sessionId, info?.contextTokens, [answering ? turns.before : '', question].filter(Boolean).join('\\n'))")
     expect(page).to.not.include("The user\\'s recent activity across PeerSky apps")
   })
@@ -164,7 +164,7 @@ describe('AI Chat: memory for the last work, and for an app by name', function (
     expect(page).to.include('window.llmMemory.list({ appId, limit: APP_LOOKBACK })')
     expect(page).to.include('return memoryContextWith(merged, question, { room, sessionId });')
     // Without PeerSky's docs on the app it names, which led the model away.
-    expect(page).to.include('const fromMemory = !!memCtx && asksRecent(question);')
+    expect(page).to.include('const fromMemory = !!memCtx && (asksRecent(question) || pointsBack(question));')
     expect(page).to.include('if (fromMemory) args.docs = false;')
   })
 })
@@ -186,12 +186,15 @@ describe('AI Chat: memory shared between the person\'s devices', function () {
     expect(pickMemory(entries, 'hi')).to.deep.equal([])
     // '' asks for the newest.
     expect(pickMemory(entries, '').map((i) => i.app)).to.deep.equal(['ai-chat', 'ai-chat', 'p2pmd', 'p2pmd'])
-    // At most so many, each cut short.
+    // At most so many, whole exchanges, the newest kept, each cut short.
     const many = []
     for (let i = 0; i < 30; i++) many.push(...exchange('p2pmd', `P2PMD note ${i} ` + 'x'.repeat(3000), 'done', i))
     const kept = pickMemory(many, 'my latest P2PMD note', { limit: 3 })
-    expect(kept.length).to.equal(3)
+    expect(kept.map((i) => i.role)).to.deep.equal(['user', 'assistant'])
+    expect(kept[0].text).to.match(/^P2PMD note 29 /)
     expect(kept.every((i) => i.text.length <= 1200)).to.equal(true)
+    // One exchange longer than the limit: its first items.
+    expect(pickMemory(many, 'my latest P2PMD note', { limit: 1 }).map((i) => i.role)).to.deep.equal(['user'])
     expect(pickMemory(many, 'my latest P2PMD note').length).to.be.at.most(SHARED_ITEMS)
     // What came from other devices is never passed on.
     expect(pickMemory(meshEntries([{ text: 'P2PMD from elsewhere', role: 'user', app: 'p2pmd', at: 1, device: { id: 'a', name: 'Studio' } }]), 'P2PMD')).to.deep.equal([])
@@ -273,5 +276,112 @@ describe('AI Chat: memory shared between the person\'s devices', function () {
     // An incognito chat asks no device.
     expect(page).to.match(/if \(!memoryEnabled \|\| !window\.llmMemory \|\| isIncognito\(sessionId\)\) return none;\n {2}try \{\n {4}const \[recent, shared\]/)
     expect(page).to.include("note.textContent = 'From what ' + names.join(' and ') + ' remembers';")
+  })
+})
+
+// A question went to memory when it was sent, so one asked with no model yet
+// stayed there with no answer. Now it goes with its answer, or not at all.
+describe('AI Chat: a question is kept in memory only with its answer', function () {
+  const user = (kept = false) => ({ role: 'user', kept })
+  const answer = { role: 'assistant' }
+
+  it('keeps the questions an answer answers, the ones memory does not have yet', function () {
+    expect(questionsToKeep([user()])).to.deep.equal([0])
+    // Sent while the last answer came: the next answer takes them together.
+    expect(questionsToKeep([user(true), answer, user(), user()])).to.deep.equal([2, 3])
+    // One memory has already (kept before, or by an older PeerSky) is not
+    // kept again, as with a Retry of an answer.
+    expect(questionsToKeep([user(true), answer, user(true)])).to.deep.equal([])
+  })
+
+  it('never keeps a question that got no answer, as with no model yet', function () {
+    // The first got an error in place of an answer; the second is answered.
+    expect(questionsToKeep([user(), answer, user()])).to.deep.equal([2])
+    // Stopped before any word: the stopped answer stays in the chat, and
+    // the question before it is never kept.
+    expect(questionsToKeep([user(), answer])).to.deep.equal([])
+    // Retry took the failed answer away: the question goes with the new one.
+    expect(questionsToKeep([user(), answer, user()].slice(0, 1))).to.deep.equal([0])
+    for (const odd of [null, undefined, 'x', {}, [null], [{ role: 'user' }], [{ role: 'user', kept: 'no' }]]) expect(questionsToKeep(odd), JSON.stringify(odd)).to.deep.equal([])
+  })
+
+  it('is what AI Chat does: nothing at send, the questions just before the answer, at its time', function () {
+    const page = fs.readFileSync(path.join(APP, 'llm-chat.js'), 'utf8')
+    // Sending, and words joining a spoken question, keep nothing yet.
+    expect(page.match(/saveToMemory\('user'/g)).to.have.length(1)
+    expect(page).to.include('msgEl._files = files.flatMap(f => f.items);\n    // Memory keeps it with its answer, once one comes (keepQuestions): a\n    // question nothing answered, as with no model yet, is not kept.\n    msgEl._unkept = true;')
+    expect(page).to.include('// Memory keeps the question as it was asked in the end, with the answer\n  // that comes now (keepQuestions).\n  msgEl._unkept = true;')
+    // The answer keeps them, then itself, with one time for both.
+    expect(page).to.include("if (answer.trim() && me.reason !== 'restart') {\n      // The questions it answers go to memory with it, at its time: never\n      // before, so one that got no answer, as with no model yet, is not kept.\n      const ts = new Date().toISOString();\n      keptQuestions = await keepQuestions(chat, sessionId, ts);\n      await saveToMemory('assistant', withSources(answer, sources), sessionId, { model: msgEl._media?.model || route?.model || modelName(), route, web: msgEl._webNote, ts });")
+    expect(page).to.include('const picked = questionsToKeep(chat.map(m => ({ role: m.dataset.role, kept: !m._unkept })));')
+    expect(page).to.include("await saveToMemory('user', bubbleText(m.querySelector('.msg-bubble')), sessionId, { files: (m._attached || []).map(f => f.name), ts });")
+    expect(page).to.include('const entry = { appId: APP_ID, sessionId, role, content, model, ts: ts || new Date().toISOString() };')
+    // A chat kept on this computer knows which questions memory still
+    // lacks, after a reload and in a chat left while its answer came.
+    expect(page).to.include('if (m._unkept) rec.unkept = true;')
+    expect(page).to.include("if (role === 'user' && extra?.unkept === true) div._unkept = true;")
+    expect(page).to.include('if (keptQuestions) for (const r of records) delete r.unkept;')
+    expect(page).to.include('else saveAnswerTo(sessionId, msgEl, keptQuestions);')
+  })
+})
+
+// What the multi-device tester found: a one-word recall found nothing, a
+// question came back without its answer, and "did I ask about ... on my
+// Studio?" did not count as pointing back.
+describe('AI Chat: recalling what the person asked, on any device', function () {
+  // As AI Chat kept them before: the question when it was sent, the answer
+  // when it came, each with its own time.
+  const rivers = [
+    { appId: 'ai-chat', sessionId: 'c1', role: 'user', content: 'Name three rivers.', ts: '2026-11-23T05:57:00.000Z' },
+    { appId: 'ai-chat', sessionId: 'c2', role: 'user', content: 'Plan a hike near Pune', ts: '2026-11-23T05:57:30.000Z' },
+    { appId: 'ai-chat', sessionId: 'c1', role: 'assistant', content: 'The Nile, the Amazon and the Yangtze.', ts: '2026-11-23T05:58:00.000Z' },
+    { appId: 'ai-chat', sessionId: 'c2', role: 'assistant', content: 'Sinhagad is a good start.', ts: '2026-11-23T05:58:30.000Z' }
+  ]
+
+  it('finds an exchange by one word when another device recalls it ("peer-llm recall rivers")', function () {
+    const items = pickMemory(rivers, 'rivers')
+    expect(items.map((i) => i.text)).to.deep.equal(['Name three rivers.', 'The Nile, the Amazon and the Yangtze.'])
+    // A question asked here still needs two words, a name, or to point back.
+    expect(memoryContext(rivers, 'rivers')).to.equal('')
+  })
+
+  it('keeps a question with its answer, whatever their times, and gives both one time', function () {
+    const items = pickMemory(rivers, 'Name the rivers again')
+    expect(items.map((i) => [i.role, i.text])).to.deep.equal([['user', 'Name three rivers.'], ['assistant', 'The Nile, the Amazon and the Yangtze.']])
+    // One time for the exchange, so the device that asked keeps them as one.
+    expect(items.map((i) => i.at)).to.deep.equal([Date.parse('2026-11-23T05:57:00.000Z'), Date.parse('2026-11-23T05:57:00.000Z')])
+    const there = meshEntries(items.map((i) => ({ ...i, device: { id: 'b'.repeat(64), name: 'Studio' } })))
+    const context = memoryContext(there, 'Which rivers did I ask about on my Studio?')
+    expect(context).to.include('user: "Name three rivers."')
+    expect(context).to.include('assistant: "The Nile, the Amazon and the Yangtze."')
+    // Here too: an answer goes with the question before it in its chat, not
+    // with one of another chat kept in between.
+    const here = memoryContext(rivers, 'What did I say about rivers?')
+    expect(here).to.include('user: Name three rivers.')
+    expect(here).to.include('assistant: The Nile, the Amazon and the Yangtze.')
+    expect(here).to.not.include('Sinhagad')
+    // The newest exchanges, for an empty question, are whole too.
+    expect(pickMemory(rivers, '').map((i) => i.text)).to.deep.equal(['Name three rivers.', 'The Nile, the Amazon and the Yangtze.', 'Plan a hike near Pune', 'Sinhagad is a good start.'])
+  })
+
+  it('counts "did I ask" and naming another device as pointing back, never "on my mind"', function () {
+    for (const ask of ['Which rivers did I ask about on my Studio?', 'Which rivers did I ask about?', 'What rivers did we talk about?', 'the rivers on my Mac', 'rivers from my phone', 'rivers on my other devices']) {
+      expect(pointsBack(ask), ask).to.equal(true)
+      expect(wantsMemory(ask), ask).to.equal(true)
+    }
+    for (const ask of ['What is on my mind?', 'Rivers of the world', 'from my point of view, rivers']) expect(pointsBack(ask), ask).to.equal(false)
+    // So one word it shares is enough, here as on the device asked.
+    const studio = meshEntries([{ text: 'Name three rivers.', role: 'user', app: 'ai-chat', at: 1795413420000, device: { id: 'b'.repeat(64), name: 'Studio' } }])
+    expect(memoryContextWith(studio, 'Which rivers did I ask about on my Studio?').devices).to.deep.equal(['Studio'])
+    expect(memoryContextWith(studio, 'Tell me about rivers in Europe').devices).to.deep.equal([])
+  })
+
+  it('answers a question that points back from memory, no web search, and keeps the device note beside a web note', function () {
+    const page = fs.readFileSync(path.join(APP, 'llm-chat.js'), 'utf8')
+    expect(page).to.include('const fromMemory = !!memCtx && (asksRecent(question) || pointsBack(question));')
+    expect(page).to.include('const webAsk = (search || auto || fileSearch) && !fromMemory && !facts;')
+    // The web note took "From what Studio remembers" for its own, and the
+    // end of a web search took it away.
+    expect(page).to.include("let note = msgEl.querySelector('.web-note:not(.memory-note)');")
   })
 })

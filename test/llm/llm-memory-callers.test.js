@@ -67,18 +67,23 @@ describe('the AI memory', function () {
     expect(preload.match(/exposeInMainWorld\('llmMemory'/g)).to.have.length(1)
   })
 
-  it('asks the other devices for PeerSky\'s own pages only, never with AI, memory or the AI mesh off, nor from incognito', async function () {
+  it('asks the other devices for PeerSky\'s own pages only, never with AI, memory, the AI mesh or its own switch off, nor from incognito', async function () {
     const studio = { id: 'b'.repeat(64), name: 'Studio' }
-    const on = { llm: { enabled: true, memoryEnabled: true }, aiMesh: { enabled: true } }
+    const on = { llm: { enabled: true, memoryEnabled: true, meshMemory: true }, aiMesh: { enabled: true } }
     const call = await loadMemory({ settings: on, ask: async () => ({ items: [{ text: 'Wrote the checklist', role: 'assistant', app: 'p2pmd', at: 1, device: studio }], devices: [] }) })
     const got = await call('peersky://p2p/ai-chat/', 'llm-memory-devices', { question: 'What did I do in P2PMD?' })
     expect(got).to.deep.equal({ items: [{ text: 'Wrote the checklist', role: 'assistant', app: 'p2pmd', at: 1, device: studio }] })
     expect(call.env.asked).to.deep.equal(['What did I do in P2PMD?'])
     expect(await call('peersky://p2p/ai-chat/', 'llm-memory-devices', { question: 'again' }, INCOGNITO)).to.deep.equal({ items: [], reason: 'incognito' })
     for (const [settings, reason] of [
-      [{ ...on, llm: { enabled: false, memoryEnabled: true } }, 'ai_off'],
-      [{ ...on, llm: { enabled: true, memoryEnabled: false } }, 'memory_disabled'],
-      [{ ...on, aiMesh: { enabled: false } }, 'mesh_off']
+      [{ ...on, llm: { enabled: false, memoryEnabled: true, meshMemory: true } }, 'ai_off'],
+      [{ ...on, llm: { enabled: true, memoryEnabled: false, meshMemory: true } }, 'memory_disabled'],
+      [{ ...on, aiMesh: { enabled: false } }, 'mesh_off'],
+      // "Share memory with my meshes" off: this computer is out of the pool,
+      // so it asks no one though the others share.
+      [{ ...on, llm: { enabled: true, memoryEnabled: true, meshMemory: false } }, 'mesh_memory_off'],
+      [{ ...on, llm: { enabled: true, memoryEnabled: true } }, 'mesh_memory_off'],
+      [{ ...on, llm: { enabled: true, memoryEnabled: true, meshMemory: 'yes' } }, 'mesh_memory_off']
     ]) {
       call.env.settings = settings
       expect(await call('peersky://p2p/ai-chat/', 'llm-memory-devices', { question: 'x' })).to.deep.equal({ items: [], reason })

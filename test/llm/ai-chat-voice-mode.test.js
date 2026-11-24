@@ -178,7 +178,10 @@ describe('AI Chat: a spoken question that grows', function () {
     // A spoken answer is kept once voice mode begins to say it, and an
     // answer that starts over is never kept.
     expect(page).to.include('await Promise.race([untilStop(tap.heard, controller.signal), new Promise(resolve => setTimeout(resolve, VOICE_HOLD_MAX))]).catch(() => {});')
-    expect(page).to.include("if (answer.trim() && me.reason !== 'restart') await saveToMemory('assistant'")
+    expect(page).to.include("if (answer.trim() && me.reason !== 'restart') {\n      // The questions it answers go to memory with it, at its time: never")
+    // The longer question goes to memory with the answer that comes now.
+    expect(join).to.include('msgEl._unkept = true;')
+    expect(join).to.not.include("saveToMemory('user'")
     // The run that starts over leaves no answer of its own behind.
     expect(page).to.include("if (me.reason === 'restart') {\n      // It starts over with the messages sent before it wrote anything:\n      // now, or when the person comes back to a chat left meanwhile.\n      msgEl.remove();\n      if (sessionId === currentSessionId) runInference();")
   })

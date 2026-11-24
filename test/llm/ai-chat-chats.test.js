@@ -90,8 +90,8 @@ describe('AI Chat: switching chats in the page', function () {
   })
 
   it('saves an answer that finishes in the background into its own chat', function () {
-    expect(page).to.include('function saveAnswerTo(sessionId, msgEl)')
-    expect(page).to.include('else saveAnswerTo(sessionId, msgEl);')
+    expect(page).to.include('function saveAnswerTo(sessionId, msgEl, keptQuestions = false)')
+    expect(page).to.include('else saveAnswerTo(sessionId, msgEl, keptQuestions);')
     // Messages that waited there get their answer when the person is back.
     expect(page).to.include('shelf.keep(sessionId, { queued });')
     // Files read for a chat that is not shown go to that chat.

@@ -550,12 +550,14 @@ export async function aiMeshImageModels () {
 }
 
 /**
- * What the person's other devices remember about a question, from those that
- * share their memory with this computer: { items, devices }, each item with
- * the device it came from. The worker is never started for this: with it
- * down there is no mesh to ask.
+ * What the person's other devices remember about a question, from those in
+ * the pool with this computer: { items, devices }, each item with the device
+ * it came from. Out of the pool (the switch off) nothing is asked, and the
+ * worker's mesh would send nothing either. The worker is never started for
+ * this: with it down there is no mesh to ask.
  */
 export async function aiMeshAskMemory (question) {
+  if (!meshMemoryOn()) return { items: [], devices: [], reason: 'off' }
   if (!aiOn() || !worker || starting) return { items: [], devices: [] }
   return call('askMemory', { query: String(question || '').slice(0, 500) })
 }
