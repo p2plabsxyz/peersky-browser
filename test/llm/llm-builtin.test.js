@@ -81,7 +81,7 @@ function fakeMesh () {
     async * aiMeshImage (request) {
       mesh.images.push(request)
       yield { route: { mode: 'image', executor: 'd'.repeat(64), executorName: 'Studio', local: false } }
-      yield { waiting: { reason: 'busy', ahead: 0 } }
+      yield { waiting: { reason: 'busy', ahead: 0, why: 'memory', devices: [{ name: 'Studio', why: 'memory' }] } }
       yield { waiting: false }
       yield { progress: { phase: 'steps', step: 1, steps: 4, secret: 'x' } }
       return { png: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), mime: 'image/png', model: 'sdxs-512', ms: 1500, width: 512, height: 512, route: { executorName: 'Studio' } }
@@ -425,7 +425,7 @@ describe('window.llm on the built-in engine', function () {
     expect(mesh.images[0]).to.deep.equal({ prompt: 'a cat in the snow', model: 'sdxs-512' })
     expect(values).to.deep.equal([
       { route: { device: 'Studio', local: false } },
-      { waiting: { reason: 'busy', ahead: 0 } },
+      { waiting: { reason: 'busy', ahead: 0, why: 'memory', devices: [{ name: 'Studio', why: 'memory' }] } },
       { waiting: false },
       { progress: { phase: 'steps', step: 1, steps: 4 } },
       { done: { png, model: 'SDXS 512', ms: 1500, width: 512, height: 512, device: 'Studio' } }
@@ -477,14 +477,24 @@ describe('window.llm on the built-in engine', function () {
     mesh.chunks = [
       { delta: {}, waiting: { reason: 'memory', ahead: 2, extra: 'x' } },
       { delta: {}, waiting: { reason: 'odd', ahead: -1 } },
+      // Which of the person's devices and why, by name: a key, another why
+      // or a why with no device to name does not pass.
+      { delta: {}, waiting: { reason: 'busy', ahead: 0, why: 'memory', devices: [{ id: 'b'.repeat(64), name: 'Studio', why: 'memory' }, { name: 'Laptop', why: 'hungry' }] } },
+      { delta: {}, waiting: { reason: 'busy', ahead: 0, why: 'memory' } },
       { delta: {}, waiting: false },
       ...CHUNKS
     ]
     const own = pageEvent(OWN)
     const { id } = await handlers['llm-chat-stream'](own, { messages })
     const values = await readAll(handlers, own, id)
-    expect(values.slice(0, 3)).to.deep.equal([{ waiting: { reason: 'memory', ahead: 2 } }, { waiting: { reason: 'memory', ahead: 0 } }, { waiting: false }])
-    expect(values[3]).to.deep.equal({ route: ROUTE })
+    expect(values.slice(0, 5)).to.deep.equal([
+      { waiting: { reason: 'memory', ahead: 2 } },
+      { waiting: { reason: 'memory', ahead: 0 } },
+      { waiting: { reason: 'busy', ahead: 0, why: 'memory', devices: [{ name: 'Studio', why: 'memory' }, { name: 'Laptop' }] } },
+      { waiting: { reason: 'busy', ahead: 0 } },
+      { waiting: false }
+    ])
+    expect(values[5]).to.deep.equal({ route: ROUTE })
     const site = pageEvent(SITE)
     const other = await handlers['llm-chat-stream'](site, { messages })
     const theirs = await readAll(handlers, site, other.id)
@@ -520,6 +530,31 @@ describe('window.llm on the built-in engine', function () {
     const { id } = await handlers['llm-search-stream'](own, { messages: [{ role: 'user', content: 'How do I make slides in P2PMD?' }], files: true, strict: true })
     await readAll(handlers, own, id)
     expect(search.calls.at(-1).web).to.equal(true)
+  })
+
+  it('stops a search whose question to the model waited out the minute on devices short of memory, and says so', async function () {
+    const { handlers, mesh, search } = await loadLLM()
+    mesh.chunks = [{ delta: {}, waiting: { reason: 'busy', ahead: 0, why: 'memory', devices: [{ name: 'Studio', why: 'memory' }] } }]
+    mesh.error = Object.assign(new Error('Studio is short of memory: close some apps there, or pick a smaller model'), { code: 'ERR_BUSY', why: 'memory' })
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-search-stream'](own, { messages })
+    const values = []
+    let error = null
+    try {
+      for (;;) {
+        const step = await handlers['llm-iterate-next'](own, { id })
+        if (step.done) break
+        values.push(step.value)
+      }
+    } catch (err) {
+      error = err
+    }
+    expect(error?.message).to.equal('Studio is short of memory: close some apps there, or pick a smaller model')
+    // Only the queries were asked for, never the answer, and the search
+    // was stopped before it could send anything.
+    expect(values.some((v) => v?.content)).to.equal(false)
+    expect(mesh.chats).to.have.length(1)
+    expect(search.calls[0].signal.aborted).to.equal(true)
   })
 
   it('sends nothing to the web when no device has a model to answer', async function () {

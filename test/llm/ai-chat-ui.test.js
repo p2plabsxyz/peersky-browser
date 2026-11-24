@@ -6,7 +6,7 @@ import { AT_BOTTOM, followAfterScroll, phaseAfter, scrollsUp, whenSent } from '.
 import { chooseModel, menuEntries, readSaved, saveChoice, storageKey } from '../../src/pages/p2p/ai-chat/model-menu.js'
 import { ANSWER_NOW, ASK_FIRST, SLOW_AFTER, SLOW_LOADING_AFTER, SLOW_NOTE, SUGGESTIONS, WARM_FOR, answersAsk, asksFirst, pickSuggestions, slowAfter, trustLine } from '../../src/pages/p2p/ai-chat/start.js'
 import { AI_CHAT_WELCOME, NO_MODEL_ACTION, SETTINGS_URL, needsModel } from '../../src/pages/p2p/ai-chat/app-welcome.js'
-import { cleanRoute, devicesText, labelFor, modelName, waitText } from '../../src/pages/p2p/ai-chat/route.js'
+import { cleanRoute, devicesText, labelFor, modelName, waitText, waitsOnDevices } from '../../src/pages/p2p/ai-chat/route.js'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p')
 
@@ -352,6 +352,26 @@ describe('AI Chat: the Thinking line and where an answer runs', function () {
     expect(waitText({ reason: 'busy', ahead: 0 })).to.equal('Waiting: your devices are busy\u2026')
     expect(waitText(false)).to.equal('')
     expect(waitText(null)).to.equal('')
+  })
+
+  it('names the devices it waits on and why, as the peer-llm chat does', function () {
+    const one = (why) => ({ reason: 'busy', ahead: 0, why, devices: [{ name: 'Studio', why }] })
+    expect(waitText(one('memory'))).to.equal('Studio is short of memory, waiting\u2026')
+    expect(waitText(one('loading'))).to.equal('Studio is loading the model, waiting\u2026')
+    expect(waitText(one('slots'))).to.equal('Studio is busy with other requests, waiting\u2026')
+    expect(waitText({ reason: 'busy', why: 'memory', devices: [{ name: 'Studio' }, { name: 'Laptop' }] })).to.equal('Studio and Laptop are short of memory, waiting\u2026')
+    expect(waitText({ reason: 'busy', why: 'memory', devices: [{ name: 'Studio' }, { name: 'Laptop' }, { name: 'Desk' }] })).to.equal('Studio and 2 more are short of memory, waiting\u2026')
+    // Busy for reasons of their own, or waiting for room on one device.
+    expect(waitText({ reason: 'busy', devices: [{ name: 'Studio' }, { name: 'Laptop' }] })).to.equal('Studio and Laptop are busy, waiting\u2026')
+    expect(waitText({ reason: 'memory', ahead: 1, devices: [{ name: 'Studio' }] })).to.equal('Waiting for another answer on Studio to finish\u2026 (1 ahead)')
+    // A stranger's device is never named or given a why: the general words.
+    expect(waitText({ reason: 'busy', ahead: 0, why: 'memory' })).to.equal('Waiting: your devices are busy\u2026')
+    // The devices' memory is not in use while they wait like this.
+    expect(waitsOnDevices(one('memory'))).to.equal(true)
+    expect(waitsOnDevices({ reason: 'memory', ahead: 1, devices: [{ name: 'Studio' }] })).to.equal(false)
+    expect(waitsOnDevices({ reason: 'busy', why: 'memory' })).to.equal(false)
+    const page = fs.readFileSync(path.join(APP, 'ai-chat/llm-chat.js'), 'utf8')
+    expect(page).to.include("if (waitsOnDevices(chunk.waiting)) showDevices('');")
   })
 })
 

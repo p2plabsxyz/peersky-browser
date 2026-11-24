@@ -14,6 +14,7 @@ import { ImageModels } from './image/models.js'
 import { IMAGE_MODELS } from './image/catalog.js'
 import { findSd, sdSupport } from './image/binaries.js'
 import { planRequest } from './plan-request.js'
+import { cleanWaiting } from './waiting.js'
 
 const CALLS = new Set([
   'status', 'create', 'join', 'invite', 'leave', 'rename', 'rejoin', 'forget', 'setPublic', 'configure', 'setNetwork',
@@ -74,6 +75,8 @@ function errorOf (err) {
   if (typeof err?.plan?.cause === 'string') out.cause = err.plan.cause
   const idle = idleOf(err?.plan)
   if (idle) out.idle = idle
+  // Busy, and why: short of memory ends a wait the mesh gave up on.
+  if (out.code === 'ERR_BUSY' && ['memory', 'slots', 'loading'].includes(err?.why)) out.why = err.why
   return out
 }
 
@@ -426,15 +429,12 @@ function readsImages (mesh) {
   return mesh.models().some((m) => m.vision === true && (m.local || m.peers?.some((p) => p.scope === 'private')))
 }
 
-// What a chat says while it waits for room: 'memory' on the device that runs
-// it, or 'busy' when every device that can run it is busy just now; ahead is
-// how many requests wait before it there, 0 when that is not known.
+// What a chat says while it waits (waiting.js): why, how many are ahead, and
+// which of the person's devices it waits on and why, by name. A stranger's
+// device is never named.
 function waitingOf (waiting) {
-  if (!waiting) return false
-  return {
-    reason: waiting.reason === 'busy' ? 'busy' : 'memory',
-    ahead: Number.isSafeInteger(waiting.ahead) && waiting.ahead > 0 ? waiting.ahead : 0
-  }
+  const own = new Set(node.mesh.peers().filter((p) => p.scope === 'private').map((p) => p.id))
+  return cleanWaiting(waiting, { known: (id) => own.has(id) })
 }
 
 async function chat (id, request) {

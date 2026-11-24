@@ -584,6 +584,26 @@ describe('the AI mesh worker', function () {
     ])
   })
 
+  it('passes on which of the person\'s devices a chat waits on and why, by name only, and never a stranger\'s', async function () {
+    const w = await startWorker()
+    await w.start(config(w.dir))
+    w.send({ type: 'chat', id: 14, request: say('short') })
+    const sent = []
+    for (;;) {
+      const msg = await w.take((m) => ['chunk', 'end', 'fail'].includes(m.type) && m.id === 14, 'the answer')
+      sent.push(msg)
+      if (msg.type !== 'chunk') break
+    }
+    expect(sent.slice(0, 4)).to.deep.equal([
+      { type: 'chunk', id: 14, delta: {}, route: null, waiting: { reason: 'busy', ahead: 0, why: 'memory', devices: [{ name: 'Studio', why: 'memory' }] } },
+      { type: 'chunk', id: 14, delta: {}, route: null, waiting: { reason: 'busy', ahead: 0 } },
+      { type: 'chunk', id: 14, delta: {}, route: null, waiting: { reason: 'memory', ahead: 2, devices: [{ name: 'Laptop' }] } },
+      { type: 'chunk', id: 14, delta: {}, route: null, waiting: false }
+    ])
+    // The SDK's own words when the minute is up.
+    expect(sent[4]).to.deep.equal({ type: 'fail', id: 14, error: { message: 'Studio is short of memory: close some apps there, or pick a smaller model', code: 'ERR_BUSY', why: 'memory' } })
+  })
+
   it('says why no model could take a chat, when the mesh says more than its message', async function () {
     const w = await startWorker()
     await w.start(config(w.dir))

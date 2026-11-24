@@ -225,6 +225,15 @@ device that finds it busy goes elsewhere. The requests one model runs share
 its context: a request starts when it fits beside the ones running, and
 otherwise waits its turn, so two long ones no longer fail together.
 
+A device that cannot take a request yet tells the person's device that
+asked why: short of memory (and its model not loaded), every slot taken by
+other requests, or the model still loading. AI Chat names it while it
+waits, such as "Studio is short of memory, waiting…". When every device
+that can run it stays short of memory for a minute, the request ends with
+"Studio is short of memory: close some apps there, or pick a smaller
+model". Strangers' devices hear only that it is busy, and theirs never say
+why.
+
 Answers stream back one small piece at a time, encrypted. Each piece is
 padded, so its size on the network does not show how long each word is.
 

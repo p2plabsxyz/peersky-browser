@@ -671,6 +671,11 @@ describe('the AI mesh in the main process', function () {
       const { id } = m.child().sent.find((msg) => msg.type === 'chat')
       m.child().say({ type: 'chunk', id, delta: {}, route: null, waiting: { reason: 'busy', ahead: 0 } })
       expect(await first).to.deep.equal({ done: false, value: { delta: {}, waiting: { reason: 'busy', ahead: 0 } } })
+      // Which devices and why, by name: nothing else of what the worker sent.
+      m.child().say({ type: 'chunk', id, delta: {}, route: null, waiting: { reason: 'busy', ahead: 0, why: 'memory', devices: [{ id: 'b'.repeat(64), name: 'Studio\u0000', why: 'memory', bytes: 9 }], secret: 'x' } })
+      expect(await chat.next()).to.deep.equal({ done: false, value: { delta: {}, waiting: { reason: 'busy', ahead: 0, why: 'memory', devices: [{ name: 'Studio', why: 'memory' }] } } })
+      m.child().say({ type: 'chunk', id, delta: {}, route: null, waiting: { reason: 'busy', ahead: 0, why: 'loading', devices: [{ name: 'Laptop', why: 'loading' }] } })
+      expect((await chat.next()).value.waiting).to.deep.equal({ reason: 'busy', ahead: 0, why: 'loading', devices: [{ name: 'Laptop', why: 'loading' }] })
       m.child().say({ type: 'chunk', id, delta: {}, route: null, waiting: false })
       expect(await chat.next()).to.deep.equal({ done: false, value: { delta: {}, waiting: false } })
       const route = { mode: 'pipeline', executorName: 'MacBook', stages: [], devices: [{ id: 'a'.repeat(64), name: 'MacBook', bytes: 3328599654, self: true }, { id: 'b'.repeat(64), name: 'Studio', bytes: 5583457485, self: false }] }
@@ -698,6 +703,26 @@ describe('the AI mesh in the main process', function () {
       const second = m.child().sent.filter((msg) => msg.type === 'chat')[1].id
       m.child().say({ type: 'fail', id: second, error: { message: 'AI failed', code: 'ERR_ENGINE' } })
       expect((await failed).plan).to.equal(undefined)
+    })
+
+    it('keep why a device was busy, when the mesh ended a wait on it', async function () {
+      const m = await loadMesh()
+      const chat = m.mesh.aiMeshChat({ kind: 'chat', body: { messages } })
+      const next = rejection(chat.next())
+      await until(() => m.child()?.sent.some((msg) => msg.type === 'chat'), 'the chat')
+      const { id } = m.child().sent.find((msg) => msg.type === 'chat')
+      m.child().say({ type: 'fail', id, error: { message: 'Studio is short of memory: close some apps there, or pick a smaller model', code: 'ERR_BUSY', why: 'memory' } })
+      const error = await next
+      expect(error.code).to.equal('ERR_BUSY')
+      expect(error.why).to.equal('memory')
+      expect(error.message).to.equal('Studio is short of memory: close some apps there, or pick a smaller model')
+      // A why it does not know, or on another error, is not kept.
+      const other = m.mesh.aiMeshChat({ kind: 'chat', body: { messages } })
+      const failed = rejection(other.next())
+      await until(() => m.child().sent.filter((msg) => msg.type === 'chat').length === 2, 'the second chat')
+      const second = m.child().sent.filter((msg) => msg.type === 'chat')[1].id
+      m.child().say({ type: 'fail', id: second, error: { message: 'x', code: 'ERR_ENGINE', why: 'memory' } })
+      expect((await failed).why).to.equal(undefined)
     })
 
     it('fail a chat with the worker\'s message and code', async function () {

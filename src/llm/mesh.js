@@ -16,6 +16,7 @@ import settingsManager from '../settings-manager.js'
 import { assertCaller, isPeerskyPage } from '../backup/ipc-caller.js'
 import { readSealedJson, writeSealedJson } from '../backup/sealed-file.js'
 import { createLogger } from '../logger.js'
+import { BUSY_WHY, cleanWaiting } from './waiting.js'
 import { sdVendorDir } from './image/binaries.js'
 import { planMessages } from './plan-request.js'
 
@@ -467,8 +468,9 @@ class Inbox {
 // A chat on the built-in engine, here or anywhere in the mesh. Yields
 // { delta, route }, { delta: {}, recovered } when another device carried
 // the answer on, and { delta: {}, waiting } while it waits for room before
-// the answer starts (waiting is { reason: 'memory' | 'busy', ahead }, then
-// false once it waits no more), and returns { finish_reason, usage, timings,
+// the answer starts (waiting is { reason: 'memory' | 'busy', ahead, why,
+// devices } as waiting.js keeps it, then false once it waits no more), and
+// returns { finish_reason, usage, timings,
 // route }. route.devices: [{ id, name, bytes, self }], the devices that run
 // it and the memory each holds for it.
 export async function * aiMeshChat (request, { signal } = {}) {
@@ -496,7 +498,7 @@ export async function * aiMeshChat (request, { signal } = {}) {
         if (msg.route) chunk.route = msg.route
         if (msg.recovered) chunk.recovered = msg.recovered
         if (msg.waiting === false) chunk.waiting = false
-        else if (msg.waiting && typeof msg.waiting === 'object') chunk.waiting = { reason: msg.waiting.reason, ahead: msg.waiting.ahead }
+        else if (msg.waiting && typeof msg.waiting === 'object') chunk.waiting = cleanWaiting(msg.waiting)
         yield chunk
       } else if (msg.type === 'end') {
         finished = true
@@ -507,6 +509,8 @@ export async function * aiMeshChat (request, { signal } = {}) {
         // As the SDK has it: the plan that found no device, by its cause,
         // and the devices that have the model but lend nothing now.
         if (typeof msg.error?.cause === 'string') error.plan = { cause: msg.error.cause, ...(Array.isArray(msg.error.idle) && { idle: msg.error.idle }) }
+        // Busy, and why, as the devices said (waiting.js).
+        if (msg.error?.code === 'ERR_BUSY' && BUSY_WHY.has(msg.error.why)) error.why = msg.error.why
         throw error
       }
     }
@@ -554,7 +558,7 @@ export async function * aiMeshImage (request, { signal } = {}) {
         if (msg.route) yield { route: msg.route }
         if (msg.progress && typeof msg.progress === 'object') yield { progress: msg.progress }
         if (msg.waiting === false) yield { waiting: false }
-        else if (msg.waiting && typeof msg.waiting === 'object') yield { waiting: { reason: msg.waiting.reason, ahead: msg.waiting.ahead } }
+        else if (msg.waiting && typeof msg.waiting === 'object') yield { waiting: cleanWaiting(msg.waiting) }
       } else if (msg.type === 'end') {
         finished = true
         const final = msg.final || {}

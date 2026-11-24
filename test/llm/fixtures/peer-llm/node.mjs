@@ -3,7 +3,8 @@
 // <dir>/sdk.jsonl, where the test reads it, and answers by what it is sent: a
 // chat that says 'fail' fails, one that says 'wait' runs until it is stopped,
 // one that says 'recover' moves to another device halfway, one that says
-// 'queue' waits for room first, one that says
+// 'queue' waits for room first, one that says 'short' waits on devices
+// short of memory and then fails as the SDK ends it, one that says
 // 'picture' finds no model for it, and an invite to 'crash' throws where no
 // call can catch it. A plan for model 'auto' picks a model as the SDK does,
 // and one for 'from-disk' reads part of it from disk.
@@ -158,10 +159,10 @@ class FakeMesh extends EventEmitter {
 
   peers () {
     return [
-      { scope: 'private', roles: { stage: true }, memory: { budget: 16 * GiB } },
+      { id: 'b'.repeat(64), name: 'Studio', scope: 'private', roles: { stage: true }, memory: { budget: 16 * GiB } },
       // Neither of these adds to what the mesh can hold together.
-      { scope: 'private', roles: { stage: false }, memory: { budget: 64 * GiB } },
-      { scope: 'public', roles: { stage: true }, memory: { budget: 512 * GiB } }
+      { id: 'c'.repeat(64), name: 'Laptop', scope: 'private', roles: { stage: false }, memory: { budget: 64 * GiB } },
+      { id: '9'.repeat(64), name: '', scope: 'public', roles: { stage: true }, memory: { budget: 512 * GiB } }
     ]
   }
 
@@ -204,6 +205,15 @@ class FakeMesh extends EventEmitter {
   async * chat (request, { signal }) {
     this.note('chat', request)
     const text = request.body?.messages?.at(-1)?.content
+    if (text === 'short') {
+      // The person's Studio is short of memory, then only a stranger's device
+      // is busy, and after the SDK's minute the wait ends with why.
+      yield { delta: {}, waiting: { reason: 'busy', ahead: 0, why: 'memory', devices: [{ id: 'b'.repeat(64), name: 'Studio\u202e', why: 'memory' }, { id: '9'.repeat(64), name: 'Device 999999', why: 'memory' }] } }
+      yield { delta: {}, waiting: { reason: 'busy', ahead: 0, devices: [{ id: '9'.repeat(64), name: 'Device 999999' }] } }
+      yield { delta: {}, waiting: { reason: 'memory', ahead: 2, devices: [{ id: 'c'.repeat(64), name: 'Laptop' }] } }
+      yield { delta: {}, waiting: false }
+      throw Object.assign(new Error('Studio is short of memory: close some apps there, or pick a smaller model'), { code: 'ERR_BUSY', why: 'memory' })
+    }
     if (text === 'queue') {
       // Two answers ahead of it hold the memory its model needs: it waits,
       // then runs, as the SDK says it.

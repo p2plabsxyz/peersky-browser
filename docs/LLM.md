@@ -431,8 +431,23 @@ not read as the model's size: "MacBook · 3.1 GB memory in use", or with
 several "Memory in use: MacBook 3.1 GB · Studio 5.2 GB" (the route's
 `devices`). An answer
 that has to wait for another one to finish says "Waiting for another answer
-to finish…" until it starts; PeerSky passes the AI mesh's `waiting` chunks
-to its own pages only. The answer is drawn as it comes, once a frame, with
+to finish…" until it starts, or "Waiting for another answer on Studio to
+finish…" when it waits on another device. One that waits on devices of the
+person's that cannot take it yet says which and why, in the words of the
+`peer-llm` chat: "Studio is short of memory, waiting…", "Laptop is loading
+the model, waiting…" or "Studio is busy with other requests, waiting…",
+and the memory line under it goes until the answer starts, since that
+memory is not in use yet. When every device that can run it stays short of
+memory for a minute, the AI mesh ends the wait, and the answer says so in
+its words: "Studio is short of memory: close some apps there, or pick a
+smaller model". The question a web search asks the model first waits the
+same way and says so; when that wait ends short of memory, the answer stops
+there, and nothing goes to DuckDuckGo for it. A stranger's device on the
+public mesh is never named and
+says no why, so its waits keep "Waiting: your devices are busy…". PeerSky
+passes the AI mesh's `waiting` chunks to its own pages only, with the
+devices by name and their reason (`src/llm/waiting.js`), never their keys.
+The answer is drawn as it comes, once a frame, with
 its formatting: a marker whose closer has not come yet, such as `**` or a
 link's `](`, is closed or left out until it does.
 
