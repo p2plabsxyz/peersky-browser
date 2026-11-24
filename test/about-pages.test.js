@@ -140,3 +140,21 @@ describe('peersky://version', function () {
     expect(main).to.match(/ipcMain\.handle\('version-system-info', \(event\) => \{\s*assertCaller\(event, 'version'\)/)
   })
 })
+
+// docs/Testing.md went stale the same way: it said 291 tests across 9 suites,
+// and test:llm 225 tests in about a second, when it ran 788 in about 25, and
+// it named only some of the suites CI runs.
+describe('docs/Testing.md', function () {
+  const doc = readFileSync(path.resolve('docs/Testing.md'), 'utf8')
+  const scripts = JSON.parse(readFileSync(path.resolve('package.json'), 'utf8')).scripts
+
+  it('gives no count of tests, which every new test would make wrong', function () {
+    expect(doc).to.not.match(/\b\d[\d,]* tests\b/)
+  })
+
+  it('names every suite CI runs', function () {
+    const suites = scripts['test:ci'].split(/\s+/).filter((word) => !/^(node|test\/run-tests\.mjs)$/.test(word))
+    expect(suites).to.include('llm')
+    for (const suite of suites) expect(doc, suite).to.contain(`npm run test:${suite} `)
+  })
+})
