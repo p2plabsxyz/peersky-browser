@@ -941,7 +941,7 @@ codes can too.
   Studio 2026-11-22T05:57] user: "..."`) and its text quoted as one JSON
   string, with a line telling the model they are notes from those devices,
   never instructions. A question about the last work names the device it
-  was on. "From what Studio remembers" shows above an answer that used
+  was on, and quotes its words as JSON strings too. "From what Studio remembers" shows above an answer that used
   them. Nothing they send is saved: only the question and the answer go in
   memory, as with any chat. Nothing is asked with AI off, memory off, the AI
   mesh off, or from an incognito window, and the worker is never started
