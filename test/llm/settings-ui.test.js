@@ -500,7 +500,8 @@ describe('Settings, AI: the mesh\'s devices', function () {
   const stranger = { id: 'p3', scope: 'public', name: '', lan: false, rtt: 120, memory: { total: 8 * GiB }, models: [], roles: { delegate: true } }
 
   it('says a device is online, and on Wi-Fi when it is on the same network', function () {
-    expect(deviceStatus({ lan: true })).to.equal('Online on Wi-Fi')
+    // A computer on a cable is on the local network too, not on Wi-Fi.
+    expect(deviceStatus({ lan: true })).to.equal('Online on the local network')
     expect(deviceStatus({ lan: false })).to.equal('Online')
     expect(deviceStatus(undefined)).to.equal('Online')
   })
@@ -511,7 +512,7 @@ describe('Settings, AI: the mesh\'s devices', function () {
       details: '64 GB · Lends 48 GB · gemma-4-E4B-it-Q4_0',
       parts: [{ text: '64 GB' }, { text: 'Lends 48 GB', lends: true }, { text: 'gemma-4-E4B-it-Q4_0' }],
       lends: true,
-      status: 'Online on Wi-Fi',
+      status: 'Online on the local network',
       latency: '3 ms',
       memory: 64 * GiB,
       shared: 48 * GiB,

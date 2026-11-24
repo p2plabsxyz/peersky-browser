@@ -287,8 +287,9 @@ function runsWhere (route) {
   return `Runs on ${plainName(route.executorName) || 'another device'}`
 }
 
+// Reached over the local network says nothing of how: Wi-Fi or a cable.
 export function deviceStatus (peer) {
-  return peer?.lan ? 'Online on Wi-Fi' : 'Online'
+  return peer?.lan ? 'Online on the local network' : 'Online'
 }
 
 function modelsText (models) {

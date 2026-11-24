@@ -57,8 +57,8 @@ together": what this computer has for models and what the others lend, as
 `peer-llm serve` counts it. Then comes each device, this computer first: its
 name, its memory, what it lends (Lends 16 GB in green, or Not lending in
 red, with why: turned off, on battery, Low Power Mode, too warm, app not
-open, memory is short or no AI engine), its models, Online on
-Wi-Fi when it is reached over the local network or else Online, and the
+open, memory is short or no AI engine), its models, Online on the local
+network when it is reached over it (Wi-Fi or a cable) or else Online, and the
 round trip to it in milliseconds. A device of the mesh that is not
 connected now shows Offline. When only devices that lend nothing have a
 model, AI Chat and the Model row say which and why, such as "Studio has a
