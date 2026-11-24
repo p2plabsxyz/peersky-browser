@@ -365,6 +365,17 @@ body {
   border-color: #aa2222;
 }
 
+/* Clear memory: its button, or its Cancel and Delete all while it asks. */
+.llm-memory-clear-confirm {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.llm-memory-clear-confirm[hidden],
+#llm-memory-clear[hidden] {
+  display: none;
+}
+
 /* Extension Rows */
 .extension-row {
   display: flex;

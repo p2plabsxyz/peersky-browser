@@ -931,6 +931,8 @@ function populateFormFields (settings) {
       }
       const memoryRow = document.getElementById('llm-memory-row')
       if (memoryRow) memoryRow.hidden = !settings.llm.enabled
+      const clearRow = document.getElementById('llm-memory-clear-row')
+      if (clearRow) clearRow.hidden = !settings.llm.enabled
     }
 
     if (ollamaUrl && settings.llm.baseURL) {
@@ -1617,6 +1619,9 @@ function initializeLLMSettings () {
     llmConfig.style.display = enabled ? 'block' : 'none'
     const memoryRow = document.getElementById('llm-memory-row')
     if (memoryRow) memoryRow.hidden = !enabled
+    const clearRow = document.getElementById('llm-memory-clear-row')
+    if (clearRow) clearRow.hidden = !enabled
+    if (!enabled) askToClearMemory(false)
     showMeshMemoryRow()
 
     // Clean up progress container when LLM is disabled
@@ -1640,6 +1645,48 @@ function initializeLLMSettings () {
     if (share && !llmMemoryToggle.checked) share.checked = false
     showMeshMemoryRow()
     await saveLLMSettings()
+  })
+
+  // Clear memory: the row asks again itself, then LLM memory's own clear
+  // empties llm.json, which what the meshes read comes from too. With memory
+  // off what was kept stays, so it can be cleared then as well.
+  const clearMemoryButton = document.getElementById('llm-memory-clear')
+  const clearMemoryConfirm = document.getElementById('llm-memory-clear-confirm')
+  const clearMemoryHint = document.getElementById('llm-memory-clear-hint')
+  const CLEAR_MEMORY_HINT = clearMemoryHint?.textContent || ''
+  let clearMemoryTimer = null
+  function askToClearMemory (asking) {
+    if (!clearMemoryButton || !clearMemoryConfirm || !clearMemoryHint) return
+    clearTimeout(clearMemoryTimer)
+    clearMemoryButton.hidden = asking
+    clearMemoryConfirm.hidden = !asking
+    clearMemoryHint.textContent = asking ? 'Delete everything AI remembers on this computer? This cannot be undone.' : CLEAR_MEMORY_HINT
+    if (asking) document.getElementById('llm-memory-clear-no')?.focus()
+  }
+  function saidClearMemory (text) {
+    askToClearMemory(false)
+    clearMemoryHint.textContent = text
+    clearMemoryTimer = setTimeout(() => { clearMemoryHint.textContent = CLEAR_MEMORY_HINT }, 5000)
+  }
+  clearMemoryButton?.addEventListener('click', () => askToClearMemory(true))
+  document.getElementById('llm-memory-clear-no')?.addEventListener('click', () => {
+    askToClearMemory(false)
+    clearMemoryButton.focus()
+  })
+  clearMemoryConfirm?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    askToClearMemory(false)
+    clearMemoryButton.focus()
+  })
+  document.getElementById('llm-memory-clear-yes')?.addEventListener('click', async () => {
+    try {
+      await window.llmMemory.clear({})
+      saidClearMemory('Memory cleared.')
+    } catch {
+      saidClearMemory('Memory could not be cleared. Try again.')
+    }
+    clearMemoryButton.focus()
   })
 
   // Share memory with my meshes – saved at once; off by default.

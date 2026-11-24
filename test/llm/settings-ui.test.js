@@ -901,7 +901,8 @@ describe('Settings, AI: the llm settings settings.js saves', function () {
     'llm-enabled', 'llm-config', 'ollama-url', 'api-key', 'ollama-model', 'model-capability', 'toggle-api-key-visibility',
     'llm-memory-enabled', 'llm-memory-row', 'llm-mesh-memory-row', 'llm-mesh-memory', 'llm-provider', 'llm-provider-builtin', 'llm-provider-custom', 'llm-provider-hint',
     'llm-builtin', 'llm-custom', 'llm-custom-setup', 'llm-builtin-model',
-    'llm-image-model', 'llm-stt-model', 'llm-voice'
+    'llm-image-model', 'llm-stt-model', 'llm-voice',
+    'llm-memory-clear-row', 'llm-memory-clear', 'llm-memory-clear-confirm', 'llm-memory-clear-hint', 'llm-memory-clear-no', 'llm-memory-clear-yes'
   ]
 
   function loadPage ({ saved = { provider: 'builtin', model: 'qwen2.5-coder:3b' } } = {}) {
@@ -1060,6 +1061,63 @@ describe('Settings, AI: the llm settings settings.js saves', function () {
     await settle()
     expect(row.hidden).to.equal(true)
     expect(errors).to.deep.equal([])
+  })
+
+  // There was no way to clear what LLM Memory keeps but Reset P2P data.
+  it('Clear memory shows with AI on, asks again in its own row, and clears all of llm.json', async function () {
+    const { context, elements, errors } = loadPage()
+    const cleared = []
+    context.window.llmMemory = { clear: async (opts) => { cleared.push(opts) } }
+    elements.get('llm-memory-clear-hint').textContent = 'Deletes every chat kept in llm.json.'
+    elements.get('llm-memory-clear-confirm').hidden = true
+    context.initializeLLMSettings()
+    const base = { provider: 'builtin', baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', builtinModel: '', memoryEnabled: false }
+    const row = elements.get('llm-memory-clear-row')
+    const button = elements.get('llm-memory-clear')
+    const confirm = elements.get('llm-memory-clear-confirm')
+    const hint = elements.get('llm-memory-clear-hint')
+    context.populateFormFields({ llm: { ...base, enabled: false } })
+    expect(row.hidden).to.equal(true)
+    // Memory off still has what it kept: it can be cleared.
+    context.populateFormFields({ llm: { ...base, enabled: true } })
+    expect(row.hidden).to.equal(false)
+
+    button.click()
+    expect(button.hidden).to.equal(true)
+    expect(confirm.hidden).to.equal(false)
+    expect(hint.textContent).to.equal('Delete everything AI remembers on this computer? This cannot be undone.')
+    elements.get('llm-memory-clear-no').click()
+    expect(button.hidden).to.equal(false)
+    expect(confirm.hidden).to.equal(true)
+    expect(hint.textContent).to.equal('Deletes every chat kept in llm.json.')
+    expect(cleared).to.deep.equal([])
+
+    button.click()
+    elements.get('llm-memory-clear-yes').click()
+    await settle()
+    expect(cleared).to.deep.equal([{}])
+    expect(hint.textContent).to.equal('Memory cleared.')
+    expect(confirm.hidden).to.equal(true)
+
+    // A failure says so; AI off hides the row and drops the question.
+    context.window.llmMemory.clear = async () => { throw new Error('Forbidden') }
+    button.click()
+    elements.get('llm-memory-clear-yes').click()
+    await settle()
+    expect(hint.textContent).to.equal('Memory could not be cleared. Try again.')
+    button.click()
+    elements.get('llm-enabled').checked = false
+    elements.get('llm-enabled').dispatchEvent(new Event('change'))
+    await settle()
+    expect(row.hidden).to.equal(true)
+    expect(confirm.hidden).to.equal(true)
+    expect(errors).to.deep.equal([])
+    // Asked in the page, never in a dialog of its own.
+    const code = read('static/js/settings.js')
+    const block = code.slice(code.indexOf('// Clear memory: the row asks again itself'), code.indexOf('// Share memory with my meshes'))
+    expect(block).to.include('await window.llmMemory.clear({})')
+    expect(block).to.not.match(/\bconfirm\(|showMessageBox/)
+    expect(read('settings.html')).to.include('<div class="setting-row aim-toggle-row" id="llm-memory-clear-row" hidden>')
   })
 
   it('says both ways which meshes and devices share what they remember with this computer', function () {

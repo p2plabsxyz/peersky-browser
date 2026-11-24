@@ -17,7 +17,10 @@ has its own page: [AI-Mesh.md](AI-Mesh.md).
 Enable AI turns AI on or off: `window.llm`, PeerSky's AI apps and the local
 API. Enable LLM Memory sits under it while AI is on (see LLM Memory API),
 and Share memory with my meshes under that while memory is on too (see
-Memory on your other devices).
+Memory on your other devices). Clear memory, shown while AI is on, deletes
+everything LLM Memory kept in `llm.json`, with memory on or off: AI Chat's
+history and what the person's meshes can read go with it. It asks again in
+its own row first, Cancel or Delete all, never in a dialog of its own.
 The AI mesh has a switch of its own, and stays on with AI off. New profiles
 have AI on, with the built-in engine and LLM Memory on. A profile that has
 AI off moves to the same once, at its first start with it (`llmBuiltinV2`),
