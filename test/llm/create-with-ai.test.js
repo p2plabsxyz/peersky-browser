@@ -9,6 +9,7 @@ import { findLoop } from '../../src/pages/p2p/peerpad/ai-loop.js'
 import { cleanList, menuEntries, resolveChoice, routeText, memoryInUse } from '../../src/pages/p2p/p2pmd/model-menu.js'
 import { editScope, planEdit, hunksFor, applyHunk, undoHunks } from '../../src/pages/p2p/p2pmd/ai-edit.js'
 import { STEPS, liveCode, stepRequest } from '../../src/pages/p2p/peerpad/ai-text.js'
+import { historyRows, useBlocked } from '../../src/pages/p2p/p2pmd/ai-history.js'
 import { readFile } from 'node:fs/promises'
 
 // Local AI in P2PMD and PeerPad. Each app has fuller tests of its own
@@ -67,9 +68,32 @@ describe('Local AI in P2PMD and PeerPad', function () {
     })
 
     it('is the same file in both apps', async function () {
-      for (const file of ['model-menu.js', 'model-menu.css', 'ai-run.js', 'ai-job.js', 'ai-memory.js', 'ai-loop.js', 'test/ai-run.test.js', 'test/ai-job.test.js', 'test/ai-memory.test.js', 'test/ai-loop.test.js']) {
+      for (const file of ['model-menu.js', 'model-menu.css', 'ai-run.js', 'ai-job.js', 'ai-memory.js', 'ai-loop.js', 'ai-history.js', 'test/ai-run.test.js', 'test/ai-job.test.js', 'test/ai-memory.test.js', 'test/ai-loop.test.js', 'test/ai-history.test.js']) {
         const [a, b] = await Promise.all(['p2pmd', 'peerpad'].map((app) => readFile(new URL(`../../src/pages/p2p/${app}/${file}`, import.meta.url), 'utf8')))
         expect(a, file).to.equal(b)
+      }
+    })
+  })
+
+  // He opened an old prompt in History while a run wrote a note: it went
+  // into the note, and the run and what the note had were gone.
+  describe('History during a run', function () {
+    it('lists the run going on top, and puts nothing into the editor while it runs', function () {
+      const rows = historyRows({
+        running: { prompt: 'Write about the moon', status: 'Writing…' },
+        entries: [{ role: 'user', content: 'Write about otters', ts: '2026-11-25T09:00:00.000Z' }, { role: 'assistant', content: '# Otters', ts: '2026-11-25T09:00:00.000Z' }]
+      })
+      expect(rows.map((r) => r.kind)).to.deep.equal(['running', 'memory'])
+      expect(useBlocked({ text: '# Otters', running: true })).to.equal('running')
+      expect(useBlocked({ text: '# Otters' })).to.equal('')
+    })
+
+    it('opens an item as a view in both apps, with Use this and Back to current', async function () {
+      for (const app of ['p2pmd', 'peerpad']) {
+        const code = await readFile(new URL(`../../src/pages/p2p/${app}/ai-generator.js`, import.meta.url), 'utf8')
+        expect(code, app).to.match(/Use this/)
+        expect(code, app).to.match(/Back to current/)
+        expect(code, app).to.match(/badge: ["']In progress["']/)
       }
     })
   })
