@@ -1,6 +1,7 @@
 import { expect } from 'chai'
 import fs from 'node:fs'
 import { LIVE_EVERY, LIVE_MAX, LIVE_MIN, VOICE_ANSWERS, liveStretch, nextLiveAt } from '../../src/pages/p2p/ai-chat/voice-mode.js'
+import { callEnd } from '../../src/pages/p2p/ai-chat/call-end.js'
 import { PLACES, openAnswer } from '../../src/pages/p2p/ai-chat/places.js'
 import { peerskyHref } from '../../src/pages/p2p/ai-chat/links.js'
 import { cleanForSpeech } from '../../src/llm/voice/text.js'
@@ -149,7 +150,7 @@ describe('AI Chat voice mode: more words while it thinks', function () {
   })
 
   it('still stops at once when you talk over it while it speaks', async function () {
-    const h = await opened({ stt: stt('What is the weather', 'Stop'), add: () => true })
+    const h = await opened({ stt: stt('What is the weather', 'Tell me a joke'), add: () => true })
     await asked(h, 'What is the weather')
     h.tap.delta('It is sunny today. ')
     await settle()
@@ -160,7 +161,7 @@ describe('AI Chat voice mode: more words while it thinks', function () {
     expect(h.state()).to.not.equal('speaking')
     await h.feed(then)
     expect(h.added).to.deep.equal([])
-    expect(h.asked).to.deep.equal(['What is the weather', 'Stop'])
+    expect(h.asked).to.deep.equal(['What is the weather', 'Tell me a joke'])
   })
 })
 
@@ -285,5 +286,69 @@ describe('AI Chat voice mode: asked to open something in PeerSky', function () {
     expect(page).to.include('const ask = made ? null : await untilStop(intentOf(question), controller.signal);')
     // Other things it cannot do are the model's, told so.
     expect(VOICE_ANSWERS).to.include('You cannot open apps, press buttons or change settings in PeerSky. When asked to, say so in one short sentence, then say how they can do it.')
+  })
+})
+
+// The owner, 2026-11-25: he said "please end this call", the model said
+// "This conversation is now closed. Have a good day!", and voice mode went
+// on listening. Asking to end the call ends voice mode, with no answer.
+describe('AI Chat voice mode: ending the call by saying so', function () {
+  // Speech to text writes down what the test says next, one stretch at a time.
+  function speaker () {
+    const next = { text: '' }
+    return {
+      stt: () => ({ text: next.text, language: 'en' }),
+      async say (h, words) {
+        next.text = words
+        await h.feed()
+        await h.feed()
+        await h.feed({ speaking: false, segments: [{ start: 0, end: 3 * QUARTER }] })
+      }
+    }
+  }
+
+  it('ends at once on "please end this call", and asks nothing', async function () {
+    const you = speaker()
+    const h = await opened({ stt: you.stt })
+    await you.say(h, 'Please and this call')
+    expect(h.asked).to.deep.equal([])
+    expect(h.view()).to.equal(null)
+    expect(h.mode.isOpen).to.equal(false)
+    expect(h.mic.stopped).to.equal(true)
+  })
+
+  it('ends on a goodbye in other words and languages, never on talk about ending something else', async function () {
+    // Whisper base wrote "Please and this call" for it in a test.
+    for (const bye of ['Please and this call', 'Okay, bye.', 'Hang up, please.', 'That\u2019s all, thanks.', 'Au revoir !', 'Tschüss!', 'अलविदा।', '挂电话吧', 'Пока!']) {
+      expect(callEnd(bye), bye).to.equal('end')
+    }
+    for (const question of ['And.', 'And then what?', 'End the loop in my code.', 'How do I end a call on Android?', 'Can you stop the timer?', 'Tell me how to say goodbye in French', 'Thank you.']) {
+      expect(callEnd(question), question).to.equal('')
+    }
+    const you = speaker()
+    const h = await opened({ stt: you.stt })
+    await you.say(h, 'End the loop in my code.')
+    expect(h.asked).to.deep.equal(['End the loop in my code.'])
+    expect(h.mode.isOpen).to.equal(true)
+  })
+
+  it('"stop" stops the answer on its way and listens; said with nothing to stop, it ends', async function () {
+    const you = speaker()
+    const h = await opened({ stt: you.stt })
+    await you.say(h, 'What is the weather')
+    expect(h.state()).to.equal('thinking')
+    // Said over the answer being spoken: it stops, and voice mode stays.
+    h.tap.delta('It is sunny today. ')
+    await settle()
+    expect(h.state()).to.equal('speaking')
+    await you.say(h, 'Stop.')
+    expect(h.stopped).to.equal(1)
+    expect(h.asked).to.deep.equal(['What is the weather'])
+    expect(h.mode.isOpen).to.equal(true)
+    expect(h.state()).to.equal('listening')
+    // Said again, with nothing on its way: the call ends.
+    await you.say(h, 'Stop.')
+    expect(h.mode.isOpen).to.equal(false)
+    expect(h.asked).to.deep.equal(['What is the weather'])
   })
 })
