@@ -101,18 +101,22 @@ const SOURCES = [
 ]
 
 describe('AI Chat: web search steps', function () {
-  it('says each step in plain words, and Thinking while it picks words or answers', function () {
+  it('says each step in plain words: the words it searches for, then the site it reads, and Thinking once it answers', function () {
     let s = searchStep(null, { step: 'queries' })
-    expect(stepText(s)).to.equal('')
+    expect(stepText(s)).to.equal('Deciding what to search for')
     s = searchStep(s, { step: 'searching', queries: ['lisbon weather', 'lisbon trams\nnight'] })
-    expect(stepText(s)).to.equal('Searching the web: lisbon weather')
+    expect(stepText(s)).to.equal('Searching the web for “lisbon weather”')
     s = searchStep(s, { step: 'searched', query: 'lisbon weather', count: 6 })
-    expect(stepText(s)).to.equal('Searching the web: lisbon trams night')
+    expect(stepText(s)).to.equal('Searching the web for “lisbon trams night”')
     s = searchStep(s, { step: 'searched', query: 'lisbon trams', count: 5 })
-    expect(stepText(s)).to.equal('Searching the web: lisbon trams night')
+    expect(stepText(s)).to.equal('Searching the web for “lisbon trams night”')
+    // Long words are cut at a word.
+    expect(stepText(searchStep(null, { step: 'searching', queries: ['the fastest land animal on earth and how fast it runs'] }))).to.equal('Searching the web for “the fastest land animal…”')
     s = searchStep(s, { step: 'reading', sources: SOURCES.concat({ n: 4, title: 'x', url: 'https://example.com/' }) })
-    expect(stepText(s)).to.equal('Reading 4 pages')
-    expect(stepText(searchStep(null, { step: 'reading', sources: [SOURCES[0]] }))).to.equal('Reading 1 page')
+    expect(stepText(s)).to.equal(`Reading ${cleanSources(SOURCES)[0].host} and 3 more pages`)
+    expect(stepText(searchStep(null, { step: 'reading', sources: SOURCES.slice(0, 2) }))).to.equal(`Reading ${cleanSources(SOURCES)[0].host} and 1 more page`)
+    expect(stepText(searchStep(null, { step: 'reading', sources: [SOURCES[0]] }))).to.equal(`Reading ${cleanSources(SOURCES)[0].host}`)
+    expect(stepText(searchStep(null, { step: 'reading', sources: [] }))).to.equal('Reading the pages')
     s = searchStep(s, { step: 'answering', sources: SOURCES })
     expect(stepText(s)).to.equal('')
     s = searchStep(s, { step: 'done', searched: true, queries: ['lisbon weather'], sources: SOURCES, reason: null })

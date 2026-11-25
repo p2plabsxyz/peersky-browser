@@ -79,7 +79,7 @@ describe('AI Chat: the memory that goes with a question', function () {
   it('is what AI Chat sends, picked from the newest entries for the question being answered', function () {
     const page = fs.readFileSync(path.join(APP, 'llm-chat.js'), 'utf8')
     expect(page).to.include("import { appsAsked, asksRecent, meshEntries, memoryContextWith, pointsBack, questionsToKeep, wantsMemory, withAppEntries } from './memory.js';")
-    expect(page).to.include("await buildMemoryContext(sessionId, info?.contextTokens, [answering ? turns.before : '', question].filter(Boolean).join('\\n'))")
+    expect(page).to.include("await buildMemoryContext(sessionId, info?.contextTokens, [answering ? turns.before : '', question].filter(Boolean).join('\\n'), () => setDoing({ kind: 'devices', topic: own.topic }))")
     expect(page).to.not.include("The user\\'s recent activity across PeerSky apps")
   })
 })
@@ -270,7 +270,7 @@ describe('AI Chat: memory shared between the person\'s devices', function () {
 
   it('is what AI Chat does: asks with the question, waits a little, and says so above the answer', function () {
     const page = fs.readFileSync(path.join(APP, 'llm-chat.js'), 'utf8')
-    expect(page).to.include('const [recent, shared] = await Promise.all([window.llmMemory.list({ limit: MEMORY_LOOKBACK }), fromDevices(question)]);')
+    expect(page).to.include('const [recent, shared] = await Promise.all([window.llmMemory.list({ limit: MEMORY_LOOKBACK }), fromDevices(question, onAsking)]);')
     expect(page).to.include('if (!window.llmMemory?.fromDevices || !wantsMemory(question)) return [];')
     expect(page).to.include('const DEVICES_WAIT = 3000;')
     // An incognito chat asks no device.

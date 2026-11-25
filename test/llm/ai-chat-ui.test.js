@@ -347,25 +347,30 @@ describe('AI Chat: the Thinking line and where an answer runs', function () {
   })
 
   it('says when it waits for another answer to finish', function () {
-    expect(waitText({ reason: 'memory', ahead: 0 })).to.equal('Waiting for another answer to finish\u2026')
-    expect(waitText({ reason: 'memory', ahead: 2 })).to.equal('Waiting for another answer to finish\u2026 (2 ahead)')
-    expect(waitText({ reason: 'busy', ahead: 0 })).to.equal('Waiting: your devices are busy\u2026')
+    expect(waitText({ reason: 'memory', ahead: 0 })).to.equal('Waiting for another answer to finish')
+    expect(waitText({ reason: 'memory', ahead: 2 })).to.equal('Waiting for another answer to finish (2 ahead)')
+    expect(waitText({ reason: 'busy', ahead: 0 })).to.equal('Waiting for one of your devices to be free')
     expect(waitText(false)).to.equal('')
     expect(waitText(null)).to.equal('')
   })
 
-  it('names the devices it waits on and why, as the peer-llm chat does', function () {
+  it('names the devices it waits for and why, worded as the other steps are', function () {
     const one = (why) => ({ reason: 'busy', ahead: 0, why, devices: [{ name: 'Studio', why }] })
-    expect(waitText(one('memory'))).to.equal('Studio is short of memory, waiting\u2026')
-    expect(waitText(one('loading'))).to.equal('Studio is loading the model, waiting\u2026')
-    expect(waitText(one('slots'))).to.equal('Studio is busy with other requests, waiting\u2026')
-    expect(waitText({ reason: 'busy', why: 'memory', devices: [{ name: 'Studio' }, { name: 'Laptop' }] })).to.equal('Studio and Laptop are short of memory, waiting\u2026')
-    expect(waitText({ reason: 'busy', why: 'memory', devices: [{ name: 'Studio' }, { name: 'Laptop' }, { name: 'Desk' }] })).to.equal('Studio and 2 more are short of memory, waiting\u2026')
+    expect(waitText(one('memory'))).to.equal('Waiting for Studio to free up memory')
+    expect(waitText(one('loading'))).to.equal('Loading the model on Studio')
+    expect(waitText(one('loading'), { model: 'Qwen3.5 9B' })).to.equal('Loading Qwen3.5 9B on Studio')
+    expect(waitText(one('slots'))).to.equal('Waiting for Studio to finish other requests')
+    expect(waitText({ reason: 'busy', why: 'memory', devices: [{ name: 'Studio' }, { name: 'Laptop' }] })).to.equal('Waiting for Studio and Laptop to free up memory')
+    expect(waitText({ reason: 'busy', why: 'memory', devices: [{ name: 'Studio' }, { name: 'Laptop' }, { name: 'Desk' }] })).to.equal('Waiting for Studio and 2 more to free up memory')
     // Busy for reasons of their own, or waiting for room on one device.
-    expect(waitText({ reason: 'busy', devices: [{ name: 'Studio' }, { name: 'Laptop' }] })).to.equal('Studio and Laptop are busy, waiting\u2026')
-    expect(waitText({ reason: 'memory', ahead: 1, devices: [{ name: 'Studio' }] })).to.equal('Waiting for another answer on Studio to finish\u2026 (1 ahead)')
+    expect(waitText({ reason: 'busy', devices: [{ name: 'Studio' }, { name: 'Laptop' }] })).to.equal('Waiting for Studio and Laptop to be free')
+    expect(waitText({ reason: 'memory', ahead: 1, devices: [{ name: 'Studio' }] })).to.equal('Waiting for another answer on Studio to finish (1 ahead)')
+    // The model loading on this computer itself: no device is named.
+    expect(waitText({ reason: 'busy', ahead: 0, why: 'loading' }, { model: 'Qwen3.5 9B' })).to.equal('Loading Qwen3.5 9B')
+    expect(waitText({ reason: 'busy', ahead: 0, why: 'loading' })).to.equal('Loading the model')
     // A stranger's device is never named or given a why: the general words.
-    expect(waitText({ reason: 'busy', ahead: 0, why: 'memory' })).to.equal('Waiting: your devices are busy\u2026')
+    expect(waitText({ reason: 'busy', ahead: 0, why: 'memory' })).to.equal('Waiting for one of your devices to be free')
+    expect(waitText({ reason: 'busy', ahead: 0, why: 'loading', devices: [] })).to.equal('Waiting for one of your devices to be free')
     // The devices' memory is not in use while they wait like this.
     expect(waitsOnDevices(one('memory'))).to.equal(true)
     expect(waitsOnDevices({ reason: 'memory', ahead: 1, devices: [{ name: 'Studio' }] })).to.equal(false)

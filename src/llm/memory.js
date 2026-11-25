@@ -214,12 +214,8 @@ ipcMain.handle('llm-memory-enabled', async (event) => {
 // out of the pool) or from an incognito window, and nothing of it is saved.
 ipcMain.handle('llm-memory-devices', async (event, opts = {}) => {
   assertOwnPage(event)
-  const all = settingsManager.settings || {}
-  if (all.llm?.enabled !== true) return { items: [], reason: 'ai_off' }
-  if (!isMemoryEnabled()) return { items: [], reason: 'memory_disabled' }
-  if (event.sender.session === getIncognitoSession()) return { items: [], reason: 'incognito' }
-  if (all.aiMesh?.enabled !== true) return { items: [], reason: 'mesh_off' }
-  if (all.llm?.meshMemory !== true) return { items: [], reason: 'mesh_memory_off' }
+  const off = devicesOff(event)
+  if (off) return { items: [], reason: off }
   const question = opts && typeof opts.question === 'string' ? opts.question.slice(0, 4000) : ''
   try {
     const { aiMeshAskMemory } = await import('./mesh.js')
@@ -229,6 +225,24 @@ ipcMain.handle('llm-memory-devices', async (event, opts = {}) => {
     return { items: [], reason: 'failed' }
   }
 })
+
+// Whether llm-memory-devices asks the other devices now, for AI Chat to say
+// so while it waits for them. Only PeerSky's own pages ask.
+ipcMain.handle('llm-memory-devices-on', (event) => {
+  assertOwnPage(event)
+  return devicesOff(event) === ''
+})
+
+// Why the other devices are not asked now, or '' when they are.
+function devicesOff (event) {
+  const all = settingsManager.settings || {}
+  if (all.llm?.enabled !== true) return 'ai_off'
+  if (!isMemoryEnabled()) return 'memory_disabled'
+  if (event.sender.session === getIncognitoSession()) return 'incognito'
+  if (all.aiMesh?.enabled !== true) return 'mesh_off'
+  if (all.llm?.meshMemory !== true) return 'mesh_memory_off'
+  return ''
+}
 
 export function resetCache () {
   _cache = null

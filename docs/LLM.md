@@ -357,6 +357,16 @@ docs answer is not searched on the web, even with the globe on: pages about
 other apps by the same words led small models away from the docs, and the
 question stays on this computer (`asksAboutPeersky`).
 
+While an answer works, one line says what it does right now, each step set
+where it happens (`status.js`, as PeerSky on the phone says it): "Loading
+Qwen3.5 9B" while the model loads, "Asking your other devices what they
+remember" while they are asked, "Remembering what you said about rivers" for
+a question about the past, "Looking at your picture" or "Reading notes.pdf"
+for what came with the question, the web search's steps, a wait on a device,
+and otherwise "Thinking about" a few of the question's own words, cut at 24
+characters. Voice mode shows the same line under the circle, then "Writing
+the answer" until it speaks.
+
 AI Chat takes any number of files at once, from the paperclip, dropped on
 the page or pasted:
 
@@ -431,12 +441,12 @@ not read as the model's size: "MacBook · 3.1 GB memory in use", or with
 several "Memory in use: MacBook 3.1 GB · Studio 5.2 GB" (the route's
 `devices`). An answer
 that has to wait for another one to finish says "Waiting for another answer
-to finish…" until it starts, or "Waiting for another answer on Studio to
-finish…" when it waits on another device. One that waits on devices of the
-person's that cannot take it yet says which and why, in the words of the
-`peer-llm` chat: "Studio is short of memory, waiting…", "Laptop is loading
-the model, waiting…" or "Studio is busy with other requests, waiting…",
-and the memory line under it goes until the answer starts, since that
+to finish" until it starts, or "Waiting for another answer on Studio to
+finish" when it waits on another device. One that waits on devices of the
+person's that cannot take it yet says which and why: "Waiting for Studio to
+free up memory", "Loading Qwen3.5 9B on Laptop" or "Waiting for Studio to
+finish other requests", and "Loading Qwen3.5 9B" while the model loads on
+this computer. The memory line under it goes until the answer starts, since that
 memory is not in use yet. When every device that can run it stays short of
 memory for a minute, the AI mesh ends the wait, and the answer says so in
 its words: "Studio is short of memory: close some apps there, or pick a
@@ -637,8 +647,9 @@ computer (`peersky:ai-chat:web`). With it on, a question goes as a web search
    without cookies, and only public web pages.
 3. The model answers from what they say, and cites them as [1], [2].
 
-While it searches, the answer shows each step: "Searching the web: " and the
-query, then "Reading 4 pages", then Thinking with the model's name. The
+While it searches, the answer shows each step: "Deciding what to search for",
+"Searching the web for" and the words, then "Reading example.com and 3 more
+pages", then what it thinks about with the model's name. The
 sources show above the answer as small numbered cards with their sites, as
 soon as the pages are being read, and each [n] in the answer links to source
 n. Nothing is loaded from those sites to show them. When the search is blocked

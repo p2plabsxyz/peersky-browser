@@ -228,7 +228,7 @@ otherwise waits its turn, so two long ones no longer fail together.
 A device that cannot take a request yet tells the person's device that
 asked why: short of memory (and its model not loaded), every slot taken by
 other requests, or the model still loading. AI Chat names it while it
-waits, such as "Studio is short of memory, waiting…". When every device
+waits, such as "Waiting for Studio to free up memory". When every device
 that can run it stays short of memory for a minute, the request ends with
 "Studio is short of memory: close some apps there, or pick a smaller
 model". Strangers' devices hear only that it is busy, and theirs never say

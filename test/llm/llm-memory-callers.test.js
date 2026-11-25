@@ -32,7 +32,7 @@ async function loadMemory ({ settings = { llm: { enabled: true, memoryEnabled: t
   return call
 }
 
-const CHANNELS = ['llm-memory-add', 'llm-memory-list', 'llm-memory-list-sessions', 'llm-memory-clear', 'llm-memory-enabled', 'llm-memory-devices']
+const CHANNELS = ['llm-memory-add', 'llm-memory-list', 'llm-memory-list-sessions', 'llm-memory-clear', 'llm-memory-enabled', 'llm-memory-devices', 'llm-memory-devices-on']
 
 describe('the AI memory', function () {
   it("answers PeerSky's own pages", async function () {
@@ -87,7 +87,13 @@ describe('the AI memory', function () {
     ]) {
       call.env.settings = settings
       expect(await call('peersky://p2p/ai-chat/', 'llm-memory-devices', { question: 'x' })).to.deep.equal({ items: [], reason })
+      // AI Chat says it asks them only when it does.
+      expect(await call('peersky://p2p/ai-chat/', 'llm-memory-devices-on')).to.equal(false)
     }
+    expect(call.env.asked).to.have.length(1)
+    call.env.settings = on
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-devices-on')).to.equal(true)
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-devices-on', undefined, INCOGNITO)).to.equal(false)
     expect(call.env.asked).to.have.length(1)
     // A question that is not text asks with nothing.
     call.env.settings = on

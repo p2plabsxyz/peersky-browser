@@ -456,7 +456,9 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
       isEnabled: () => ipcRenderer.invoke('llm-memory-enabled'),
       // What the person's other devices remember about a question, from
       // those that share their memory with this computer.
-      fromDevices: (opts) => ipcRenderer.invoke('llm-memory-devices', { question: typeof opts?.question === 'string' ? opts.question.slice(0, 4000) : '' })
+      fromDevices: (opts) => ipcRenderer.invoke('llm-memory-devices', { question: typeof opts?.question === 'string' ? opts.question.slice(0, 4000) : '' }),
+      // Whether fromDevices asks them now, for AI Chat to say so meanwhile.
+      devicesOn: () => ipcRenderer.invoke('llm-memory-devices-on')
     })
   }
 
