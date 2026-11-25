@@ -11,9 +11,9 @@ import { editScope, planEdit, hunksFor, applyHunk, undoHunks } from '../../src/p
 import { STEPS, liveCode, stepRequest } from '../../src/pages/p2p/peerpad/ai-text.js'
 import { readFile } from 'node:fs/promises'
 
-// Create with AI in P2PMD and PeerPad. Each app has fuller tests of its own
+// Local AI in P2PMD and PeerPad. Each app has fuller tests of its own
 // (node --test test/*.test.js in its folder); these run with PeerSky's.
-describe('Create with AI in P2PMD and PeerPad', function () {
+describe('Local AI in P2PMD and PeerPad', function () {
   // His run, kept to try again: the ten fastest animals from AI Chat, then a
   // table of them in P2PMD, then a site made from the note.
   describe('fastest animals: table with speed and lifespan, then a site', function () {

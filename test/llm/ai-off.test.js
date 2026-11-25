@@ -247,7 +247,7 @@ describe("PeerSky's own pages with AI off", function () {
     }
   })
 
-  it('hide Create with AI in P2PMD and PeerPad', async function () {
+  it('hide Local AI in P2PMD and PeerPad', async function () {
     for (const app of ['p2pmd', 'peerpad']) {
       const css = await source(`../../src/pages/p2p/${app}/styles.css`)
       expect(css, app).to.match(/html\[data-peersky-ai="off"\] #ai-toggle-container,\nhtml\[data-peersky-ai="off"\] #ai-container,\nhtml\[data-peersky-ai="off"\] #aiLogDialog \{\n\s+display: none !important;\n\}/)

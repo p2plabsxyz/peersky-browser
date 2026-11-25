@@ -110,7 +110,7 @@ if (isAiChatApp) {
 // Whether AI is on in Settings, for PeerSky's own pages: <html
 // data-peersky-ai="on"> or "off", set before the page draws, with a
 // peersky-ai-change event on the document when the switch moves. While it is
-// off, P2PMD and PeerPad hide Create with AI, AI Chat shows only a note, and
+// off, P2PMD and PeerPad hide Local AI, AI Chat shows only a note, and
 // the home page and the P2P apps page leave AI Chat out. Apps under
 // peersky://myapps came from somewhere else and are not told.
 if (pageProtocol === 'peersky:' && !isUserP2PApp) {

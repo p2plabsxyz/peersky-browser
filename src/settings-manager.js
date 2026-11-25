@@ -398,7 +398,7 @@ class SettingsManager {
 
   // AI on or off, as the settings say now: off means off. The search engine
   // leaves DuckDuckGo's AI (searchEngineForAI), PeerSky's own pages hear it
-  // (they hide Create with AI, AI Chat's pin and the rest), and the AI parts
+  // (they hide Local AI, AI Chat's pin and the rest), and the AI parts
   // of the main process stop or start (onAiChange). Run after every load and
   // every change to llm, so a profile saved with AI off is set for it too.
   async alignAi () {

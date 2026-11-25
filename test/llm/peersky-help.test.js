@@ -63,7 +63,7 @@ describe('PeerSky help in AI Chat: the docs', function () {
   it('picks the slides section of P2PMD\'s README for a question about slides', async function () {
     const picks = searchHelp(await loadHelpIndex(ROOT), SLIDES)
     expect(picks[0].file).to.equal('src/pages/p2p/p2pmd/README.md')
-    // Among the first two: P2PMD's Create with AI section talks about
+    // Among the first two: P2PMD's Local AI section talks about
     // making slides too, and scores about the same.
     const slides = picks.slice(0, 2).find((p) => p.label === 'P2PMD > Features > Slides Mode')
     expect(slides, picks.map((p) => p.label).join(', ')).to.not.equal(undefined)
