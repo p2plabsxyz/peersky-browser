@@ -711,7 +711,14 @@ async function webSearchFor () {
     const { session, logIn } = searchNetwork
     searchFetch = searchModule.makeSearchFetch({ ...(session ? { getSession: () => session } : {}), logIn })
   }
-  return { searchAndAnswer: searchModule.searchAndAnswer, sourceRoom: searchModule.sourceRoom, fetchText: searchFetch }
+  return {
+    searchAndAnswer: searchModule.searchAndAnswer,
+    sourceRoom: searchModule.sourceRoom,
+    readLinks: searchModule.readLinks,
+    cleanPages: searchModule.cleanPages,
+    MAX_LINK_TEXT: searchModule.MAX_LINK_TEXT,
+    fetchText: searchFetch
+  }
 }
 // Site icons and maps go the same way as the search, with their own caches.
 async function webMediaFor () {
@@ -742,6 +749,13 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!isAiChat(event)) return Promise.reject(new Error(NOT_ALLOWED))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
+  // The pages of the links in the question, which AI Chat read first
+  // (llm-read-links): answered from them, with no search and no docs.
+  const linked = args?.pages ? (await webSearchFor()).cleanPages(args.pages, args.unread) : { pages: [], unread: [] }
+  if (args && typeof args === 'object') {
+    const { pages, unread, ...rest } = args
+    args = linked.pages.length ? { ...rest, docs: false } : rest
+  }
   args = await withHelpFor(event, args, settings)
   const controller = new AbortController()
   const builtin = isBuiltin(settings)
@@ -788,12 +802,13 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   const answer = (messages) => builtin
     ? builtinChatStream({ ...args, messages, model, plan: true }, controller.signal, true)
     : chatStream({ ...args, messages }, controller.signal)
-  const { searchAndAnswer, sourceRoom, fetchText } = await webSearchFor()
+  const { searchAndAnswer, sourceRoom, fetchText, MAX_LINK_TEXT } = await webSearchFor()
   const messages = Array.isArray(args?.messages) ? args.messages : []
   // The pages get what the context leaves after the chat, the docs added for
-  // it and the answer.
+  // it and the answer. A linked page, which the person asked about, may take
+  // more of it than search results.
   const contextTokens = builtin ? (settings.aiMesh?.contextLength || 8192) : 8192
-  const maxChars = sourceRoom(messages, { contextTokens, answerTokens: args?.maxTokens ?? DEFAULT_MAX_TOKENS })
+  const maxChars = sourceRoom(messages, { contextTokens, answerTokens: args?.maxTokens ?? DEFAULT_MAX_TOKENS, ...(linked.pages.length ? { max: MAX_LINK_TEXT } : {}) })
   // strict: a question sent with web search off, searched only when it
   // needs the web (the SDK's webNeed, then the model).
   const strict = args?.strict === true
@@ -803,11 +818,11 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   // A question about PeerSky is answered from its docs alone: the web knows
   // other apps by those words, and their pages led small models away from
   // the docs. The question then stays on this computer too.
-  const docsOnly = !files && await asksAboutPeersky(messages).catch(() => false)
+  const docsOnly = !files && !linked.pages.length && await asksAboutPeersky(messages).catch(() => false)
   // The question this one replies to, when AI Chat asked one of its own
   // first: its reply naming a place is searched as that question would be.
   const about = typeof args?.about === 'string' ? args.about.slice(0, 400) : ''
-  const searching = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars, strict, files, about, search: !docsOnly, listen: (fn) => { tell = fn } })
+  const searching = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars, strict, files, about, search: !docsOnly, listen: (fn) => { tell = fn }, pages: linked.pages, unread: linked.unread })
   const iterator = (async function * () {
     try {
       return yield * searching
@@ -816,6 +831,28 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
     }
   })()
   return track(event, iterator, controller)
+})
+
+// The links in a question AI Chat is about to answer, read on this computer
+// with the web search's fetcher (src/llm/search.js readLinks): the text of
+// each page, or a PDF's bytes for AI Chat's own PDF reader, or why it could
+// not be read. AI Chat only, while AI is on, a few at a time.
+const MAX_LINK_READS = 3
+let linkReads = 0
+ipcMain.handle('llm-read-links', async (event, text) => {
+  const settings = settingsManager.settings || {}
+  if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
+  if (!isAiChat(event)) return Promise.reject(new Error(NOT_ALLOWED))
+  if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
+  if (typeof text !== 'string' || !text.trim()) return []
+  if (linkReads >= MAX_LINK_READS) return Promise.reject(new Error('Too many links are being read at once'))
+  linkReads++
+  try {
+    const { readLinks, fetchText } = await webSearchFor()
+    return await readLinks(text.slice(0, 8000), { fetchText })
+  } finally {
+    linkReads--
+  }
 })
 
 // A source's site icon for AI Chat's source cards, from DuckDuckGo's icon

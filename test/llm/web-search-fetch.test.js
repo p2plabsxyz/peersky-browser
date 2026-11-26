@@ -687,3 +687,80 @@ describe('AI Chat web search: what the caller adds to the stream', function () {
     tell({ waiting: false })
   })
 })
+
+// "Summarize https://..." is answered from that page (src/llm/search.js
+// readLinks): read here with the search's fetcher, a PDF handed to AI Chat
+// whole as bytes, and the pages AI Chat sends back checked before the model
+// reads them.
+describe('AI Chat links: reading the pages a question links to', function () {
+  const PDF = Buffer.from('%PDF-1.7\n1 0 obj\n')
+
+  it('reads a linked page with the search\'s rules, and a PDF whole, as bytes', async function () {
+    const { readLinks, makeSearchFetch } = await load()
+    const request = fakeRequest({
+      'https://blog.example.com/post': { chunks: ['<html><head><title>A post</title></head><body><p>Peers talk directly.</p></body></html>'] },
+      'https://example.com/paper.pdf': { headers: { 'content-type': ['application/pdf'], 'content-length': [String(PDF.length)] }, chunks: [PDF] }
+    })
+    const fetchText = makeSearchFetch({ request, lookup: fakeLookup() })
+    const out = await readLinks('compare https://blog.example.com/post with https://example.com/paper.pdf', { fetchText })
+    expect(out).to.have.length(2)
+    expect(out[0]).to.deep.include({ url: 'https://blog.example.com/post', ok: true, kind: 'text', title: 'A post' })
+    expect(out[0].text).to.contain('Peers talk directly.')
+    expect(out[1]).to.deep.include({ url: 'https://example.com/paper.pdf', ok: true, kind: 'pdf', title: 'paper.pdf' })
+    expect(Buffer.from(out[1].bytes).equals(PDF)).to.equal(true)
+    // No cookies, as for a search.
+    for (const req of request.made) expect(req.options).to.include({ useSessionCookies: false, credentials: 'omit' })
+  })
+
+  it('says why a link was not read, and never opens this computer, the local network or another scheme', async function () {
+    const { readLinks, makeSearchFetch } = await load()
+    const request = fakeRequest({
+      'https://example.com/gone': { status: 404, chunks: ['<p>Not here</p>'] },
+      'https://example.com/huge.pdf': { headers: { 'content-type': ['application/pdf'], 'content-length': [String(11 * 1024 * 1024)] }, chunks: [] }
+    })
+    const fetchText = makeSearchFetch({ request, lookup: fakeLookup() })
+    const out = await readLinks('https://example.com/gone http://127.0.0.1:29979/x file:///etc/passwd', { fetchText })
+    expect(out).to.deep.equal([
+      { url: 'https://example.com/gone', ok: false, why: 'not-found', status: 404 },
+      { url: 'http://127.0.0.1:29979/x', ok: false, why: 'blocked' },
+      { url: 'file:///etc/passwd', ok: false, why: 'scheme' }
+    ])
+    expect(request.made.map((r) => r.options.url)).to.deep.equal(['https://example.com/gone'])
+    const big = await readLinks('https://example.com/huge.pdf', { fetchText })
+    expect(big).to.deep.equal([{ url: 'https://example.com/huge.pdf', ok: false, why: 'too-big' }])
+    expect(await readLinks('', { fetchText })).to.deep.equal([])
+  })
+
+  it('keeps only pages it could have read from what AI Chat sends back, bounded', async function () {
+    const { cleanPages, MAX_LINK_TEXT } = await load()
+    const long = 'x'.repeat(MAX_LINK_TEXT + 10)
+    const { pages, unread } = cleanPages([
+      { url: 'https://example.com/a', title: 'A', text: long },
+      { url: 'http://192.168.1.1/', title: 'Router', text: 'admin' },
+      { url: 'https://example.com/c', title: 7, text: 'c' },
+      { url: 'https://example.com/d', title: 'D', text: 'd' }
+    ], [{ url: 'https://example.com/gone', why: 'not-found' }, { url: 5, why: 'x' }, 'junk'])
+    // Three at most, as many as a question may link to.
+    expect(pages.map((p) => [p.n, p.url, p.title])).to.deep.equal([[1, 'https://example.com/a', 'A'], [2, 'https://example.com/c', '']])
+    expect(pages[0].text).to.have.length(MAX_LINK_TEXT)
+    expect(unread).to.deep.equal([{ url: 'https://example.com/gone', why: 'not-found' }])
+    const odd = cleanPages([{ url: 'javascript:alert(1)', title: 'x', text: 'x' }, { url: 'https://example.com/b', title: 'B', text: '   ' }, 'junk'], [])
+    expect(odd.pages).to.deep.equal([])
+    expect(cleanPages(null, null)).to.deep.equal({ pages: [], unread: [] })
+  })
+
+  it('answers from the pages, with no search, and names them as the sources', async function () {
+    const { searchAndAnswer } = await load()
+    const asked = []
+    const answer = async function * (messages) { asked.push(messages); yield { content: 'From the page.' } }
+    const values = []
+    const pages = [{ n: 1, url: 'https://example.com/a', title: 'A', text: 'Peers talk directly.' }]
+    for await (const v of searchAndAnswer({ messages: [{ role: 'user', content: 'summarize https://example.com/a' }], chatOnce: () => { throw new Error('no search') }, answer, fetchText: () => { throw new Error('no fetch') }, pages, unread: [], maxChars: 4000 })) values.push(v)
+    expect(values[0]).to.deep.equal({ search: { step: 'done', queries: [], sources: [{ n: 1, title: 'A', url: 'https://example.com/a' }], searched: false, read: true, reason: null } })
+    expect(values[1]).to.deep.equal({ content: 'From the page.' })
+    const user = asked[0].at(-1).content
+    expect(user).to.match(/^Text of the linked page:\n\n\[1\] A\nhttps:\/\/example\.com\/a\nPeers talk directly\./)
+    expect(user.endsWith('Message: summarize https://example.com/a')).to.equal(true)
+    expect(asked[0][0].role).to.equal('system')
+  })
+})

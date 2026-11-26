@@ -397,7 +397,7 @@ describe('AI Chat: what the note under a question says about its files', functio
     expect(build).to.include('if (request.fits || !fresh.some(m => m._files?.length)) return withRoomNote(request, fresh);')
     expect(page).to.include('const fits = fresh.every(m => !(notes.get(m)?.left.length));')
     // And the memory goes only for files that need its room.
-    expect(page).to.include("await buildRequest(systemWith(memCtx), info, msgEl, webAsk && fileSearch ? 'files' : webAsk, chat, { lean: memCtx ? systemWith('') : null })")
+    expect(page).to.include("await buildRequest(systemWith(memCtx), info, msgEl, linked ? true : webAsk && fileSearch ? 'files' : webAsk, chat, { lean: memCtx ? systemWith('') : null })")
   })
 
   // A question with files keeps less room for web pages, which it may not

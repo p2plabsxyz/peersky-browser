@@ -196,6 +196,13 @@ as above. AI Chat says so above the answer, and the globe stays on
 until you turn it off. Small talk, writing, translation, math and code never
 leave your computer.
 
+A link in your question, up to three, is opened from your computer the same
+way, without your cookies, and the answer comes from that page; nothing goes
+to DuckDuckGo for it. Only public web pages are opened, never this computer
+or your local network. A GitHub issue or pull request is read through
+GitHub's public API, with no account. When the answer runs on another of your
+devices, only the page's text goes along with your question.
+
 While web search is on, each source shows its site's icon, which PeerSky gets
 from DuckDuckGo's icon service. It asks only for sites DuckDuckGo already gave
 as results. A question about a place, such as "where is the Eiffel Tower?",

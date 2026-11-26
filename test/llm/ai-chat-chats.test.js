@@ -81,7 +81,7 @@ describe('AI Chat: switching chats in the page', function () {
   it('builds a request from the answer\'s own chat, whichever chat is shown', function () {
     expect(page).to.include("const chat   = [...messagesEl.querySelectorAll('.message')];")
     expect(page).to.include("const systemWith = (memory) => SYSTEM_PROMPT + services + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + memory + facts + (askFirst ? '\\n\\n' + ASK_FIRST : answering ? '\\n\\n' + ANSWER_NOW : '');")
-    expect(page).to.include("await buildRequest(systemWith(memCtx), info, msgEl, webAsk && fileSearch ? 'files' : webAsk, chat, { lean: memCtx ? systemWith('') : null })")
+    expect(page).to.include("await buildRequest(systemWith(memCtx), info, msgEl, linked ? true : webAsk && fileSearch ? 'files' : webAsk, chat, { lean: memCtx ? systemWith('') : null })")
     expect(page).to.include("const all = (chat || [...messagesEl.querySelectorAll('.message')])\n    .filter(m => m !== answerEl && ")
   })
 

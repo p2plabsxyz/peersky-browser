@@ -410,13 +410,17 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     iteratorNext,
     iteratorReturn,
     // AI Chat's own: whether a message asks for a picture or audio, its
-    // sources' site icons, a map for a place, pictures made here
+    // sources' site icons, a map for a place, the links in a question read
+    // here, pictures made here
     // (src/llm/image) and voice (src/llm/voice). No other page has these,
     // and the main process checks the caller for each.
     ...(isAiChatApp && {
       intent: (text) => ipcRenderer.invoke('llm-intent', typeof text === 'string' ? text.slice(0, 4000) : ''),
       webIcons: (hosts) => ipcRenderer.invoke('llm-web-icons', Array.isArray(hosts) ? hosts.filter((h) => typeof h === 'string').slice(0, 12) : []),
       webMap: (question, options) => ipcRenderer.invoke('llm-web-map', typeof question === 'string' ? question.slice(0, 400) : '', { reply: options?.reply === true }),
+      // The links in a question, read on this computer: each page's text, a
+      // PDF's bytes, or why it could not be read.
+      readLinks: (text) => ipcRenderer.invoke('llm-read-links', typeof text === 'string' ? text.slice(0, 8000) : ''),
       imageStatus: () => ipcRenderer.invoke('ai-image-status'),
       makeImage: (args) => ipcRenderer.invoke('ai-image-generate', args),
       stopImage: (job) => ipcRenderer.invoke('ai-image-cancel', job),

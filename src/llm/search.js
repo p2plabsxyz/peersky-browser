@@ -12,11 +12,13 @@ import { lookup as dnsLookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import {
   isPublicHttpUrl, isPublicAddress, webSearch, askedForPlace, placeFits, nominatimRequest, parseNominatim, mapTiles, duckDuckGoMapsUrl, mapsSearch,
-  oneAtATime, faviconUrl, imageDataUrl, OSM_ATTRIBUTION, OSM_COPYRIGHT_URL, MAX_ICON_BYTES
+  oneAtATime, faviconUrl, imageDataUrl, OSM_ATTRIBUTION, OSM_COPYRIGHT_URL, MAX_ICON_BYTES, linksIn, readLink, withPages, MAX_LINKS
 } from '@p2plabs/peer-llm/web'
 
 export const MAX_PAGE_BYTES = 1536 * 1024
 export const MAX_REDIRECTS = 3
+// A file read whole, a PDF a link points to: at most this much.
+export const MAX_WHOLE_BYTES = 10 * 1024 * 1024
 
 const ACCEPT = 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1'
 // What is read as text: web pages, and JSON when a caller asks for it.
@@ -131,7 +133,9 @@ export function makeSearchFetch ({
 // of `types`), and fails with ERR_TOO_BIG past maxBytes instead of cutting
 // a picture short. types is a pattern for the Content-Type read; cache
 // 'default' lets the browser's HTTP cache keep what the server says it may
-// (map tiles), where pages are never cached.
+// (map tiles), where pages are never cached. bytes is a pattern for the
+// types read that way, whole and at most wholeBytes, while any other type
+// is read as text: a link AI Chat reads may be a page or a PDF.
 //
 // Redirects: Electron cancels one that is not followed at once, inside its
 // 'redirect' event, and the address it goes to must be checked first,
@@ -140,7 +144,7 @@ export function makeSearchFetch ({
 // goes to it with the same options, at most MAX_REDIRECTS times. A 301, 302
 // or 303 after a POST asks for the new address with GET, as browsers do.
 function makeOneFetch ({ request, getSession, lookup, locale, maxBytes: pageBytes }) {
-  return async function fetchOnce (url, { method = 'GET', headers = {}, body, signal, read = 'text', types = TEXT_TYPES, maxBytes = pageBytes, accept = ACCEPT, cache = 'no-store' } = {}) {
+  return async function fetchOnce (url, { method = 'GET', headers = {}, body, signal, read = 'text', types = TEXT_TYPES, maxBytes = pageBytes, accept = ACCEPT, cache = 'no-store', bytes: bytesTypes = null, wholeBytes = MAX_WHOLE_BYTES } = {}) {
     const first = String(url)
     const session = getSession()
     if (!(await allowed(first, lookup, session))) throw new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC')
@@ -208,18 +212,21 @@ function makeOneFetch ({ request, getSession, lookup, locale, maxBytes: pageByte
         own.on('login', (authInfo, callback) => callback())
         own.on('response', (res) => {
           const type = header(res.headers, 'content-type')
-          const bytes = read === 'bytes'
+          const whole = bytesTypes instanceof RegExp && bytesTypes.test(type)
+          const bytes = read === 'bytes' || whole
+          const limit = whole ? Math.min(wholeBytes, MAX_WHOLE_BYTES) : maxBytes
           // Only what was asked for is read: anything else ends here, unread.
-          if (!types.test(type)) {
+          if (!types.test(type) && !whole) {
             finish(resolve, bytes ? { status: res.statusCode, url: current, type, bytes: null } : { status: res.statusCode, url: current, type, text: '' })
             try { own.abort() } catch {}
             return
           }
           if (bytes) {
+            if (Number(header(res.headers, 'content-length')) > limit) return fail(new SearchFetchError('Too big', 'ERR_TOO_BIG'))
             res.on('data', (chunk) => {
               if (settled) return
               size += chunk.byteLength
-              if (size > maxBytes) return fail(new SearchFetchError('Too big', 'ERR_TOO_BIG'))
+              if (size > limit) return fail(new SearchFetchError('Too big', 'ERR_TOO_BIG'))
               chunks.push(chunk)
             })
             res.on('end', () => finish(resolve, { status: res.statusCode, url: current, type, bytes: Buffer.concat(chunks.map((c) => Buffer.from(c))) }))
@@ -274,7 +281,16 @@ function shownStep (step) {
 // with a question of its own ("Plan a day hike for me." "Where are you?").
 // With strict, a reply that names a place is then searched (webNeed).
 // search: false answers without searching, as when no search would help.
-export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, files = false, about = '', search = true, listen = null }) {
+// pages: the text of the links in the question, which AI Chat read first
+// (readLinks): the answer is from them, with no search, and they are its
+// sources. unread: the links that could not be read, for the model to say so.
+export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, files = false, about = '', search = true, listen = null, pages = null, unread = [] }) {
+  if (Array.isArray(pages) && pages.length) {
+    const sources = pages.map((p) => ({ n: p.n, title: p.title || p.url, url: p.url }))
+    yield { search: { ...shownStep({ step: 'done', queries: [], sources }), searched: false, read: true, reason: null } }
+    yield * answer(withPages(messages, pages, { date, maxChars, unread }))
+    return
+  }
   if (search === false) {
     yield { search: { step: 'done', queries: [], sources: [], searched: false, reason: null } }
     yield * answer(messages)
@@ -313,6 +329,59 @@ export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText
   yield * answer(result.messages)
 }
 
+// --- Links in a question ---
+//
+// "Summarize https://..." is answered from that page, read here with the
+// search's own fetcher: no cookies, public addresses only (checked after the
+// name is looked up and again on every redirect), through a VPN extension's
+// proxy, up to a size, and only pages, text, markdown, JSON and PDF. A PDF
+// goes to AI Chat as bytes: its reader (files.js) runs in the page, not in
+// this process. Only http and https: hyper:// and ipfs:// drives may be the
+// person's own private ones, which this process could read for any page.
+
+// The text of one page handed to AI Chat, at most: the answer fits it to the
+// model's room again.
+export const MAX_LINK_TEXT = 24000
+const LINK_TIMEOUT = 15000
+
+/**
+ * The links in a message read, in order: [{ url, ok: true, kind: 'text',
+ * title, text } | { url, ok: true, kind: 'pdf', title, bytes } | { url,
+ * ok: false, why, status? }], at most MAX_LINKS. Nothing is read for a link
+ * that is not a public web page.
+ */
+export async function readLinks (text, { fetchText, signal, timeout = LINK_TIMEOUT } = {}) {
+  const links = linksIn(typeof text === 'string' ? text.slice(0, 8000) : '', { max: MAX_LINKS })
+  return Promise.all(links.map(async (link) => {
+    if (link.why) return { url: link.url, ok: false, why: link.why }
+    const page = await readLink(link.url, { fetchText, signal, timeout, maxChars: MAX_LINK_TEXT })
+    if (!page.ok) return { url: page.url, ok: false, why: String(page.why || 'offline').slice(0, 20), ...(page.status ? { status: page.status } : {}) }
+    if (page.kind === 'pdf') return { url: page.url, ok: true, kind: 'pdf', title: String(page.title || '').slice(0, 300), bytes: page.bytes }
+    return { url: page.url, ok: true, kind: 'text', title: String(page.title || '').slice(0, 300), text: String(page.text || '').slice(0, MAX_LINK_TEXT) }
+  }))
+}
+
+/**
+ * The pages AI Chat sends back with its question once it has read them,
+ * checked: at most MAX_LINKS, each an http or https address with a title
+ * and text of bounded size, numbered 1 on; and the links it could not read,
+ * by their address and why. Anything else is left out.
+ */
+export function cleanPages (pages, unread) {
+  const out = []
+  for (const p of Array.isArray(pages) ? pages.slice(0, MAX_LINKS) : []) {
+    if (!p || typeof p !== 'object' || typeof p.url !== 'string' || typeof p.text !== 'string' || !p.text.trim()) continue
+    if (p.url.length > 2048 || !/^https?:\/\//i.test(p.url) || !isPublicHttpUrl(p.url)) continue
+    out.push({ n: out.length + 1, url: p.url, title: typeof p.title === 'string' ? p.title.slice(0, 300) : '', text: p.text.slice(0, MAX_LINK_TEXT) })
+  }
+  const missed = []
+  for (const u of Array.isArray(unread) ? unread.slice(0, MAX_LINKS) : []) {
+    if (!u || typeof u.url !== 'string' || u.url.length > 2048 || typeof u.why !== 'string') continue
+    missed.push({ url: u.url, why: u.why.slice(0, 20) })
+  }
+  return { pages: out, unread: missed }
+}
+
 // The characters of web pages a chat has room for: what the model's context
 // leaves after the chat (guessed at a token per three characters, and a
 // thousand tokens a picture) and its answer, at three characters a token.
@@ -321,7 +390,7 @@ export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText
 export const MAX_SOURCE_CHARS = 8000
 export const MIN_SOURCE_CHARS = 1500
 
-export function sourceRoom (messages, { contextTokens = 8192, answerTokens = 2048 } = {}) {
+export function sourceRoom (messages, { contextTokens = 8192, answerTokens = 2048, max = MAX_SOURCE_CHARS } = {}) {
   let chars = 0
   let pictures = 0
   for (const m of Array.isArray(messages) ? messages : []) {
@@ -336,7 +405,7 @@ export function sourceRoom (messages, { contextTokens = 8192, answerTokens = 204
   // Room for the rules and the template's own tokens.
   const used = Math.ceil(chars / 3) + pictures * 1000 + answerTokens + 512
   const left = (contextTokens - used) * 3
-  return Math.max(MIN_SOURCE_CHARS, Math.min(MAX_SOURCE_CHARS, left))
+  return Math.max(MIN_SOURCE_CHARS, Math.min(max, left))
 }
 
 // --- Site icons and maps, for AI Chat's sources and place questions ---

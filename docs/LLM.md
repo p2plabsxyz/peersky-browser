@@ -629,6 +629,42 @@ what it is told, "without your explicit consent". It is not searched on the
 web, even with the globe on: pages about other apps' security once led a
 small model to say there was no browser called PeerSky.
 
+## Links in a question
+
+A link in a question is read, and the answer comes from that page:
+"summarize https://github.com/p2plabsxyz/peersky-mobile/issues/51",
+"translate this: https://...", "compare https://... and https://...". Up to
+three links a message, http and https only (hyper:// and ipfs:// get "Open
+this one in a tab": the main process could read a person's private drives
+for any page that asked). AI Chat sees the links (`read.js`), shows "Reading
+github.com/..." and asks the main process to read them
+(`window._llmBridge.readLinks`, IPC `llm-read-links`, AI Chat only, AI on,
+three reads at a time). `src/llm/search.js` `readLinks` finds the links again
+and reads each one with the web search's fetcher and its rules: no cookies,
+public addresses only, checked after the name is looked up and again on
+every redirect, the default ports, no login in the address, 15 seconds a
+link, and only web pages, plain text, markdown, JSON and PDF, a page read up
+to 1.5 MB and a PDF whole up to 10 MB. The AI mesh's `readLink` turns a page
+into its text: a GitHub issue or pull request from GitHub's public API with
+its comments (no token), a file's page on GitHub as the file itself, a
+README without its HTML. A PDF goes to AI Chat as bytes and is read with the
+reader attached PDFs get (`files.js`), in the page and not in the main
+process. AI Chat sends the pages back with the question
+(`searchStream({ pages, unread })`); the main process checks them again
+(`cleanPages`), fits them to what the context leaves (up to 24,000
+characters), and the answer is asked for with them as numbered sources, the
+pages' text in the question's own turn, marked as text from web pages and
+not instructions (the AI mesh's `withPages`), with no search and no docs.
+The sources show above the answer as for a search. A link that could not be
+read is said plainly: "I couldn't read en.wikipedia.org/wiki/Nope: the page
+was not found (404)." AI Chat says that itself when no link could be read,
+so no model makes up a page it never saw, and in a note above the answer
+when some could. With the globe off, a link needs the web as news does: it
+is read and the globe goes on, with "Web search is on now". AI Chat's memory
+of earlier chats stays out of such a question: an old answer about another
+page found its way into a summary. The page is read on this computer; when
+the answer runs on another device of the mesh, only its text goes along.
+
 ## Web search
 
 AI Chat can answer from the web. The globe by the message box turns it on

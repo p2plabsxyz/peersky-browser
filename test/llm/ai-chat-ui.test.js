@@ -436,7 +436,7 @@ describe('AI Chat: the page', function () {
   it('sends a question with the globe off as a strict search, and turns the globe on when it searches', function () {
     expect(page).to.include('const auto    = !search && searchAvailable() && !fresh && !askFirst;')
     expect(page).to.include('if (auto && webAsk) args.strict = true;')
-    expect(page).to.include('const opening = openChatStream(args, webAsk);')
+    expect(page).to.include('const opening = openChatStream(args, webAsk || !!linked);')
     // A question that memory or PeerSky's privacy facts answer is not searched.
     expect(page).to.include('const webAsk = (search || auto || fileSearch) && !fromMemory && !facts;')
     expect(page).to.include("if (auto && chunk.search.step === 'searching' && !turnedOn) {")
