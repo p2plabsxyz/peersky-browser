@@ -3,7 +3,9 @@
  * not fit is split between two. Through real Electron: the split kept only the
  * paragraph's words, so a figure at a page break lost its picture, and links,
  * bold, code and math there became plain text. Math is never cut in half, and
- * a picture stays with its caption.
+ * a picture stays with its caption. Export PDF prints the very pages the
+ * preview shows: a wide table ran over the next column in the preview while
+ * the PDF had it fit, and the PDF had other page breaks.
  */
 
 import { expect } from 'chai'
@@ -65,7 +67,7 @@ describe('P2PMD paper pages', function () {
 
   it('keeps every word, once and in order', function () {
     expect(result.words.source).to.be.above(2000)
-    expect(result.words.same).to.equal(true)
+    expect(result.words.same, JSON.stringify(result.words.at)).to.equal(true)
   })
 
   it('keeps every picture, with its caption', function () {
@@ -79,6 +81,16 @@ describe('P2PMD paper pages', function () {
     expect(result.bold).to.equal(true)
     expect(result.italic).to.equal(true)
     expect(result.code).to.equal(true)
+  })
+
+  it('prints the very pages the preview shows', function () {
+    expect(result.printedPages).to.equal(result.pages)
+    expect(result.pdfPages).to.equal(result.pages)
+  })
+
+  it('keeps every table, picture and line to its column', function () {
+    expect(result.tables).to.be.above(1)
+    expect(result.spills).to.deep.equal([])
   })
 
   it('never cuts math in half', function () {
