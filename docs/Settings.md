@@ -130,7 +130,7 @@ Each section is built using simple HTML blocks styled with internal and theme-pr
 - **When:** at the next start. The handler writes `p2p-reset-pending.json` and restarts PeerSky, and `runPendingP2PReset` deletes the files below before anything opens the stores. Deleted while PeerSky ran, PeerChat wrote its profile and rooms back with the next message.
 - **Default behavior (`resetIdentities: false`):**
   - Clears P2P caches: `ipfs/` (except `libp2p-key`) and everything in `hyper/`
-  - Removes `ensCache.json`, `bt-state.json`, `peersky-ports.json`, `peersky-chat-rooms.json`, `llm.json`, the P2P apps in `myapps/`, and `ai-mesh/state/`: the AI mesh's keys, the meshes this computer is in and strangers' trust scores, so it comes back with new keys and in no mesh
+  - Removes `ensCache.json`, `bt-state.json`, `peersky-ports.json`, `peersky-chat-rooms.json`, `llm.json`, AI Chat's chats in `ai-chat/`, the P2P apps in `myapps/`, and `ai-mesh/state/`: the AI mesh's keys, the meshes this computer is in and strangers' trust scores, so it comes back with new keys and in no mesh
   - Keeps the IPFS peer identity, `ipfs/libp2p-key`
   - The Hyper network key goes with `hyper/`: hyper-sdk derives it from the store in `hyper/db` (there has been no `hyper/swarm-keypair.json` for a while), so PeerChat and Hyper start fresh and other people see a new device. A desktop restored from another keeps the key in `peersky-network-keys.json`, which the reset leaves alone. The dialog says so.
 - **Full wipe (`resetIdentities: true`):**

@@ -466,6 +466,23 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     })
   }
 
+  // AI Chat's chats, drafts, names, pins, pictures and audio, kept by PeerSky
+  // and locked with the system's safe storage (src/llm/chat-store.js), never
+  // in the page's own storage, which is plain files on disk. AI Chat's alone:
+  // the main process checks the caller for each call too.
+  if (isAiChatApp) {
+    const chatId = (id) => typeof id === 'string' ? id.slice(0, 64) : ''
+    contextBridge.exposeInMainWorld('aiChatStore', {
+      open: () => ipcRenderer.invoke('ai-chat-store-open'),
+      chat: (id) => ipcRenderer.invoke('ai-chat-store-chat', chatId(id)),
+      save: (id, messages) => ipcRenderer.invoke('ai-chat-store-save', { id: chatId(id), messages: Array.isArray(messages) ? messages : [] }),
+      remove: (id) => ipcRenderer.invoke('ai-chat-store-delete', chatId(id)),
+      update: (change) => ipcRenderer.invoke('ai-chat-store-update', change && typeof change === 'object' ? change : {}),
+      putMedia: (args) => ipcRenderer.invoke('ai-chat-media-put', args && typeof args === 'object' ? args : {}),
+      getMedia: (id) => ipcRenderer.invoke('ai-chat-media-get', typeof id === 'string' ? id.slice(0, 40) : '')
+    })
+  }
+
   const script = document.createElement('script')
   script.textContent = `
     (function() {

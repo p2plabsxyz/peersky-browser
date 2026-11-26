@@ -2,7 +2,8 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { NEW_CHAT, Shelf, draftKey } from '../../src/pages/p2p/ai-chat/chats.js'
+import { NEW_CHAT, Shelf } from '../../src/pages/p2p/ai-chat/chats.js'
+import { createStore } from '../../src/pages/p2p/ai-chat/store.js'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p')
 const file = (name) => ({ id: name, name, status: 'ready' })
@@ -51,11 +52,15 @@ describe('AI Chat: each chat keeps its own things', function () {
     expect(shelf.files('A')).to.deep.equal([])
   })
 
-  it('keeps each chat\'s draft under its own key', function () {
-    expect(draftKey('chat-1')).to.equal('ai-chat-draft-chat-1')
-    expect(draftKey('chat-1')).to.not.equal(draftKey('chat-2'))
-    // An empty new chat's things wait under a name no chat has.
-    expect(draftKey(NEW_CHAT)).to.equal('ai-chat-draft-new-chat')
+  it('keeps each chat\'s draft apart, an empty new chat\'s under a name no chat has', function () {
+    const sent = []
+    const store = createStore({ update: async (change) => { sent.push(change); return { ok: true } } })
+    store.setDraft('chat1', 'one')
+    store.setDraft('chat2', 'two')
+    store.setDraft(NEW_CHAT, 'next')
+    expect([store.draft('chat1'), store.draft('chat2'), store.draft(NEW_CHAT)]).to.deep.equal(['one', 'two', 'next'])
+    expect(NEW_CHAT).to.equal('new-chat')
+    expect(sent).to.deep.equal([{ draft: ['chat1', 'one'] }, { draft: ['chat2', 'two'] }, { draft: ['new-chat', 'next'] }])
   })
 })
 

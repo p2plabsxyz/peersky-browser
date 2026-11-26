@@ -495,7 +495,7 @@ describe('AI Chat: the page', function () {
     expect(page).to.include("await saveToMemory('assistant', withSources(answer, sources), sessionId,")
     // What is written so far is kept while it comes, and as the page goes.
     expect(page).to.include("if (run && run.msgEl === m) {\n    rec.content = typeof bubble?._raw === 'string' ? bubble._raw : '';\n    rec.stopped = 'stop';")
-    expect(page).to.include("window.addEventListener('pagehide', () => {\n  if (!run) return;\n  try {\n    if (run.sessionId === currentSessionId) saveMsgsToLS();")
+    expect(page).to.include("window.addEventListener('pagehide', () => {\n  if (!run) return;\n  try {\n    if (run.sessionId === currentSessionId) saveMessages();")
     // Drawn again with its note, and chats kept before show the note too.
     expect(page).to.include("if (extra?.stopped === 'repeat' || extra?.stopped === 'stop') setStopped(div, extra.stopped);")
     expect(page).to.include("if (role === 'assistant' && /^(?:\\u26A0\\uFE0F? Stopped|\\u2715 Cancelled)$/.test(content || '')) {")

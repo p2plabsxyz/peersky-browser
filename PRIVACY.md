@@ -22,6 +22,13 @@ chats and keys, the AI models you download, your chats with AI (AI memory), the
 AI mesh's keys and the meshes you are in, and peer-to-peer data on your
 computer. None of it is sent to us.
 
+Your chats with AI, both what AI remembers and AI Chat's chats with their
+drafts, pictures and audio, are locked with your system's keychain (the
+Keychain on macOS, the user's protected storage on Windows, the keyring on
+Linux), so a copy of those files taken off your disk shows nothing. On Linux
+with no keyring running they are kept as files only your user account can
+read.
+
 PeerSky also keeps a log file on your computer to help find problems. It can
 include addresses you opened over IPFS, Hyper, ENS and BitTorrent, and the AI
 models PeerSky ran, but not what you asked them or what they answered. It stays
@@ -29,12 +36,12 @@ on your computer unless you send it to someone yourself.
 
 Settings has two buttons for clearing data. Clear Cache, under Search, removes
 the browser cache, cookies and site storage. Reset P2P Data, under P2P data,
-removes PeerChat rooms, P2P app data, the ENS cache, torrent state, AI memory,
-the AI mesh's keys and the meshes your computer is in, and the IPFS and public
-Hyper data on your computer, and with them the key PeerChat and Hyper use on
-the network, so other people see a new device. It can also reset your IPFS peer
-identity. It keeps your private drives, the AI models you downloaded, and the
-files torrents saved in your Downloads folder.
+removes PeerChat rooms, P2P app data, the ENS cache, torrent state, AI memory
+and AI Chat's chats, the AI mesh's keys and the meshes your computer is in, and
+the IPFS and public Hyper data on your computer, and with them the key PeerChat
+and Hyper use on the network, so other people see a new device. It can also
+reset your IPFS peer identity. It keeps your private drives, the AI models you
+downloaded, and the files torrents saved in your Downloads folder.
 History is kept by the PeerSky History extension, and Delete All on its page
 removes it.
 
@@ -122,7 +129,8 @@ page. You can turn off Link previews in PeerChat's settings.
 ## Backups and Moving to Another Device
 
 A backup holds your tabs, bookmarks, PeerChat rooms, Hyper drives, and the keys
-that make them yours. It is always encrypted with a passphrase you choose, and
+that make them yours. Your chats with AI are not in it, and do not move to
+another device. It is always encrypted with a passphrase you choose, and
 goes wherever you save it. Anyone who has both the file and the passphrase can
 open it, so keep the passphrase to yourself. Nobody, including us, can recover
 a forgotten one.

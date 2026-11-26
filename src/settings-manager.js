@@ -270,6 +270,13 @@ async function resetP2PData ({ resetIdentities = false } = {}) {
     const llmMem = await import('./llm/memory.js')
     llmMem.resetCache?.()
   } catch {}
+  // AI Chat's chats, drafts, pictures and the key they are locked with
+  // (llm/chat-store.js), and what it had read of them.
+  await fs.rm(path.join(USER_DATA, 'ai-chat'), { recursive: true, force: true }).catch(() => {})
+  try {
+    const chats = await import('./llm/chat-store-ipc.js')
+    chats.resetAiChatStore?.()
+  } catch {}
 
   if (resetIdentities) {
     await fs.rm(ipfsDir, { recursive: true, force: true }).catch(() => {})

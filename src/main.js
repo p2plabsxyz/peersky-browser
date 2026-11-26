@@ -46,6 +46,8 @@ import { setupAiImageIpc, shutdownAiImages } from './llm/image/ipc.js'
 import { setupVoiceIpc } from './llm/voice/ipc.js'
 import { shutdownVoice } from './llm/voice/index.js'
 import './llm/memory.js'
+import { aiChatStore } from './llm/chat-store-ipc.js'
+import { upgradeBeforeReady, importOldChats } from './llm/ai-chat-upgrade.js'
 import { setupAutoUpdater, checkForUpdatesNow } from './auto-updater.js'
 import { urlFromArgv, queueLaunchUrl, startDeliveringLaunchUrls } from './launch-url.js'
 import { OPEN_IN_P2PMD_FLAG, filesFromArgv, readFileForNote, keepOpenedFile, p2pmdPageForOpenedFile } from './open-in-p2pmd.js'
@@ -336,6 +338,14 @@ if (!isPrimaryInstance) {
   app.exit(0)
 }
 
+// AI Chat's chats from before it had its own store, in its page's storage:
+// read at the first start of this version, wiped from those files at the
+// next. Both before Chromium opens that folder, which it does for the first
+// page (ai-chat-upgrade.js).
+const oldAiChats = isPrimaryInstance
+  ? upgradeBeforeReady(app.getPath('userData'), { log: (line) => log.info(`[startup] ${line}`) })
+  : null
+
 // One message at a time, however many files were picked.
 let fileNotice = Promise.resolve()
 
@@ -485,7 +495,7 @@ app.whenReady().then(async () => {
 
   // A Reset P2P Data asked for before the restart, while nothing holds the
   // stores open yet.
-  await runPendingP2PReset().catch((error) => log.error('[startup] P2P reset failed:', error?.message || error))
+  const resetNow = await runPendingP2PReset().catch((error) => log.error('[startup] P2P reset failed:', error?.message || error))
 
   // Get consistent session for protocols and extensions
   const userSession = getBrowserSession()
@@ -498,9 +508,15 @@ app.whenReady().then(async () => {
   // browser that must be able to update itself to a build where they work.
   // The private drive key and the names of private files, locked with the
   // system's safe storage before anything reads them (sealed-file.js).
-  await sealFilesAtRest(app.getPath('userData'), [PRIVATE_DRIVE_KEY_FILE, PRIVATE_HYPERDRIVE_REGISTRY_FILE, DEVICE_SYNC_FILE])
+  // What AI remembers (llm.json) and the key to AI Chat's chats too.
+  await sealFilesAtRest(app.getPath('userData'), [PRIVATE_DRIVE_KEY_FILE, PRIVATE_HYPERDRIVE_REGISTRY_FILE, DEVICE_SYNC_FILE, 'llm.json', 'ai-chat/key.json'])
     .then((sealed) => { if (sealed.length) log.info('[startup] locked with safe storage:', sealed.join(', ')) })
     .catch((error) => log.warn('[startup] could not lock private files:', error?.message || error))
+  // AI Chat's old chats, read before the app was ready, go into its store
+  // before any page can ask for them; after a Reset P2P Data they are only
+  // wiped.
+  await importOldChats(app.getPath('userData'), resetNow === true && oldAiChats ? {} : oldAiChats, aiChatStore(), { log: (line) => log.info(`[startup] ${line}`) })
+    .catch((error) => log.warn('[startup] could not move AI Chat\'s old chats:', error?.message || error))
 
   // Electron fell back to its built-in password on this Linux desktop: if the
   // keyring is open, it is used from the next start (linux-keyring.js). Asked

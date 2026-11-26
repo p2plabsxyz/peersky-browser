@@ -357,6 +357,7 @@
     "b4a": "^1.6.7",
     "blockstore-level": "^4.0.1",
     "chromium-net-errors": "^13.0.0",
+    "classic-level": "3.0.0",
     "content-hash": "^2.5.2",
     "datastore-level": "^13.0.1",
     "electron-chrome-web-store": "^0.13.0",

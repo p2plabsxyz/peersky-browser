@@ -5,20 +5,45 @@
 import { expect } from 'chai'
 import os from 'os'
 import path from 'path'
-import { mkdtemp, readFile } from 'fs/promises'
+import { mkdtemp, readFile, writeFile } from 'fs/promises'
 import esmock from 'esmock'
+import * as sealedFile from '../../src/backup/sealed-file.js'
+
+const { isSealedText, setSealerForTests } = sealedFile
 
 const NORMAL = { name: 'normal' }
 const INCOGNITO = { name: 'incognito' }
 
-async function loadMemory ({ settings = { llm: { enabled: true, memoryEnabled: true } }, ask = async () => ({ items: [], devices: [] }) } = {}) {
+// Safe storage as the Keychain does it: only it opens what it locked.
+function fakeSafeStorage () {
+  const secret = Buffer.from('this-computer-only')
+  const xor = (bytes) => Buffer.from(bytes.map((b, i) => b ^ secret[i % secret.length]))
+  return {
+    isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => 'keychain',
+    encryptString: (text) => Buffer.concat([Buffer.from('v10'), xor(Buffer.from(text, 'utf8'))]),
+    decryptString: (bytes) => {
+      if (bytes.subarray(0, 3).toString() !== 'v10') throw new Error('Not ours')
+      return xor(bytes.subarray(3)).toString('utf8')
+    }
+  }
+}
+
+async function loadMemory ({ settings = { llm: { enabled: true, memoryEnabled: true } }, ask = async () => ({ items: [], devices: [] }), before } = {}) {
   const userData = await mkdtemp(path.join(os.tmpdir(), 'peersky-llm-memory-'))
+  if (before) await before(userData)
   const handlers = new Map()
-  const env = { settings, asked: [] }
+  // AI Chat's own store: what memory's clear asks of it.
+  const chats = []
+  const env = { settings, asked: [], chats, userData }
+  const chatStore = { clear: async () => { chats.push('clear') }, deleteChat: async (id) => { chats.push(`delete ${id}`) } }
   // .p: the mesh, imported when a page asks the other devices.
   const memory = await esmock.strict.p('../../src/llm/memory.js', {
     '../../src/settings-manager.js': { default: { get settings () { return env.settings } } },
     '../../src/session.js': { getIncognitoSession: () => INCOGNITO },
+    '../../src/llm/chat-store-ipc.js': { aiChatStore: () => chatStore },
+    // This instance, so the test's safe storage is the one it locks with.
+    '../../src/backup/sealed-file.js': { ...sealedFile },
     '../../src/llm/mesh.js': { aiMeshAskMemory: async (question) => { env.asked.push(question); return ask(question) } }
   }, {
     electron: {
@@ -35,6 +60,45 @@ async function loadMemory ({ settings = { llm: { enabled: true, memoryEnabled: t
 const CHANNELS = ['llm-memory-add', 'llm-memory-list', 'llm-memory-list-sessions', 'llm-memory-clear', 'llm-memory-enabled', 'llm-memory-devices', 'llm-memory-devices-on']
 
 describe('the AI memory', function () {
+  beforeEach(function () { setSealerForTests(fakeSafeStorage()) })
+  afterEach(function () { setSealerForTests(undefined) })
+
+  it('keeps llm.json locked with safe storage: none of what was said is on the disk', async function () {
+    const call = await loadMemory()
+    await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 's1', role: 'user', content: 'my locker word is tangerinewhistle' })
+    const text = await readFile(path.join(call.env.userData, 'llm.json'), 'utf8')
+    expect(isSealedText(text)).to.equal(true)
+    expect(text).to.not.include('tangerinewhistle')
+    expect((await call('peersky://p2p/ai-chat/', 'llm-memory-list', {})).map((e) => e.content)).to.deep.equal(['my locker word is tangerinewhistle'])
+  })
+
+  it('locks a plain llm.json from before the first time it is read, and keeps what it holds', async function () {
+    const old = { version: 1, entries: [{ ts: '2026-11-01T00:00:00.000Z', appId: 'ai-chat', sessionId: 'old1', role: 'user', content: 'Velkorina grows saffron', model: '', meta: {} }] }
+    const call = await loadMemory({ before: (dir) => writeFile(path.join(dir, 'llm.json'), JSON.stringify(old, null, 2)) })
+    expect((await call('peersky://p2p/ai-chat/', 'llm-memory-list', {})).map((e) => e.content)).to.deep.equal(['Velkorina grows saffron'])
+    const text = await readFile(path.join(call.env.userData, 'llm.json'), 'utf8')
+    expect(isSealedText(text)).to.equal(true)
+    expect(text).to.not.include('Velkorina')
+  })
+
+  it('never writes over an llm.json that will not open, until Clear memory asks for it', async function () {
+    const call = await loadMemory({ before: (dir) => writeFile(path.join(dir, 'llm.json'), JSON.stringify({ 'peersky-sealed': 1, data: 'bm90IG91cnM=' })) })
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 's1', role: 'user', content: 'new' })).to.deep.equal({ ok: false, reason: 'locked' })
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-clear', { sessionId: 's1' })).to.deep.equal({ ok: false, reason: 'locked' })
+    expect(JSON.parse(await readFile(path.join(call.env.userData, 'llm.json'), 'utf8')).data).to.equal('bm90IG91cnM=')
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-clear', {})).to.deep.equal({ ok: true })
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 's1', role: 'user', content: 'new' })).to.deep.equal({ ok: true })
+  })
+
+  it('takes AI Chat\'s own copy of its chats with it: all of it on Clear memory, a chat with its chat', async function () {
+    const call = await loadMemory()
+    await call('peersky://p2p/ai-chat/', 'llm-memory-clear', { sessionId: 'chat1' })
+    await call('peersky://p2p/ai-chat/', 'llm-memory-clear', { appId: 'p2pmd' })
+    await call('peersky://p2p/ai-chat/', 'llm-memory-clear', { appId: 'ai-chat' })
+    await call('peersky://settings/', 'llm-memory-clear', {})
+    expect(call.env.chats).to.deep.equal(['delete chat1', 'clear', 'clear'])
+  })
+
   it("answers PeerSky's own pages", async function () {
     const call = await loadMemory()
     const entry = { appId: 'ai-chat', sessionId: 's1', role: 'user', content: 'a private question' }

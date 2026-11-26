@@ -4,42 +4,53 @@ import path from 'path'
 import settingsManager from '../settings-manager.js'
 import { getIncognitoSession } from '../session.js'
 import { isOwnPeerskyPage } from '../backup/ipc-caller.js'
+import { readSealedJson, writeSealedJson } from '../backup/sealed-file.js'
+import { aiChatStore } from './chat-store-ipc.js'
 import { appsAsked, pickMemory, withAppEntries } from '../pages/p2p/ai-chat/memory.js'
 
+// Every chat with the AI, from AI Chat and the other apps, is in llm.json,
+// locked with the system's safe storage (sealed-file.js), as the private
+// drive key is: a copy taken off the disk shows nothing. One written before
+// it was locked is locked the first time it is read.
 const LLM_MEMORY_FILE = path.join(app.getPath('userData'), 'llm.json')
 const MAX_ENTRIES = 2000
 const MAX_FILE_BYTES = 20 * 1024 * 1024 // 20 MB
 
 let _cache = null
+// llm.json is there but will not open (sealed-file.js): it is never written
+// over, which would lose all of it, until Clear memory asks for that.
+let _locked = false
 
 async function load () {
   if (_cache) return _cache
+  // The copy the old way of writing left behind, if it stopped half way.
+  await fs.rm(LLM_MEMORY_FILE + '.tmp', { force: true }).catch(() => {})
+  let read = null
   try {
-    const raw = await fs.readFile(LLM_MEMORY_FILE, 'utf8')
-    const parsed = JSON.parse(raw)
-    _cache = parsed
-    return _cache
+    read = await readSealedJson(LLM_MEMORY_FILE)
   } catch (e) {
-    if (e.code !== 'ENOENT') {
-      console.error('llm-memory: failed to read llm.json:', e.message)
+    if (e.code === 'SEALED_FILE_LOCKED') {
+      _locked = true
+      console.error('llm-memory:', e.message)
+      return { version: 1, entries: [] }
     }
-    _cache = { version: 1, entries: [] }
-    return _cache
+    console.error('llm-memory: failed to read llm.json:', e.message)
   }
+  _locked = false
+  const value = read?.value
+  _cache = value && typeof value === 'object' && Array.isArray(value.entries) ? value : { version: 1, entries: [] }
+  // Written before it was locked: locked now.
+  if (read && !read.sealed) await save(_cache).catch((e) => console.error('llm-memory: could not lock llm.json:', e.message))
+  return _cache
 }
 
 async function save (data) {
-  const json = JSON.stringify(data, null, 2)
-  const byteLen = Buffer.byteLength(json, 'utf8')
-  if (byteLen > MAX_FILE_BYTES) {
-    // Prune oldest entries until under limit
-    while (data.entries.length > 0 && Buffer.byteLength(JSON.stringify(data, null, 2), 'utf8') > MAX_FILE_BYTES) {
-      data.entries.shift()
-    }
+  if (_locked) throw new Error('llm.json is locked and could not be opened')
+  // Prune oldest entries until under limit
+  while (data.entries.length > 0 && Buffer.byteLength(JSON.stringify(data), 'utf8') > MAX_FILE_BYTES) {
+    data.entries.shift()
   }
-  const tmp = LLM_MEMORY_FILE + '.tmp'
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8')
-  await fs.rename(tmp, LLM_MEMORY_FILE)
+  await writeSealedJson(LLM_MEMORY_FILE, data)
   _cache = data
 }
 
@@ -109,6 +120,7 @@ ipcMain.handle('llm-memory-add', async (event, entry) => {
     meta: entry.meta && typeof entry.meta === 'object' ? entry.meta : {}
   }
 
+  if (_locked) return { ok: false, reason: 'locked' }
   data.entries.push(safeEntry)
 
   if (data.entries.length > MAX_ENTRIES) {
@@ -188,17 +200,30 @@ ipcMain.handle('llm-memory-list-sessions', async (event, opts = {}) => {
 
 ipcMain.handle('llm-memory-clear', async (event, opts = {}) => {
   assertOwnPage(event)
+  opts = opts && typeof opts === 'object' ? opts : {}
   const data = await load()
+  const all = !opts.appId && !opts.sessionId
 
+  if (_locked && !all) return { ok: false, reason: 'locked' }
   if (opts.appId) {
     data.entries = data.entries.filter(e => e.appId !== opts.appId)
   } else if (opts.sessionId) {
     data.entries = data.entries.filter(e => e.sessionId !== opts.sessionId)
   } else {
     data.entries = []
+    // Clear memory deletes what will not open too: that is what was asked.
+    _locked = false
   }
 
   await save(data)
+  // AI Chat's own copy of its chats goes with what memory kept of them:
+  // all of it with Clear memory, a chat with its chat.
+  try {
+    if (all || opts.appId === 'ai-chat') await aiChatStore().clear()
+    else if (opts.sessionId) await aiChatStore().deleteChat(String(opts.sessionId).slice(0, 64))
+  } catch (e) {
+    console.error('llm-memory: could not clear AI Chat\'s chats:', e.message)
+  }
   return { ok: true }
 })
 
@@ -246,4 +271,5 @@ function devicesOff (event) {
 
 export function resetCache () {
   _cache = null
+  _locked = false
 }

@@ -19,7 +19,9 @@ API. Enable LLM Memory sits under it while AI is on (see LLM Memory API),
 and Share memory with my meshes under that while memory is on too (see
 Memory on your other devices). Clear memory, shown while AI is on, deletes
 everything LLM Memory kept in `llm.json`, with memory on or off: AI Chat's
-history and what the person's meshes can read go with it. It asks again in
+history and what the person's meshes can read go with it, and so do AI
+Chat's own copy of its chats, their drafts, names, pins, pictures and audio
+(see Where AI Chat keeps chats). It asks again in
 its own row first, Cancel or Delete all, never in a dialog of its own.
 The AI mesh has a switch of its own, and stays on with AI off. New profiles
 have AI on, with the built-in engine and LLM Memory on. A profile that has
@@ -514,8 +516,8 @@ time AI Chat opens with no model to answer, its welcome's button reads "Get
 a model in Settings > AI / LLMs" and opens it.
 
 Each chat keeps its own things (`chats.js`): the files in its message box,
-its draft (localStorage `ai-chat-draft-<chat id>`; a ghost chat's only while
-the page is open), its queued messages and its answer on the way. Switching
+its draft (kept with the chat, see Where AI Chat keeps chats; a ghost chat's
+only while the page is open), its queued messages and its answer on the way. Switching
 chats shows only that chat's; an empty new chat, which is not in the list,
 leaves its files and draft for the next new chat. An answer is built from its own chat's
 messages, and one that finishes while the person is in another chat is
@@ -606,10 +608,10 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
   last answer, or of the words given, with an audio player and Save. A song
   or music cannot be made, and AI Chat says so. The speaker button under
   each answer reads it aloud, and stops.
-- Pictures and audio are kept with the chat in the page's own database
-  (IndexedDB, `ai-chat-media`) on this computer only, the newest 120 and at
-  most 300 MB; LLM memory gets only "Picture: ..." or "Audio: ...". A chat
-  started with the ghost button keeps none.
+- Pictures and audio are kept with the chat on this computer only (see
+  Where AI Chat keeps chats), the newest 120 and at most 300 MB; LLM memory
+  gets only "Picture: ..." or "Audio: ...". A chat started with the ghost
+  button keeps none.
 
 A text model can't make pictures or audio. AI Chat asks PeerSky whether a
 message asks for one (`window._llmBridge.intent`, the AI mesh's
@@ -624,6 +626,57 @@ PeerSky's own words (the statuses' `message`, as `why` in the intent):
 "Making pictures needs macOS 26 or later. Update macOS to use it." or "Voice
 needs macOS 15 or later. Update macOS to use it.", and the microphone, read
 aloud and voice mode say the same.
+
+### Where AI Chat keeps chats
+
+PeerSky keeps AI Chat's chats for it, in `<userData>/ai-chat/`
+(`src/llm/chat-store.js`): every message, the draft in each chat's message
+box, the names given to chats, the pinned ones, and the pictures, audio and
+maps made in them. Nothing of a chat is in the page's own storage
+(localStorage, IndexedDB), which Chromium keeps as plain files. Each file is
+encrypted with AES-256-GCM under one key, and the key (`ai-chat/key.json`) is
+locked with the system's safe storage (`src/backup/sealed-file.js`), as the
+private drive key is: the Keychain on macOS, DPAPI on Windows, the keyring
+on Linux. A copy of the folder taken off the disk shows nothing, and only
+PeerSky, run by the same user on the same computer, opens it; nobody is
+asked for anything. A key that is there and will not open is never replaced,
+which would make every chat unreadable: AI Chat then keeps nothing new.
+`llm.json` is locked the same way. On Linux with no keyring, Electron's
+fallback locks nothing, so `llm.json` and the key stay plain there, as every
+file `sealed-file.js` locks does (see the private drive key in
+[P2P.md](P2P.md)); unlock GNOME Keyring at login, or start PeerSky with
+`--password-store=gnome-libsecret`, to lock them.
+
+Only AI Chat asks for them (`window.aiChatStore`, which the preload gives
+to `peersky://p2p/ai-chat/` alone, and the main process checks the page for
+each call), with every id, size and kind checked: a chat at most 8 MB and
+5,000 messages, a draft 100,000 characters, 1,000 chats, the oldest going
+first. An incognito window gets nothing kept and is shown nothing kept, and
+nothing new is kept while AI is off. Deleting a chat deletes its messages,
+draft, name, pin, pictures, audio and maps; Clear memory and Reset P2P Data
+delete all of it.
+
+Before, AI Chat kept chats in its page's localStorage and its pictures in
+IndexedDB. At the first start of the version that moved them, PeerSky reads
+the old keys before Chromium opens that storage, and moves them into the
+store; at the next start it deletes them and rewrites Local Storage's
+LevelDB files, which keep a deleted value until they are rewritten
+(`src/llm/ai-chat-upgrade.js`). Both run before the app is ready, while
+Chromium has not opened those files, and the step done is kept in
+`ai-chat-upgrade.json`. Pictures, audio and maps move the first time AI Chat
+opens after the update, and the page's old database is deleted so that
+nothing of it stays in IndexedDB's files either (`moveOldMedia` in
+`media.js`). IndexedDB is LevelDB too, and keeps a deleted record until it
+rewrites the file that holds it, which Chromium does when it picks. It does
+so at once for the files that hold a database being deleted, but only for
+what is already in a file: so AI Chat first writes more than LevelDB keeps
+in memory (8 MB of filler, to a database of its own that it then deletes),
+which puts the old records in a file, and then deletes the old database,
+which writes that file again without them. The old file and the pictures'
+own files go as Chromium lets go of them, by the next start at the latest.
+
+Backups, Link Device and the phone's sync carry none of this: chats with the
+AI stay on the computer they were had on.
 
 ## Services an answer points to
 
@@ -925,7 +978,8 @@ the model reads at once (`contextTokens`: the context length in Settings).
 ## LLM Memory API
 
 PeerSky keeps a memory of prompts and responses on this computer, in
-`<userData>/llm.json`, so apps can pick a conversation up again. It is on
+`<userData>/llm.json`, locked with the system's safe storage (see Where AI
+Chat keeps chats), so apps can pick a conversation up again. It is on
 for new profiles, and Enable LLM Memory in Settings > AI / LLMs turns it off: then
 nothing is saved and nothing is listed, and `clear` still works. The file
 stays on this computer, though a conversation an app picks up again goes
@@ -1022,7 +1076,7 @@ await window.llmMemory.clear({ sessionId: 'abc123' })
 
 | Setting | Value |
 |---------|-------|
-| Location | `<userData>/llm.json` |
+| Location | `<userData>/llm.json`, locked with the system's safe storage |
 | Max entries | 2,000 (oldest pruned) |
 | Max file size | 20 MB (oldest pruned) |
 | Content truncation | 100,000 chars per entry |
@@ -1155,6 +1209,10 @@ PeerSky's log never holds prompts or replies.
   with the app.
 - `src/llm/memory.js`: the `llm.json` reads, writes and pruning, what this
   computer shares of it with the person's other devices, and asking theirs.
+- `src/llm/chat-store.js` and `src/llm/chat-store-ipc.js`: AI Chat's chats,
+  drafts, pictures and audio, and the channels only AI Chat may call.
+  `src/llm/ai-chat-upgrade.js` and `src/llm/ai-chat-upgrade-worker.js`: the
+  move from the page's localStorage and the wipe after it.
 - `src/settings-manager.js`: the `llm` settings, and the move to the
   built-in engine.
 - `src/pages/unified-preload.js`: `window.llm`, `window.llmMemory`, and
