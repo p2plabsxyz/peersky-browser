@@ -70,7 +70,7 @@ describe('AI Chat: the line while it works', function () {
     expect(src).to.include('tap?.step?.(waitWords || stepWords || stepLine(doing));')
     // The files that go with the question, then memory where it is read.
     expect(src).to.include('const own = stepFor(question, sent);')
-    expect(src).to.include('if (!made && !linkOnly && memoryEnabled && !isIncognito(sessionId) && (asksRecent(question) || pointsBack(question))) setDoing(remember);')
+    expect(src).to.include('if (!made && !helpOnly && !linkOnly && memoryEnabled && !isIncognito(sessionId) && (asksRecent(question) || pointsBack(question))) setDoing(remember);')
     expect(src).to.include('if (!made) setDoing(fromMemory ? remember : own);')
     expect(src).to.include('try { if (await window.llmMemory.devicesOn?.() === true) onAsking(); } catch {}')
     // Deciding whether to search shows only when the person asked for the web.

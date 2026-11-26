@@ -342,20 +342,40 @@ Third-party notices.
 ## AI Chat
 
 AI Chat (`peersky://p2p/ai-chat/`) answers questions about PeerSky from
-PeerSky's own docs, so its answers follow the code. The app ships the docs
-it reads: README.md, PRIVACY.md, the files in `docs/` (all but Theme.md,
-Logging.md and Testing.md) and the READMEs of P2PMD, PeerChat, PeerTunes and
-Wiki, without the sections only a developer needs. They are split by
-heading. For a question about PeerSky, such as "how do I make slides in
-P2PMD?", the main process adds the few sections that match it best to the
-system message: about 2,000 tokens at most, and only what the model's
-context leaves after the conversation. A question about anything else gets
-none. Every AI Chat answer is asked to be short, a few sentences or a short
-list of steps, and to say so when the docs do not cover the question. Other
-pages that use `window.llm` get neither (`src/llm/help.js`). A question the
-docs answer is not searched on the web, even with the globe on: pages about
-other apps by the same words led small models away from the docs, and the
-question stays on this computer (`asksAboutPeersky`).
+PeerSky's own help and docs, so its answers follow the app. First comes
+`src/llm/help/desktop.md`: short steps for doing things on a computer, one
+part per task ("PeerChat: make a room (a group chat)"), with the buttons'
+names as they are on screen, checked in the app. Keep it that way: a change
+to a button's name changes its line there, and the phone has its own
+(`app/ai/peersky-help.mjs` in PeerSky Mobile). It says what the filters
+catch, never what they miss. Then the docs the app ships: README.md,
+PRIVACY.md, the files in `docs/` (all but Theme.md, Logging.md and
+Testing.md) and the READMEs of P2PMD, PeerChat, PeerTunes and Wiki, without
+the sections only a developer needs. They are split by heading. For a
+question about PeerSky, such as "how do I make slides in P2PMD?", the main
+process adds the few sections that match it best to the system message:
+about 2,000 tokens at most, and only what the model's context leaves after
+the conversation. The help's steps count more than the docs. A question that
+names an app gets only that app's parts: "how do I create a group in
+PeerChat?" once got the steps for a tab group. "PeerChat", "peer chat" and
+"p2p chat" are one name, an app name inside another script's word
+("PeerChatでグループ") is a word of its own, and the asks people make most
+(group, create, invite, join, leave, share, message, block, note, model,
+download, file, song) are known in PeerSky's languages, so "¿Cómo creo un
+grupo en PeerChat?" finds the steps for a room. A question about anything
+else gets none. Every AI Chat answer is asked to be short, a few sentences
+or a short list of steps, and when the help does not cover the question, to
+say so and offer to search the web, never to answer with other projects that
+share a name. Other pages that use `window.llm` get neither
+(`src/llm/help.js`). A question the help answers is not searched on the
+web, even with the globe on: pages about other apps by the same words led
+small models away from it ("how do I create a group in peerchat?" found
+three other projects called PeerChat), and the question stays on this
+computer (`asksAboutPeersky`). One that asks in so many words to search
+("search the web for ...", the AI mesh's `askedToSearch`) is searched. Such
+a how-to also leaves AI Chat's memory of earlier chats out (`llm-intent`
+says `help: true`), unless it asks about them: an old wrong answer to the
+same question led a small model away from the steps.
 
 While an answer works, one line says what it does right now, each step set
 where it happens (`status.js`, as PeerSky on the phone says it): "Loading

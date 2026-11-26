@@ -14,6 +14,7 @@ import { minimatch } from 'minimatch'
 import {
   DOCS_INTRO,
   HELP_SOURCES,
+  asksAboutPeersky,
   MAX_DOCS_BYTES,
   MAX_FILE_BYTES,
   SHORT_ANSWERS,
@@ -60,19 +61,19 @@ describe('PeerSky help in AI Chat: the docs', function () {
     for (const developerOnly of ['docs/Testing.md', 'docs/Logging.md']) expect(files).to.not.include(developerOnly)
   })
 
-  it('picks the slides section of P2PMD\'s README for a question about slides', async function () {
+  it('picks the help\'s slides steps, then the slides section of P2PMD\'s README, for a question about slides', async function () {
     const picks = searchHelp(await loadHelpIndex(ROOT), SLIDES)
-    expect(picks[0].file).to.equal('src/pages/p2p/p2pmd/README.md')
-    // Among the first two: P2PMD's Local AI section talks about
-    // making slides too, and scores about the same.
-    const slides = picks.slice(0, 2).find((p) => p.label === 'P2PMD > Features > Slides Mode')
+    expect(picks[0].label).to.equal('PeerSky help > P2PMD: slides, export and publish')
+    expect(picks[0].text).to.include('"View as Slides"')
+    const slides = picks.find((p) => p.label === 'P2PMD > Features > Slides Mode')
     expect(slides, picks.map((p) => p.label).join(', ')).to.not.equal(undefined)
     expect(slides.text).to.include('`---` to separate slides')
-    // The rest are about P2PMD too.
-    expect(picks.every((p) => p.file === 'src/pages/p2p/p2pmd/README.md')).to.equal(true)
+    // All about P2PMD: its steps or its README.
+    expect(picks.every((p) => p.file === 'src/pages/p2p/p2pmd/README.md' || p.label.startsWith('PeerSky help > P2PMD'))).to.equal(true)
 
     const text = added(await withPeerskyHelp(chat(SLIDES), { root: ROOT }))
     expect(text.startsWith(SHORT_ANSWERS + '\n\n' + DOCS_INTRO)).to.equal(true)
+    expect(text).to.include('P2PMD: slides, export and publish:')
     expect(text).to.include('P2PMD docs, part "Slides Mode":')
     expect(text).to.include('<!-- Speaker notes: Introduce yourself and topic -->')
   })
@@ -89,15 +90,18 @@ describe('PeerSky help in AI Chat: the docs', function () {
   it('finds the docs for what people ask about PeerSky', async function () {
     const index = await loadHelpIndex(ROOT)
     const cases = [
-      ['what is the AI mesh', 'docs/AI-Mesh.md'],
-      ['how do I link my phone', 'docs/Backup.md'],
-      ['how do I add music to PeerTunes', 'src/pages/p2p/peertunes/README.md'],
-      ['how do I group tabs', 'docs/Tabs.md'],
-      ['how do I download a torrent', 'docs/BitTorrent.md'],
-      ['does peersky collect my data?', 'PRIVACY.md']
+      ['what is the AI mesh', 'PeerSky help > AI mesh', 'docs/AI-Mesh.md'],
+      ['how do I link my phone', 'PeerSky help > Link Device', 'docs/Backup.md'],
+      ['how do I add music to PeerTunes', 'PeerSky help > PeerTunes', 'src/pages/p2p/peertunes/README.md'],
+      ['how do I group tabs', 'PeerSky help > Tabs', 'docs/Tabs.md'],
+      ['how do I download a torrent', 'BitTorrent', 'docs/BitTorrent.md'],
+      ['does peersky collect my data?', 'Privacy policy', 'PRIVACY.md']
     ]
-    for (const [question, file] of cases) {
-      expect(searchHelp(index, question)[0]?.file, question).to.equal(file)
+    // The help's steps first where it has them, and the docs with them.
+    for (const [question, first, doc] of cases) {
+      const picks = searchHelp(index, question)
+      expect(picks[0]?.label.startsWith(first), `${question}: ${picks[0]?.label}`).to.equal(true)
+      expect(picks.map((p) => p.file), question).to.include(doc)
     }
     const site = searchHelp(index, "what's PeerSky's GitHub / website").map((p) => p.text).join('\n')
     expect(site).to.include('https://peersky.p2plabs.xyz/')
@@ -183,16 +187,16 @@ describe('PeerSky help in AI Chat: sizes', function () {
     // Less room: what fits, the best section first and cut at a line's end
     // when it is too big alone. Too little room gets nothing.
     const index = await loadHelpIndex(ROOT)
-    const incognito = 'what is incognito mode in peersky'
-    const whole = searchHelp(index, incognito)[0]
+    const drives = 'how do linked desktops share drives'
+    const whole = searchHelp(index, drives)[0]
     expect(Buffer.byteLength(whole.text)).to.be.above(1000)
-    const [cut, ...others] = searchHelp(index, incognito, { maxBytes: 1000 })
+    const [cut, ...others] = searchHelp(index, drives, { maxBytes: 1000 })
     expect(cut.label).to.equal(whole.label)
     expect(Buffer.byteLength(cut.text)).to.be.at.most(1000)
     expect(whole.text.startsWith(cut.text + '\n')).to.equal(true)
     expect(others).to.deep.equal([])
     const slides = searchHelp(index, SLIDES, { maxBytes: 1000 })
-    expect(slides[0].file).to.equal('src/pages/p2p/p2pmd/README.md')
+    expect(slides[0].label).to.equal('PeerSky help > P2PMD: slides, export and publish')
     expect(slides.reduce((sum, p) => sum + Buffer.byteLength(p.text) + 2, -2)).to.be.at.most(1000)
     expect(searchHelp(index, SLIDES, { maxBytes: 999 })).to.deep.equal([])
   })
@@ -375,5 +379,78 @@ describe('PeerSky help in AI Chat: who gets it', function () {
     const values = await streamFrom(handlers, AI_CHAT, chat(SLIDES))
     expect(values).to.deep.equal([{ content: 'Use three dashes.' }])
     expect(chats[0]).to.deep.equal(chat(SLIDES))
+  })
+})
+
+// "how do i create a group in peerchat?" was searched on the web, which
+// found three other projects called PeerChat, and then answered from the
+// docs with the steps for a tab group. The help's own steps answer it now.
+describe('PeerSky help in AI Chat: the help\'s steps', function () {
+  const labels = async (question, options) => searchHelp(await loadHelpIndex(ROOT), question, options).map((p) => p.label)
+
+  it('answers a PeerChat group from PeerChat\'s steps, never a tab group', async function () {
+    const picks = await labels('how do i create a group in peerchat?')
+    expect(picks[0]).to.equal('PeerSky help > PeerChat: make a room (a group chat)')
+    expect(picks.some((l) => /Tab/.test(l))).to.equal(false)
+    const text = added(await withPeerskyHelp(chat('how do i create a group in peerchat?'), { root: ROOT }))
+    expect(text).to.include('click "+ New Room"')
+    expect(text).to.include('PeerChat: make a room (a group chat):')
+    expect(await asksAboutPeersky(chat('how do i create a group in peerchat?'), { root: ROOT })).to.equal(true)
+  })
+
+  it('finds the steps for what people ask, in their words', async function () {
+    const cases = [
+      ['how do I make a group in peer chat', 'PeerChat: make a room (a group chat)'],
+      ['how do I make a group in p2p chat?', 'PeerChat: make a room (a group chat)'],
+      ['how do I invite my friends to a PeerChat room?', 'PeerChat: invite people to a room'],
+      ['how do I leave a room in peerchat', 'PeerChat: leave a room'],
+      ['how do I block someone in peerchat?', 'PeerChat: block or report someone'],
+      ['how do I write a note together with a friend in P2PMD?', 'P2PMD: write a note together'],
+      ['how do I share a folder with hyperdrive?', 'Hyperdrive: share files or a folder'],
+      ['how do I download a model for AI Chat?', 'AI Chat: get a model'],
+      ['how do I connect my phone to my AI mesh?', 'AI mesh: connect your devices'],
+      ['how do I link my phone to PeerSky on my computer?', 'Link Device: link a phone or another computer'],
+      ['how do I burn my tabs?', 'Burn tabs and clearing data'],
+      ['how do I change the search engine in PeerSky?', 'Settings: change the search engine, theme or wallpaper'],
+      ['how do I make a tab group?', 'Tabs: tab groups and vertical tabs'],
+      ['how do I open an incognito window', 'Incognito windows']
+    ]
+    for (const [question, heading] of cases) expect((await labels(question))[0], question).to.equal(`PeerSky help > ${heading}`)
+  })
+
+  it('routes a question in another language by the app it names and the words it uses most', async function () {
+    expect((await labels('¿Cómo creo un grupo en PeerChat?'))[0]).to.equal('PeerSky help > PeerChat: make a room (a group chat)')
+    expect((await labels('PeerChat में ग्रुप कैसे बनाएं?'))[0]).to.equal('PeerSky help > PeerChat: make a room (a group chat)')
+    expect((await labels('PeerChatでグループを作るには？'))[0]).to.equal('PeerSky help > PeerChat: make a room (a group chat)')
+    expect((await labels('Как пригласить друзей в PeerChat?'))[0]).to.equal('PeerSky help > PeerChat: invite people to a room')
+    expect((await labels('comment partager une note dans P2PMD ?'))[0]).to.equal('PeerSky help > P2PMD: write a note together')
+    // Nothing it knows past the name: the app's first steps, a few.
+    const some = await labels('PeerTunes kuinka?')
+    expect(some.length).to.be.within(1, 4)
+    expect(some.every((l) => l.startsWith('PeerSky help > PeerTunes'))).to.equal(true)
+  })
+
+  it('leaves other questions to the model and the web, and searches one that asks to', async function () {
+    for (const question of [
+      'how do I make a group chat on WhatsApp', 'how do i treat a burn on my hand', 'what is the weather in Paris today?',
+      'what is the latest news about the Mars mission?'
+    ]) expect(await labels(question), question).to.deep.equal([])
+    expect(await asksAboutPeersky(chat('search the web for how to make a group in peerchat'), { root: ROOT })).to.equal(false)
+    expect(DOCS_INTRO).to.include('offer to search the web')
+    expect(DOCS_INTRO).to.include('Never answer with other apps or projects that have the same name.')
+  })
+
+  it('ships the help, says what filters catch and never what they miss', function () {
+    expect(HELP_SOURCES[0]).to.include({ file: 'src/llm/help/desktop.md', steps: true })
+    const help = readFileSync(path.join(ROOT, 'src/llm/help/desktop.md'), 'utf8')
+    expect(help).to.not.match(/\b(?:miss|misses|missed|slip|bypass|get past|get through)\b/i)
+    expect(help).to.not.include('Create with AI')
+  })
+
+  it('tells AI Chat a question the help answers, which then goes without memory', async function () {
+    const src = readFileSync(new URL('../../src/llm/index.js', import.meta.url), 'utf8')
+    expect(src).to.include("const help = await asksAboutPeersky([{ role: 'user', content: words }]).catch(() => false)")
+    const page = readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include('const memory  = made || helpOnly || linkOnly ?')
   })
 })

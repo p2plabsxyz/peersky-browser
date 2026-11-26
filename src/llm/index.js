@@ -953,7 +953,11 @@ ipcMain.handle('llm-intent', async (event, text) => {
     if (why) out.why = why
     return out
   }
-  return { make: null, can: false }
+  // help: PeerSky's own help answers it (src/llm/help.js). AI Chat leaves
+  // its memory of earlier chats out then: an old answer to the same question
+  // led a small model away from the help's steps.
+  const help = await asksAboutPeersky([{ role: 'user', content: words }]).catch(() => false)
+  return { make: null, can: false, ...(help ? { help: true } : {}) }
 })
 
 // A picture made on another of the person's own devices, for AI Chat, as a

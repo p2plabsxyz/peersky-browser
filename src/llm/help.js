@@ -1,13 +1,16 @@
-// AI Chat answers questions about PeerSky from PeerSky's own docs, so its
-// answers follow the code. The docs ship with the app. They are split into
-// sections by heading, and the few sections that best match the person's
-// question go to the model with it, in the system message. Only AI Chat gets
-// them (src/llm/index.js decides that), and only for a question about PeerSky.
+// AI Chat answers questions about PeerSky from PeerSky's own help and docs,
+// so its answers follow the app. First comes src/llm/help/desktop.md, short
+// steps for doing things on a computer with the buttons' own names, then the
+// docs. They ship with the app. They are split into sections by heading, and
+// the few sections that best match the person's question go to the model
+// with it, in the system message. Only AI Chat gets them (src/llm/index.js
+// decides that), and only for a question about PeerSky.
 
 import { promises as fs } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { askedToMake } from '@p2plabs/peer-llm/intent'
+import { askedToSearch } from '@p2plabs/peer-llm/web'
 
 // The app's own folder: the repository in development, app.asar when packaged.
 const APP_ROOT = fileURLToPath(new URL('../../', import.meta.url))
@@ -21,6 +24,9 @@ const APP_ROOT = fileURLToPath(new URL('../../', import.meta.url))
 // docs/Logging.md and docs/Testing.md (for working on PeerSky), and the
 // READMEs of AI Chat, Hyperdrive and PeerPad, which only link to these docs.
 export const HELP_SOURCES = Object.freeze([
+  // The steps, in the person's words. A section's app is the one its heading
+  // names ("PeerChat: make a room"), and these come first.
+  { file: 'src/llm/help/desktop.md', title: 'PeerSky help', steps: true, skipOwn: ['PeerSky help'] },
   { file: 'README.md', title: 'About PeerSky', tags: 'website github', skip: ['Development'] },
   { file: 'docs/README.md', title: 'PeerSky features', skipOwn: ['Peersky Browser Documentation'] },
   { file: 'docs/Settings.md', title: 'Settings', skip: ['Electron Integration', 'Settings API', 'UI Layout', 'Adding a New Setting', 'File Reference'] },
@@ -55,6 +61,9 @@ export const MAX_FILE_BYTES = 256 * 1024
 export const MAX_INDEX_CHARS = 1024 * 1024
 export const SECTION_CHARS = 1500
 export const MAX_PICKS = 4
+// An app's steps for a question none of whose words they match: its first
+// few, which say what it is and how to start.
+export const MAX_APP_PICKS = 4
 export const MAX_DOCS_BYTES = 8000
 // Docs go only where this much still fits beside the conversation.
 export const MIN_DOCS_BYTES = 1000
@@ -65,15 +74,19 @@ const MAX_QUESTION_TERMS = 48
 // What AI Chat asks of every answer.
 export const SHORT_ANSWERS = 'Keep answers short and to the point: a few sentences, or a short numbered list of steps when asked how to do something. Go into detail only when asked.'
 
-// What comes before the docs.
-export const DOCS_INTRO = 'Below are parts of PeerSky\'s own docs that match the question. ' +
-  'Use them only if the question is about PeerSky. Answer from them, with the names of the menus, buttons and pages they give. ' +
-  'If they do not cover what was asked, say you are not sure instead of guessing.'
+// What comes before the docs. Pages on the web about other projects with
+// the same name ("PeerChat" is a name others use too) are never the answer.
+export const DOCS_INTRO = 'Below are parts of PeerSky\'s own help and docs that match the question. ' +
+  'Use them only if the question is about PeerSky. Answer from them, with the steps and the names of the menus, buttons and pages they give. ' +
+  'If they do not cover what was asked, say that PeerSky\'s help does not cover it and offer to search the web, instead of guessing. ' +
+  'Never answer with other apps or projects that have the same name.'
 
 // What a section is called in the prompt: its doc and its own heading, not
-// the headings above it, which a small model reads as a menu to open.
+// the headings above it, which a small model reads as a menu to open. The
+// help's steps go by their own heading: "PeerChat: make a room".
 function heading (label) {
   const path = label.split(' > ')
+  if (path[0] === 'PeerSky help' && path.length > 1) return `${path.at(-1)}:`
   return path.length > 1 ? `${path[0]} docs, part "${path.at(-1)}":` : `${path[0]} docs:`
 }
 
@@ -88,12 +101,17 @@ const SCORE_NAMED = 4
 const SCORE_UNNAMED = 6
 const SCORE_FOLLOW_UP = 4
 const COVERAGE = 0.6
-// Sections that score less than this part of the best one stay out.
+// Sections that score less than this part of the best one stay out. An
+// app's own steps are cut closer: a small model mixed the steps of the
+// parts that came along.
 const RELATIVE_CUTOFF = 0.5
+const STEPS_CUTOFF = 0.7
 // A section of the app the question names, and the opening of a doc, which
 // says what it is about, count this much more.
 const APP_BOOST = 1.5
 const INTRO_BOOST = 1.2
+// A section of the help's steps counts this much more than the docs.
+const STEPS_BOOST = 1.5
 // A heading word counts as much as this many words of text.
 const HEADING_WEIGHT = 3
 const K1 = 1.2
@@ -102,7 +120,7 @@ const B = 0.75
 // Names that make a question about PeerSky, written as tokens come out of
 // terms() below. APPS are the ones a doc is about (its tags).
 const APPS = new Set(['p2pmd', 'peerchat', 'peertunes', 'peerpad', 'hyperdrive', 'aimesh', 'aichat', 'bittorrent',
-  'torrent', 'web3', 'linkdevice'].map(stem))
+  'torrent', 'web3', 'linkdevice', 'burntabs'].map(stem))
 const NAMES = new Set([...APPS, ...['peersky', 'webtorrent', 'magnet', 'ipfs', 'ipns', 'hyper', 'holesail', 'p2p'].map(stem)])
 
 // Two words for one name, written apart or together. The joined name is
@@ -110,6 +128,11 @@ const NAMES = new Set([...APPS, ...['peersky', 'webtorrent', 'magnet', 'ipfs', '
 const ALIASES = [
   [/\bp2p[\s-]*markdown\b/g, 'p2pmd'],
   [/\bpeer[\s-]+chat\b/g, 'peerchat'],
+  // PeerSky's peer-to-peer chat is PeerChat.
+  [/\bp2p[\s-]+chats?\b/g, 'peerchat'],
+  // Burn, the phone's button that closes every tab and clears history:
+  // "burn my tabs", not a burn on a hand.
+  [/\bburn(?:s|ed|ing)?\s+(?:(?:my|the|all|every|your)\s+)?(?:tabs?|history|data|everything|cache)\b|\b(?:burn|fire)\s+button\b/g, 'burntabs'],
   [/\bpeer[\s-]+tunes\b/g, 'peertunes'],
   [/\bpeer[\s-]+pad\b/g, 'peerpad'],
   [/\bhyper[\s-]+drives?\b/g, 'hyperdrive'],
@@ -146,10 +169,45 @@ export function stem (word) {
   return w
 }
 
-// The words of a text that count, endings off.
+// The words for the asks people make most, in the languages PeerSky
+// speaks, as the English word the help uses: "¿Cómo creo un grupo en
+// PeerChat?" finds the steps for making a room. A word in a script written
+// with spaces must be a whole word; one in Chinese, Japanese, Thai or Hindi
+// is found inside the text.
+const ASK_WORDS = Object.freeze({
+  group: ['grupo', 'groupe', 'gruppe', 'gruppo', 'groep', 'grupa', 'grup', 'kelompok', 'группа', 'группу', 'група', 'групу', 'グループ', '群组', '群組', '그룹', 'समूह', 'ग्रुप', 'गट', 'مجموعة', 'گروه', 'گروپ', 'nhóm', 'กลุ่ม', 'sala', 'salle', 'raum', 'stanza', 'kamer', 'pokój', 'комнату', 'комната', 'кімнату', 'ルーム', '房间', '房間', '방을'],
+  create: ['crear', 'creo', 'criar', 'crio', 'créer', 'crée', 'erstellen', 'erstelle', 'creare', 'maken', 'aanmaken', 'utworzyć', 'stworzyć', 'создать', 'создаю', 'створити', '作る', '作成', '创建', '建立', '만들', 'बनाएं', 'बनाऊं', 'बनाते', 'बनाना', 'तयार', 'إنشاء', 'أنشئ', 'ساخت', 'بسازم', 'بنائیں', 'tạo', 'oluştur', 'buat', 'membuat', 'สร้าง'],
+  invite: ['invitar', 'convidar', 'inviter', 'einladen', 'invitare', 'uitnodigen', 'zaprosić', 'пригласить', 'запросити', '招待', '邀请', '邀請', '초대', 'आमंत्रित', 'बुलाएं', 'دعوة', 'دعوت', 'mời', 'davet', 'undang', 'เชิญ'],
+  join: ['unirse', 'unirme', 'entrar', 'rejoindre', 'beitreten', 'unirsi', 'deelnemen', 'dołączyć', 'присоединиться', 'приєднатися', '参加', '加入', '참여', '참가', 'जुड़ें', 'शामिल', 'انضمام', 'پیوستن', 'tham gia', 'katıl', 'gabung', 'เข้าร่วม'],
+  leave: ['salir', 'sair', 'quitter', 'verlassen', 'uscire', 'verlaten', 'opuścić', 'покинуть', 'выйти', 'вийти', '退出', '离开', '나가', 'छोड़', 'مغادرة', 'ترک', 'rời', 'ayrıl', 'keluar', 'ออกจาก'],
+  share: ['compartir', 'compartilhar', 'partager', 'teilen', 'condividere', 'delen', 'udostępnić', 'поделиться', 'поділитися', '共有', '分享', '공유', 'शेयर', 'साझा', 'مشاركة', 'اشتراک', 'chia sẻ', 'paylaş', 'bagikan', 'แชร์'],
+  message: ['mensaje', 'mensagem', 'nachricht', 'messaggio', 'bericht', 'wiadomość', 'сообщение', 'повідомлення', 'メッセージ', '消息', '私信', '메시지', 'संदेश', 'رسالة', 'پیام', 'tin nhắn', 'mesaj', 'pesan', 'ข้อความ'],
+  block: ['bloquear', 'bloquer', 'blockieren', 'bloccare', 'blokkeren', 'zablokować', 'заблокировать', 'заблокувати', 'ブロック', '屏蔽', '拉黑', '차단', 'ब्लॉक', 'حظر', 'مسدود', 'chặn', 'engelle', 'blokir', 'บล็อก'],
+  note: ['nota', 'notiz', 'notitie', 'notatka', 'заметка', 'заметку', 'нотатку', 'ノート', 'メモ', '笔记', '筆記', '노트', '메모', 'नोट', 'ملاحظة', 'یادداشت', 'ghi chú', 'catatan', 'โน้ต'],
+  model: ['modelo', 'modèle', 'modell', 'modello', 'модель', 'モデル', '模型', '모델', 'मॉडल', 'نموذج', 'مدل', 'mô hình'],
+  download: ['descargar', 'baixar', 'télécharger', 'herunterladen', 'scaricare', 'downloaden', 'pobrać', 'скачать', 'завантажити', 'ダウンロード', '下载', '下載', '다운로드', 'डाउनलोड', 'تنزيل', 'دانلود', 'tải', 'indir', 'unduh', 'ดาวน์โหลด'],
+  file: ['archivo', 'arquivo', 'fichier', 'datei', 'bestand', 'plik', 'файл', 'ファイル', '文件', '檔案', '파일', 'फ़ाइल', 'फाइल', 'ملف', 'فایل', 'tệp', 'dosya', 'berkas', 'ไฟล์'],
+  song: ['canción', 'música', 'chanson', 'musique', 'lied', 'musik', 'canzone', 'musica', 'muziek', 'piosenka', 'muzyka', 'песня', 'музыку', 'музыка', 'пісню', 'музику', '曲', '音楽', '音乐', '歌曲', '노래', '음악', 'गाना', 'गाने', 'संगीत', 'أغنية', 'موسيقى', 'آهنگ', 'موسیقی', 'bài hát', 'nhạc', 'şarkı', 'müzik', 'lagu', 'เพลง']
+})
+const ASK_WORD_LIST = Object.entries(ASK_WORDS).flatMap(([english, list]) => list.map((word) => [word, english, /^[\p{Script=Latin}\p{Script=Cyrillic} ]+$/u.test(word)]))
+
+// The English words of the asks a text makes in another language.
+function askWords (lower) {
+  const spaced = ` ${lower.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')} `
+  const out = []
+  for (const [word, english, whole] of ASK_WORD_LIST) {
+    if (whole ? spaced.includes(` ${word} `) : lower.includes(word)) out.push(english)
+  }
+  return out
+}
+
+// The words of a text that count, endings off. A name written into another
+// script's words with no space ("PeerChatでグループ") stays a word of its own.
 export function terms (text) {
   let lower = String(text || '').toLowerCase()
-  const extra = []
+    .replace(/([a-z0-9])(?=(?!\p{Script=Latin})\p{L})/gu, '$1 ')
+    .replace(/((?!\p{Script=Latin})\p{L})(?=[a-z0-9])/gu, '$1 ')
+  const extra = askWords(lower.normalize('NFC'))
   for (const [pattern, name] of ALIASES) {
     const found = lower.match(pattern)
     if (found) for (let i = 0; i < found.length; i++) extra.push(name)
@@ -320,8 +378,10 @@ export function buildIndex (docs) {
           text,
           counts,
           length,
-          apps: new Set(terms(source.tags || '').filter((w) => APPS.has(w))),
-          intro: section.path.length === 1
+          // The help's steps are about the app their heading names.
+          apps: new Set(terms(source.steps ? section.path.slice(1).join(' ') : source.tags || '').filter((w) => APPS.has(w))),
+          intro: section.path.length === 1,
+          steps: source.steps === true
         })
       }
     }
@@ -375,16 +435,31 @@ export function searchHelp (index, question, { context = '', maxBytes = MAX_DOCS
     : [...new Set(terms(String(context).slice(0, MAX_QUESTION_CHARS)))].filter((w) => NAMES.has(w))
 
   const apps = [...own, ...carried].filter((w) => APPS.has(w))
-  const scored = []
+  let scored = []
   for (const section of index.sections) {
     const mine = score(index, section, own)
     if (!mine.matched) continue
     let total = mine.sum + (carried.length ? score(index, section, carried).sum : 0)
     if (apps.some((w) => section.apps.has(w))) total *= APP_BOOST
     if (section.intro) total *= INTRO_BOOST
+    if (section.steps) total *= STEPS_BOOST
     scored.push({ section, own: mine.sum, matched: mine.matched, weight: mine.weight, total })
   }
   if (!scored.length) return []
+  // A question that names an app is answered from that app's own help and
+  // docs: "how do I make a group in PeerChat?" once got the steps for a tab
+  // group. The help's steps count more, so they come first.
+  const ofApp = apps.length ? scored.filter((s) => apps.some((w) => s.section.apps.has(w))) : []
+  if (ofApp.length) {
+    // Its words, past the app's name, match none of them: the app's first
+    // steps go, in their order.
+    const words = own.filter((w) => !NAMES.has(w))
+    if (!ofApp.some((s) => words.some((w) => s.section.counts.has(w)))) {
+      const steps = ofApp.filter((s) => s.section.steps)
+      return fit((steps.length ? steps : ofApp).sort((a, b) => index.sections.indexOf(a.section) - index.sections.indexOf(b.section)), maxBytes, MAX_APP_PICKS)
+    }
+    scored = ofApp
+  }
   scored.sort((a, b) => b.total - a.total)
   const best = scored[0]
   const asked = own.reduce((sum, w) => sum + idf(index, w), 0)
@@ -394,12 +469,19 @@ export function searchHelp (index, question, { context = '', maxBytes = MAX_DOCS
     : scored.some((s) => s.own >= enough && s.matched >= Math.min(2, own.length) && s.weight >= asked * COVERAGE)
   if (!about) return []
 
-  // Best first, each with its place in the docs, two bytes apart, while they
-  // fit. The best one always goes, cut down to what fits.
+  // Best first, while they score at least half the best one; the help's
+  // steps for an app, at least STEPS_CUTOFF of it.
+  return fit(scored.filter((s) => s.total >= best.total * (ofApp.length && s.section.steps ? STEPS_CUTOFF : RELATIVE_CUTOFF)), maxBytes, MAX_PICKS)
+}
+
+// Sections in the order given, each with its place in the docs, two bytes
+// apart, while they fit: at most max of them. The first always goes, cut
+// down to what fits.
+function fit (list, maxBytes, max) {
   const picks = []
   let used = 0
-  for (const s of scored) {
-    if (picks.length >= MAX_PICKS || s.total < best.total * RELATIVE_CUTOFF) break
+  for (const s of list) {
+    if (picks.length >= max) break
     let text = s.section.label ? `${heading(s.section.label)}\n${s.section.text}` : s.section.text
     const bytes = Buffer.byteLength(text) + (picks.length ? 2 : 0)
     if (used + bytes > maxBytes) {
@@ -516,10 +598,11 @@ export async function withPeerskyHelp (messages, { contextTokens = 8192, answerT
 }
 
 /**
- * Whether the person's last message asks about PeerSky: its docs have
- * sections that answer it, as withPeerskyHelp would add them. AI Chat
- * answers such a question from the docs alone, without a web search: pages
- * about other apps only lead a model away from them.
+ * Whether the person's last message asks about PeerSky: its help and docs
+ * have sections that answer it, as withPeerskyHelp would add them. AI Chat
+ * answers such a question from them alone, without a web search: pages
+ * about other projects by the same name only lead a model away from them.
+ * One that asks in so many words to search the web is searched.
  */
 export async function asksAboutPeersky (messages, { root = APP_ROOT } = {}) {
   if (!Array.isArray(messages)) return false
@@ -527,6 +610,6 @@ export async function asksAboutPeersky (messages, { root = APP_ROOT } = {}) {
   for (let i = messages.length - 1; i >= 0 && users.length < 2; i--) {
     if (messages[i]?.role === 'user') users.push(textOf(messages[i].content))
   }
-  if (!users[0]?.trim() || askedToMake(users[0])) return false
+  if (!users[0]?.trim() || askedToMake(users[0]) || askedToSearch(users[0])) return false
   return searchHelp(await loadHelpIndex(root), users[0], { context: users[1] || '' }).length > 0
 }

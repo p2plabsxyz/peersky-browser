@@ -1,0 +1,204 @@
+# PeerSky help
+
+How to do things in PeerSky on a computer, step by step, with the names of the buttons as they are on screen. AI Chat answers how-to questions from this page (src/llm/help.js). Keep each part short, true to the app, and in the person's words: "group" and "room" both, "make" and "create" both.
+
+## PeerChat: what it is
+
+PeerChat (peersky://p2p/peerchat/) is PeerSky's chat. Rooms are group chats, and a direct message is a chat with one person. Messages go straight between the people in a room, encrypted, with no server and no account. It works with the internet down on the same local network. The same rooms work on PeerSky on phones.
+
+## PeerChat: first start
+
+1. Open PeerChat from the home page or peersky://p2p/peerchat/.
+2. Read the welcome and click "I understand".
+3. On "Welcome to PeerChat", type a "Username" (letters, numbers and spaces) and, if you like, a "Bio (optional)", then click "Get Started".
+4. You join the public room P2P Republic. You can leave it from the room list.
+
+To change your picture, name or bio later: the gear button ("Settings") at the top of the sidebar, then "Save".
+
+## PeerChat: make a room (a group chat)
+
+1. In PeerChat, click "+ New Room" in the sidebar.
+2. Fill in "Room name". "Upload Picture", "Description (optional)" and "Link (optional)" are optional.
+3. "Moderation" has the "Abuse filter", "Profanity & slurs" and a "Spam rate limit". They are on to start with, and you can change them.
+4. Click "Create". To invite people, click the room's name at the top of the chat and copy its "Invite Link".
+
+## PeerChat: invite people to a room
+
+1. Open the room and click its name at the top of the chat to open the room's info.
+2. Next to "Invite Link", click "Copy", and send the link to the people you want in the room. The "Recovery Key" works too.
+3. Or point at the room in the list, click "⋮" ("Options"), then "Copy Key".
+
+Anyone with the link or key can join, so send it only to people you want there.
+
+## PeerChat: join a room
+
+1. Open the invite link someone sent you: PeerChat opens and joins the room.
+2. Or click "Join Room" in the sidebar, paste the link or room key into "Paste an invite link or room key", and click "Join".
+
+## PeerChat: message one person (a direct message)
+
+1. Click the person's name above one of their messages, or in the room's info. Their profile opens.
+2. Click "Message". They get a message request and the chat starts when they accept.
+3. Or click "Find" ("Find people") in the sidebar and search by name.
+
+Requests sent to you show under "Requests" with "Accept", "Decline" and "Block".
+
+## PeerChat: leave a room
+
+1. Point at the room in the list and click "⋮" ("Options").
+2. Click "Leave Room" ("Leave Chat" for a direct message) and confirm.
+
+You can join again later with the room key.
+
+## PeerChat: block or report someone
+
+1. Open the person's profile: click their name on a message, or the chat's header in a direct message.
+2. Click "Block direct messages" to block them, or "Report" to email the PeerSky team about them.
+3. To unblock: PeerChat's gear button ("Settings"), "Blocked people", "Unblock".
+
+## PeerChat: edit a room
+
+Only the person who made a room can edit it.
+
+1. Click the room's name at the top of the chat, then "Edit room".
+2. Change the picture, name, description, link or moderation, then click "Save". Everyone in the room gets the change.
+
+## PeerChat: send a file or a picture
+
+Click "+" ("Attach file") left of the message box, or drop files onto the chat. Pictures and videos are checked on your computer before they are sent, and explicit, violent or graphic ones are not sent.
+
+## PeerChat: search
+
+Search rooms and messages with the box at the top of the sidebar. Inside a chat, the magnifier ("Search messages") searches that chat. Search stays on your computer.
+
+## P2PMD: what it is
+
+P2PMD (peersky://p2p/p2pmd/, "P2P Markdown") is a Markdown editor for notes you write together with other people, live, peer to peer. It also makes slides and PDFs.
+
+## P2PMD: make a note
+
+1. Open P2PMD. The first time, click "Start writing", type a "Username" and click "Get Started".
+2. Click "Create Note", choose "Private" or "Public", and click "Create note".
+
+## P2PMD: write a note together
+
+1. In the note, click "⊕" ("Copy note key") next to "Key" at the top.
+2. Send the hs:// key to the other person.
+3. They paste it under "Join existing note" in P2PMD and click "Join Note".
+
+Keep PeerSky open: the note is shared from your computer. Earlier notes are under "Recent notes". "Disconnect" leaves a note.
+
+## P2PMD: slides, export and publish
+
+- Slides: put a line with --- between slides, then click "View as Slides".
+- Export: the "Export" menu has "Export as HTML", "Export to PDF" and "Export as Slides".
+- Publish: pick hyper://, ipfs:// or https://, "Public" or "Private", then click "Publish" to get a link.
+
+## P2PMD: Local AI
+
+Below the editor, open "Local AI", describe a new note, a change to this one or a question about it, and click "Generate". An answer can be copied ("Copy") or put in the note ("Insert into note"). It runs on your own devices and shows only while AI is on.
+
+## PeerPad
+
+PeerPad (peersky://p2p/peerpad/) is a playground for a web page: type HTML, JavaScript and CSS and see it live. "Local AI" writes a page from a description. To share it, choose hyper:// or ipfs://, give it a "Project title" and click "Publish", then copy the link. It is not for writing notes together: that is P2PMD.
+
+## PeerTunes: add and play music
+
+PeerTunes (peersky://p2p/peertunes/) is a music player for your own music, with a scroll wheel.
+
+1. In the main menu, open "Add Music", then "Upload Files…", "Upload Folder…" or "Open URL…" (a hyper://, ipfs:// or https:// folder). You can also drop files on it.
+2. Open "Music", then "Playlists", "Albums", "Artists" or "Songs", and pick a song. The bottom of the wheel plays and pauses, the sides skip. "Shuffle Songs" is in the main menu.
+
+## PeerTunes: playlists and sharing
+
+1. "Music", "Playlists", "New Playlist…", type a name. Inside it, "Add Songs…".
+2. Hold the center button on a song for "Add to Playlist…" and "Share Song…".
+3. To share, open a playlist and choose "Share This Playlist…", or "Add Music", "Share Library…" for everything, then "Copy" the link. Whoever opens it can "Import" or "Play Only".
+
+## Hyperdrive: share files or a folder
+
+1. Open Hyperdrive (peersky://p2p/hyperdrive/).
+2. Set "Network" to hyper:// or ipfs://. For hyper://, set "Who can open it" to "Public", or "Private" for your own linked devices only.
+3. Drop files or a folder on it, or click "Choose files" or "Choose folder".
+4. Under "Shared from this computer", click "Copy link" and send it. Keep PeerSky open so others can get the files.
+
+## AI Chat: get a model
+
+1. Open Settings (the gear at the right end of the top bar), then "AI / LLMs".
+2. Next to "Model", click "Get models".
+3. Under "Recommended for this computer", click "Download", or search with "Search Hugging Face". "Use a .gguf file" adds one you have.
+4. Open AI Chat (peersky://p2p/ai-chat/). "Automatic" in the model menu picks a model for each question.
+
+"Another server" in the same section uses a server such as Ollama instead.
+
+## AI Chat: web search, voice and files
+
+- The globe by the message box turns web search on or off. With it off, a question that needs the web, like news, weather or a link, turns it on.
+- A link in a message is read and the answer comes from that page.
+- The soundwave button ("Voice mode") talks out loud. It needs "Speech to text" and a "Voice" from Settings, "AI / LLMs", "Voice".
+- The ghost button ("Incognito chat") at the top of a new chat starts a chat that is not saved.
+- The paperclip ("Attach files") adds pictures, PDFs, text and Office files. "Export PDF" saves the chat.
+
+## AI mesh: connect your devices
+
+The AI mesh lets your own computers and phones use each other's models, connected directly and encrypted.
+
+1. In Settings, "AI / LLMs", turn on "Connect this computer with your other devices".
+2. On the first computer, type a name and click "Create a mesh".
+3. On the mesh, click "Add a device": it shows a QR code and a code, with "Copy code".
+4. On another computer: turn on the same switch, click "Join a mesh", paste the code and click "Join". On a phone: Settings, "Local AI", "Join your mesh", then scan the QR code.
+
+Share the code only with your own devices.
+
+## AI mesh: lending and the public mesh
+
+In Settings, "AI / LLMs", while the mesh is on: "Lend this computer" lets your other devices use it, with "Memory to lend" and "Only when plugged in". "Public mesh" has "Use public devices when mine can't" and "Run requests for others": both are off unless you turn them on, and with them, strangers' computers read those questions.
+
+## Link Device: link a phone or another computer
+
+Open Settings, "Link Device" (peersky://backup), then "Sync with another device".
+
+To bring a phone's things here:
+1. On the computer, click "Receive here": it shows a QR code.
+2. On the phone: Settings, "Link Device", "Sync with another device", "Send from here", and scan the code.
+3. Check that both show the same code and click "It matches". The phone's tabs and bookmarks come over.
+
+To send this computer to a phone: on the phone choose "Receive here", on the computer "Send from here", scan or paste the phone's code, and click "Send". A phone gets your open pages, bookmarks, PeerChat rooms and recent notes.
+
+## Backups
+
+In Settings, "Link Device": "Save a backup file" (with a passphrase of at least 12 characters, then "Create backup") and "Restore from a backup file".
+
+## Burn tabs and clearing data
+
+PeerSky on a computer has no Burn button: Burn is on PeerSky for phones. On a computer, to clear things:
+- Settings, "Search", "Clear browser cache", "Clear Cache" clears the cache, cookies and stored site data.
+- Settings, "P2P data", "Reset P2P Data" clears IPFS and public Hyper data and PeerChat's rooms, profile and messages, then restarts PeerSky.
+
+## Settings: change the search engine, theme or wallpaper
+
+Open Settings with the gear at the right end of the top bar, or peersky://settings.
+- Search engine: "Search", "Default search engine" (DuckDuckGo, Brave Search, Ecosia, Kagi, Startpage or "Custom").
+- Theme: "Appearance", "Color theme".
+- Wallpaper: "Appearance", "Built-in wallpapers", or "Custom wallpaper", "Choose Image".
+
+## Ads and trackers
+
+PeerSky blocks ads and trackers with uBlock Origin, which comes with it and is on. Settings, "Extensions" manages it, or the puzzle button in the top bar.
+
+## LLM memory
+
+AI Chat and P2PMD remember your prompts and answers on your own devices while "Enable LLM Memory" is on, in Settings, "AI / LLMs". "Clear memory" deletes it. "Share memory with my meshes" lets your other devices read it.
+
+## BitTorrent
+
+Paste a magnet link into the address bar, or drop a .torrent file on it, and click "Start Torrent". Files go to Downloads, PeerskyTorrents. Settings, "BitTorrent" lists your torrents with "Pause", "Resume", "Stop Seeding" and "Remove".
+
+## Incognito windows
+
+Open one from the File menu, "New Incognito Window", or with Cmd+Shift+N (Ctrl+Shift+N on Windows and Linux). It keeps no history, saved tabs, download records or AI memory, and its cookies, cache and site permissions go when the last incognito window closes. Extensions stay out of it. AI Chat's ghost button starts a chat that is not saved, in any window.
+
+## Tabs: tab groups and vertical tabs
+
+- Make a tab group: right-click a tab, "Add to new group", type a name, pick a color and click "Save". Right-click the group for "Edit group", "Ungroup tabs" and "Close group".
+- Vertical tabs: Settings, "Tabs", "Enable vertical tabs".
