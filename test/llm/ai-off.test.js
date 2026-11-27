@@ -250,7 +250,8 @@ describe("PeerSky's own pages with AI off", function () {
   it('hide Local AI in P2PMD and PeerPad', async function () {
     for (const app of ['p2pmd', 'peerpad']) {
       const css = await source(`../../src/pages/p2p/${app}/styles.css`)
-      expect(css, app).to.match(/html\[data-peersky-ai="off"\] #ai-toggle-container,\nhtml\[data-peersky-ai="off"\] #ai-container,\nhtml\[data-peersky-ai="off"\] #aiLogDialog \{\n\s+display: none !important;\n\}/)
+      // P2PMD's notice of what Local AI put in the note goes too.
+      expect(css, app).to.match(/html\[data-peersky-ai="off"\] #ai-toggle-container,\nhtml\[data-peersky-ai="off"\] #ai-container,\nhtml\[data-peersky-ai="off"\] #aiLogDialog(?:,\nhtml\[data-peersky-ai="off"\] \.ai-done)? \{\n\s+display: none !important;\n\}/)
       expect(await source(`../../src/pages/p2p/${app}/ai-generator.js`), app).to.match(/addEventListener\(["']peersky-ai-change["']/)
     }
   })
