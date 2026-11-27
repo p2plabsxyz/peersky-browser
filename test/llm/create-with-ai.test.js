@@ -39,7 +39,9 @@ describe('Local AI in P2PMD and PeerPad', function () {
     it('still makes slides when they are asked for', function () {
       expect(wantsSlides('Make 4 slides about the fastest animals')).to.equal(true)
       const [system] = buildMessages('new', 'Make 4 slides', '', '', { slides: true })
-      expect(system.content).to.include("Use '---' to separate slides")
+      // In the very format the slides view splits on: a --- with an empty
+      // line on each side.
+      expect(system.content).to.include('a line with only --- on it, with an empty line before it and an empty line after it')
     })
   })
 
