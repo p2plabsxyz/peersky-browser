@@ -342,6 +342,25 @@ describe('AI Chat web search: one stream of steps, then the answer', function ()
     }
   })
 
+  it('still searches a question for facts when the model only thought, and never takes its thinking for a query', async function () {
+    const { searchAndAnswer } = await load()
+    const pages = { 'https://html.duckduckgo.com/html/': { status: 200, url: 'https://html.duckduckgo.com/html/', type: 'text/html', text: '<div class="result results_links web-result"><h2 class="result__title"><a class="result__a" href="https://facts.example.com/a">Facts</a></h2><a class="result__snippet" href="https://facts.example.com/a">A fact.</a></div>' } }
+    // What a model that thinks first leaves of a short reply: nothing, its
+    // thinking cut off, or thinking that ends in a closing tag alone.
+    for (const reply of ['', '<think>\nThe user asks who leads France\nA fact question', 'The user asks who leads France\nA fact question\n</think>\n\npresident of France']) {
+      const values = await collect(searchAndAnswer({
+        messages: [{ role: 'user', content: 'Who is the president of France?' }],
+        chatOnce: async () => reply,
+        answer: async function * () { yield { content: 'ok' } },
+        fetchText: async (url) => pages[url] || { status: 404, url, type: 'text/html', text: '' }
+      }))
+      const searching = values.find((v) => v.search?.step === 'searching').search
+      expect(searching.queries[0], reply).to.equal('Who is the president of France?')
+      expect(searching.queries.join('\n'), reply).to.not.match(/The user asks|A fact question|think/)
+      expect(values.find((v) => v.search?.step === 'done').search.searched, reply).to.equal(true)
+    }
+  })
+
   it('a failing model and network still end in an answer that says the web was not checked', async function () {
     const { searchAndAnswer } = await load()
     let answered = null

@@ -53,6 +53,12 @@ describe('voice: text to read out', function () {
     const text = '<think>plan</think>## Notes\nHere is **bold** and _it_ and `x`.\n```js\nconsole.log(1)\n```\n- Item one\n1. Step [docs](https://example.com/a) at https://example.com/b 🙂\n| a | b |\n|---|---|\n| 1 | 2 |'
     const out = cleanForSpeech(text)
     expect(out).to.not.match(/think|plan|console|https?:|\*|`|🙂|```|#/)
+    // Thinking is never said: still open, or with no opening tag at all,
+    // as from a model whose prompt opened the block (DeepSeek R1).
+    expect(cleanForSpeech('<think>The user says hola. I will greet')).to.equal('')
+    expect(cleanForSpeech('Alright, the user just sent hola.\nThat should do it.\n</think>\n\nHello! How can I assist you?')).to.equal('Hello! How can I assist you?')
+    expect(cleanForSpeech('\n</think>\n\nAlright, the user just sent hola.\n</think>\n\nHello!')).to.equal('Hello!')
+    expect(cleanForSpeech('Hello! How can I assist you?')).to.equal('Hello! How can I assist you?')
     expect(out).to.include('Notes.')
     expect(out).to.include('Here is bold and it and x.')
     expect(out).to.include('Item one')

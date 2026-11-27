@@ -249,6 +249,42 @@ describe('AI Chat: markdown in answers', function () {
       expect(splitThink('  <think>still going')).to.deep.equal({ thought: 'still going', answer: '' })
       expect(splitThink('No thinking here <think>x</think>')).to.deep.equal({ thought: '', answer: 'No thinking here <think>x</think>' })
     })
+
+    // DeepSeek R1 and its distills think in a block their prompt opened, so
+    // the thinking has no opening tag. It showed as the answer.
+    it('splits thinking that has no opening tag from the answer after its closing tag', function () {
+      const thought = 'Alright, the user just sent "hola," which is Spanish for "hello."\nThat should do it.'
+      const answer = 'Hello! How can I assist you?'
+      expect(splitThink(`${thought}\n</think>\n\n${answer}`)).to.deep.equal({ thought, answer })
+      expect(splitThink(`\n\n${thought}\n</think>${answer}`)).to.deep.equal({ thought, answer })
+      // The block closed at once, then the model thought on and closed again.
+      expect(splitThink(`\n</think>\n\n${thought}\n</think>\n\n${answer}`)).to.deep.equal({ thought, answer })
+      expect(splitThink(`<think>one</think>two\n</think>${answer}`)).to.deep.equal({ thought: 'one\ntwo', answer })
+      // A closing tag left over at the start.
+      expect(splitThink(`</think>\n\n${answer}`)).to.deep.equal({ thought: '', answer })
+    })
+
+    it('keeps what was written as the answer until an answer follows the closing tag', function () {
+      // As it streams: the words, then the tag, then the first of the answer.
+      expect(splitThink('Alright, the user')).to.deep.equal({ thought: '', answer: 'Alright, the user' })
+      expect(splitThink('Alright, the user said hola.\n</think>')).to.deep.equal({ thought: '', answer: 'Alright, the user said hola.\n' })
+      expect(splitThink('Alright, the user said hola.\n</think>\n\n')).to.deep.equal({ thought: '', answer: 'Alright, the user said hola.\n' })
+      expect(splitThink('Alright, the user said hola.\n</think>\n\nH')).to.deep.equal({ thought: 'Alright, the user said hola.', answer: 'H' })
+    })
+
+    it('leaves a tag in code, or one the answer only names, in the answer', function () {
+      for (const text of [
+        'Close the block with `</think>` and go on.',
+        'The model writes:\n\n```\n<think>\nplan\n</think>\nanswer\n```\n\nand that is all.',
+        '~~~\nstray </think> here\n~~~\ndone',
+        'Use ``</think>`` in a span.',
+        'DeepSeek R1 thinks between <think> and </think> tags.',
+        'Its thinking ends with </think> and the answer follows.',
+        'Here:\n```js\nconst tag = "</think>"'
+      ]) expect(splitThink(text), text).to.deep.equal({ thought: '', answer: text })
+      // Thinking with a stray backtick in it still ends at its tag.
+      expect(splitThink('The user typed `hola.\nI greet them.\n</think>\n\nHello!')).to.deep.equal({ thought: 'The user typed `hola.\nI greet them.', answer: 'Hello!' })
+    })
   })
 })
 

@@ -2,6 +2,8 @@
 // markdown marks), where the sentences end, numbers as words, and English
 // words as Kokoro's phonemes.
 
+import { withoutThinking } from '@p2plabs/peer-llm/think'
+
 // A sentence ends at . ! ? or an ellipsis before a space, and at the full
 // stops of Chinese and Japanese, Hindi and Marathi (danda) and Arabic and Urdu.
 const END = /([.!?…]+["'”’)\]]*)(?=\s)|([。！？।॥؟۔]+)|\n{1,}/g
@@ -15,10 +17,11 @@ export const FIRST_SENTENCE = 120
 const EMOJI = /\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]|\u{FE0F}|\u{200D}/gu
 
 // An AI answer as it should be read out: no reasoning, no code blocks, no
-// addresses, no markdown marks.
+// addresses, no markdown marks. A model's thinking is never said, whichever
+// way it came: between its tags, still open, or before a closing tag that
+// nothing opened (DeepSeek R1, whose prompt opens the block).
 export function cleanForSpeech (text) {
-  return String(text || '')
-    .replace(/<think>[\s\S]*?(<\/think>|$)/gi, ' ')
+  return withoutThinking(String(text || ''))
     .replace(/```[\s\S]*?(```|$)/g, '\n')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')

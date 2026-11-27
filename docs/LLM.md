@@ -911,6 +911,17 @@ to answer straight away, unless the call passes `think: true`: then its
 thinking streams first as `reasoning_content`, and the promise form returns
 it on the message too. Another server is sent no `think`.
 
+A few models think whatever they are asked (DeepSeek R1 and its distills,
+whose prompt opens the thinking block). Their thinking still comes as
+`reasoning_content`, never in `content`: the AI mesh's engine keeps it
+apart also when the model writes no opening tag (its `ThinkingStream`).
+AI Chat folds it under Thinking, P2PMD and PeerPad leave it out of what
+they write, voice mode never says it, and memory never keeps it. For
+another server that sends thinking inside the answer, the pages read it
+the same way: between `<think>` and `</think>`, or before a `</think>`
+that nothing opened once an answer follows it (`splitThink` in AI Chat,
+`stripThink` in P2PMD and PeerPad). A tag inside code is text.
+
 With the built-in engine, breaking out of the loop stops the request at
 once, on whichever device runs it. A page that reloads, goes to another
 page or closes stops its streams too.

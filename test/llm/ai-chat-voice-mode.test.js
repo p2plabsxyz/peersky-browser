@@ -137,6 +137,30 @@ describe('AI Chat voice mode: more words while it thinks', function () {
     expect(h.state()).to.equal('speaking')
   })
 
+  // A server that sends a model's thinking inside its answer, with no
+  // opening tag (DeepSeek R1): AI Chat knows it was thinking only at its
+  // closing tag, and tells voice mode to start the answer over.
+  it('says no more of what turned out to be thinking, and then the answer', async function () {
+    const h = await opened({ stt: stt('Hola', ''), add: () => true })
+    await asked(h, 'Hola')
+    // The person is still talking, so nothing is said yet.
+    await h.feed()
+    await h.feed()
+    h.tap.delta('The user says hola. I will greet them. That should do it. ')
+    await settle()
+    expect(h.player.queue.length).to.equal(0)
+    h.tap.restart()
+    h.tap.delta('Hello! How can I help? ')
+    h.tap.end({ answer: 'Hello! How can I help?' })
+    await settle()
+    await h.feed(then)
+    await settle()
+    // Only the sentence already being made when the tag came is of the
+    // thinking; the rest of it was dropped, and the answer is said whole.
+    expect(h.speaking).to.deep.equal(['The user says hola.', 'Hello!', 'How can I help?'])
+    expect(h.answer().textContent.trim()).to.equal('Hello! How can I help?')
+  })
+
   it('asks the words on their own when they cannot join', async function () {
     const h = await opened({ stt: stt('What is the weather', 'Tell me a joke'), add: () => false })
     await asked(h, 'What is the weather')
