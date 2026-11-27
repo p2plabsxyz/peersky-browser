@@ -54,7 +54,7 @@ function fakeMesh () {
         })
       }
       if (mesh.error) throw mesh.error
-      return { finish_reason: 'stop', route: ROUTE }
+      return { finish_reason: 'stop', route: mesh.finalRoute || ROUTE }
     },
     list: [
       { id: 'b'.repeat(64), name: 'Gemma 4 26B', alias: '', bytes: 14e9, local: false, vision: true, peers: [{ name: 'Studio', scope: 'private' }] },
@@ -307,6 +307,37 @@ describe('window.llm on the built-in engine', function () {
     expect(await handlers['llm-chat'](site, { messages })).to.deep.equal({ role: 'assistant', content: 'Hi there' })
     const completion = await handlers['llm-complete-stream'](own, { prompt: 'hi' })
     expect(await readAll(handlers, own, completion.id)).to.deep.equal(['Hi', ' there'])
+  })
+
+  it('says how another device split an answer, by name and numbers, to PeerSky\'s own pages only', async function () {
+    const mesh = fakeMesh()
+    mesh.chunks = [{ delta: {}, route: ROUTE }, { delta: { content: 'Hi' } }]
+    mesh.finalRoute = {
+      ...ROUTE,
+      served: {
+        mode: 'pipeline',
+        stages: 2,
+        devices: [
+          { name: 'Studio', bytes: 21e9, layers: 40, modelBytes: 19e9, id: 'a'.repeat(64) },
+          { name: 'Laptop', bytes: 20e9, layers: 40, modelBytes: 18e9, secret: 'x' }
+        ]
+      }
+    }
+    const { handlers } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-chat-stream'](own, { messages })
+    expect(await readAll(handlers, own, id)).to.deep.equal([
+      { route: ROUTE },
+      { content: 'Hi' },
+      { served: { mode: 'pipeline', devices: [{ name: 'Studio', layers: 40, modelBytes: 19e9, bytes: 21e9 }, { name: 'Laptop', layers: 40, modelBytes: 18e9, bytes: 20e9 }] } }
+    ])
+    const site = pageEvent(SITE)
+    const other = await handlers['llm-chat-stream'](site, { messages })
+    expect(await readAll(handlers, site, other.id)).to.deep.equal([{ content: 'Hi' }])
+    // An answer one device ran alone says nothing more.
+    mesh.finalRoute = { ...ROUTE, served: { mode: 'delegate', stages: 1 } }
+    const alone = await handlers['llm-chat-stream'](own, { messages })
+    expect(await readAll(handlers, own, alone.id)).to.deep.equal([{ route: ROUTE }, { content: 'Hi' }])
   })
 
   it('streams a completion as plain text', async function () {

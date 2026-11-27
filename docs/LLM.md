@@ -925,7 +925,12 @@ device with the same model carries it on from where it stopped (see
 [AI-Mesh.md](AI-Mesh.md#when-a-device-fails)). The page reads the rest of
 the answer in the same stream, with nothing missing or said twice. On
 PeerSky's own pages one chunk then carries `recovered`: `{ from, fromName,
-to, toName, afterTokens, code }`. Other pages read nothing there, as for the route:
+to, toName, afterTokens, code }`. When another of the person's devices split
+the answer, its last chunk on those pages is `{ served: { mode, devices } }`,
+each device by name with the layers it ran and its part of the model; AI
+Chat keeps that with the chat as a note under the answer, "Split: MacBook 40
+layers (19.8 GB) · Studio 40 layers (19.6 GB)", as it does for a split this
+computer heads. Other pages read nothing there, as for the route:
 they only get pieces that carry words, each with `content` as a string,
 so a page that adds `chunk.content` as it comes never shows "undefined".
 

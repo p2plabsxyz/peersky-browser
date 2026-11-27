@@ -184,7 +184,17 @@ async function * builtinChatStream ({ messages = [], temperature, maxTokens, sto
   if (stop) body.stop = stop
   const request = { kind: 'chat', model: typeof model === 'string' && model ? model : (settings.llm?.builtinModel || AUTO_MODEL), body, timeout: REQUEST_TIMEOUT }
   try {
-    for await (const { delta, route, recovered, waiting } of aiMeshChat(request, { signal })) {
+    const run = aiMeshChat(request, { signal })
+    for (;;) {
+      const { value, done } = await run.next()
+      if (done) {
+        // Another of the person's devices split it: how, by device name,
+        // for PeerSky's own pages, which keep it with the answer.
+        const served = withRoute ? servedSplit(value?.route?.served) : null
+        if (served) yield { served }
+        return
+      }
+      const { delta, route, recovered, waiting } = value
       if (waiting !== undefined) {
         if (withRoute) yield { ...delta, waiting: waitingOf(waiting) }
         continue
@@ -195,6 +205,21 @@ async function * builtinChatStream ({ messages = [], temperature, maxTokens, sto
   } catch (error) {
     throw friendlyMeshError(error)
   }
+}
+
+// A split on another device as the SDK reports it at the end of an answer
+// (route.served): the layers each device ran and its part of the model, by
+// name. null for anything else.
+function servedSplit (served) {
+  if (!served || served.mode !== 'pipeline' || !Array.isArray(served.devices) || served.devices.length < 2) return null
+  const size = (v) => (Number.isSafeInteger(v) && v > 0 ? v : 0)
+  const devices = served.devices.slice(0, 16).filter((d) => d && typeof d === 'object').map((d) => ({
+    name: String(d.name || '').slice(0, 64),
+    ...(Number.isInteger(d.layers) && d.layers >= 0 && d.layers <= 4096 ? { layers: d.layers } : {}),
+    ...(size(d.modelBytes) ? { modelBytes: size(d.modelBytes) } : {}),
+    ...(size(d.bytes) ? { bytes: size(d.bytes) } : {})
+  }))
+  return { mode: 'pipeline', devices }
 }
 
 // A wait as AI Chat may see it (waiting.js): why, how many answers are

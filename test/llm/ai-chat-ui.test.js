@@ -6,7 +6,7 @@ import { AT_BOTTOM, followAfterScroll, phaseAfter, scrollsUp, whenSent } from '.
 import { chooseModel, menuEntries, readSaved, saveChoice, storageKey } from '../../src/pages/p2p/ai-chat/model-menu.js'
 import { ANSWER_NOW, ASK_FIRST, SLOW_AFTER, SLOW_LOADING_AFTER, SLOW_NOTE, SUGGESTIONS, WARM_FOR, answersAsk, asksFirst, pickSuggestions, slowAfter, trustLine } from '../../src/pages/p2p/ai-chat/start.js'
 import { AI_CHAT_WELCOME, NO_MODEL_ACTION, SETTINGS_URL, needsModel } from '../../src/pages/p2p/ai-chat/app-welcome.js'
-import { cleanRoute, devicesText, labelFor, modelName, waitText, waitsOnDevices } from '../../src/pages/p2p/ai-chat/route.js'
+import { cleanRoute, devicesText, labelFor, modelName, splitText, waitText, waitsOnDevices, withServed } from '../../src/pages/p2p/ai-chat/route.js'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p')
 
@@ -327,6 +327,44 @@ describe('AI Chat: the Thinking line and where an answer runs', function () {
     expect(devicesText(cleanRoute({ ...PLAN, devices: [{ name: 'X', bytes: -5 }, 'junk', null] }))).to.equal('')
     expect(devicesText(cleanRoute({ mode: 'delegate', stages: [] }))).to.equal('')
     expect(devicesText(null)).to.equal('')
+  })
+
+  it('says under a split answer the layers each device ran and its part of the model, and keeps it with the chat', function () {
+    const GB = 1024 ** 3
+    const split = {
+      ...PLAN,
+      mode: 'pipeline',
+      stages: [{ id: KEY, name: 'MacBook', layers: 40 }, { id: 'd'.repeat(64), name: 'Studio', layers: 40 }],
+      devices: [
+        { id: KEY, name: 'MacBook', bytes: 21 * GB, self: true, layers: 40, modelBytes: 19.8 * GB },
+        { id: 'd'.repeat(64), name: 'Studio', bytes: 20 * GB, self: false, layers: 40, modelBytes: 19.6 * GB }
+      ]
+    }
+    const kept = cleanRoute(split)
+    expect(splitText(kept)).to.equal('Split: MacBook 40 layers (19.8 GB) \u00B7 Studio 40 layers (19.6 GB)')
+    // What the chat keeps: names and numbers, no keys, and the same again
+    // when it opens.
+    expect(JSON.stringify(kept)).to.not.include(KEY)
+    expect(kept.devices.map((d) => Object.keys(d).sort())).to.deep.equal([['bytes', 'layers', 'modelBytes', 'name', 'self'], ['bytes', 'layers', 'modelBytes', 'name', 'self']])
+    expect(splitText(cleanRoute(JSON.parse(JSON.stringify(kept))))).to.equal(splitText(kept))
+    // One device: no note.
+    expect(splitText(cleanRoute(PLAN))).to.equal('')
+    expect(splitText(null)).to.equal('')
+    // Junk numbers are dropped.
+    expect(cleanRoute({ ...split, devices: [{ name: 'X', layers: -1, modelBytes: 'x' }] }).devices).to.deep.equal([{ name: 'X', bytes: 0, self: false }])
+
+    // Another device split it: what it said at the end takes the place of
+    // the one device the answer went to.
+    const far = cleanRoute({ ...PLAN, local: false, executorName: 'MacBook Air' })
+    const served = withServed(far, { mode: 'pipeline', devices: [{ name: 'MacBook Air', layers: 60, modelBytes: 28 * GB, bytes: 30 * GB }, { name: 'Mac mini', layers: 20, modelBytes: 6 * GB, bytes: 7 * GB }] })
+    expect(splitText(served)).to.equal('Split: MacBook Air 60 layers (28.0 GB) \u00B7 Mac mini 20 layers (6.0 GB)')
+    expect(served.executorName).to.equal('MacBook Air')
+    expect(withServed(far, { devices: [{ name: 'One', layers: 1 }] })).to.equal(far)
+
+    // The page draws it under the answer, and takes the split at the end.
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include("setSplit(div, route ? splitText(route) : '');")
+    expect(page).to.include('route = withServed(route, chunk.served);')
   })
 
   it('names the model one way in the Thinking line, the answer\'s label and the menu', function () {
