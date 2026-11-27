@@ -130,16 +130,26 @@ another device with the same model, which carries it on from where it
 stopped. The request goes to it again with the answer so far at its end,
 and llama.cpp goes on from there, so the app reads one answer with nothing
 missing or said twice. A thinking model that had not begun its answer yet
-starts its thinking again. The answer keeps the model it began with, with
-Automatic too. This happens at most twice for an answer, and not once a
-tool call went out, for an answer held to a JSON format once its text has
-begun, after Stop, or when the request has run out of time.
+goes on inside its thinking. The answer keeps the model it began with; with
+Automatic, when no device can run that model now, the mesh picks a model
+again as it would for a new question, and the answer goes on with it. When
+the devices that could take it are busy, it waits for one. This happens at
+most twice for an answer, within its time, and not once a tool call went
+out, for an answer held to a JSON format once its text has begun, after
+Stop, or when the request has run out of time.
 
-A failure is a device that went away or dropped its connection, a device
-of a split that went away, llama.cpp that crashed or would not start, or a
-device that has sent nothing for a minute since its answer began. A device
-that loses power without closing its connections is noticed after the
-connection's timeout or that minute, whichever comes first.
+A failure is anything that stops the device, not the question: a phone
+short of memory, its app closed or sent to the background, a device that
+went away or dropped its connection, a device of a split that went away,
+llama.cpp that crashed or would not start, a device that has sent nothing
+for a minute since its answer began, or a device whose own time limit is
+shorter than the question's. A device that loses power without closing its
+connections is noticed after the connection's timeout or that minute,
+whichever comes first. A device that failed sits out for a while, and a
+phone that ran short of memory offers less than that model needs for ten
+minutes, so the mesh does not send it the same model again. Under the answer
+AI Chat says Continued on Laptop, and P2PMD and PeerPad's Local AI name the
+device in their status line.
 
 The device that carries the answer on gets the question and the answer so
 far. It is one of the person's own devices, or a stranger's only when Use
