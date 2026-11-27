@@ -284,7 +284,9 @@ function shownStep (step) {
 // pages: the text of the links in the question, which AI Chat read first
 // (readLinks): the answer is from them, with no search, and they are its
 // sources. unread: the links that could not be read, for the model to say so.
-export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, files = false, about = '', search = true, listen = null, pages = null, unread = [] }) {
+// small: the model that answers is a small one (the SDK's smallModel),
+// which knows too little to say no search would help.
+export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, files = false, about = '', search = true, small = false, listen = null, pages = null, unread = [] }) {
   if (Array.isArray(pages) && pages.length) {
     const sources = pages.map((p) => ({ n: p.n, title: p.title || p.url, url: p.url }))
     yield { search: { ...shownStep({ step: 'done', queries: [], sources }), searched: false, read: true, reason: null } }
@@ -312,7 +314,7 @@ export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText
     poke()
   })
   const room = Number.isFinite(maxChars) && maxChars > 0 ? { maxChars: Math.floor(maxChars) } : {}
-  const run = webSearch({ messages, chat: chatOnce, fetchText, signal, date, strict: strict === true, files: files === true, about: typeof about === 'string' ? about.slice(0, 400) : '', ...room, onStep: (step) => { queue.push({ search: shownStep(step) }); poke() } })
+  const run = webSearch({ messages, chat: chatOnce, fetchText, signal, date, strict: strict === true, files: files === true, small: small === true, about: typeof about === 'string' ? about.slice(0, 400) : '', ...room, onStep: (step) => { queue.push({ search: shownStep(step) }); poke() } })
     .then((r) => { result = r }, (err) => { failure = err })
     .finally(() => { done = true; poke() })
   for (;;) {
@@ -325,7 +327,9 @@ export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText
   }
   await run
   if (failure) throw failure
-  yield { search: { ...shownStep({ step: 'done', queries: result.queries, sources: result.sources }), searched: result.searched, reason: result.reason || null } }
+  // stale: not searched, though the answer may be out of date without the
+  // web, for AI Chat to say so.
+  yield { search: { ...shownStep({ step: 'done', queries: result.queries, sources: result.sources }), searched: result.searched, reason: result.reason || null, ...(result.stale === true ? { stale: true } : {}) } }
   yield * answer(result.messages)
 }
 

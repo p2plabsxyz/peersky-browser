@@ -254,7 +254,34 @@ describe('AI Chat web search: one stream of steps, then the answer', function ()
     expect(answered[0].role).to.equal('system')
     expect(answered[0].content).to.not.include('The cheetah runs')
     expect(answered[1].role).to.equal('user')
-    expect(answered[1].content).to.match(/\[1\] Cheetah speed\nhttps:\/\/example\.com\/cheetah\nThe cheetah runs 100 km\/h\.\n\nQuestion: How fast is a cheetah\?$/)
+    expect(answered[1].content).to.match(/\[1\] Cheetah speed\nhttps:\/\/example\.com\/cheetah\nThe cheetah runs 100 km\/h\.\n\nAnswer the question below in your own words, from the results above: they are newer than what you know\.\n\nQuestion: How fast is a cheetah\?$/)
+  })
+
+  // Who someone is, what something is, how it stands now: a small model
+  // made up a person, so these are searched whatever the model says. With
+  // the globe off, the answer says it may be out of date.
+  it('searches a question for facts though the model says none would help, and any question for a small model', async function () {
+    const { searchAndAnswer } = await load()
+    const searched = []
+    const fetchText = async (url, opts) => {
+      if (url.includes('duckduckgo')) searched.push(String(opts?.body || ''))
+      return { status: 200, url, type: 'text/html', text: '' }
+    }
+    const answer = async function * () { yield { content: 'ok' } }
+    const run = (content, extra = {}) => collect(searchAndAnswer({ messages: [{ role: 'user', content }], chatOnce: async () => 'NONE', answer, fetchText, ...extra }))
+    const facts = await run('who is dana whitlock')
+    expect(facts.find((v) => v.search?.step === 'done').search.searched).to.equal(true)
+    const big = await run('how does photosynthesis work?')
+    expect(big.find((v) => v.search?.step === 'done').search.searched).to.equal(false)
+    const small = await run('how does photosynthesis work?', { small: true })
+    expect(small.find((v) => v.search?.step === 'done').search.searched).to.equal(true)
+    expect(searched.length).to.equal(2)
+    // With the globe off (strict), the model's NONE stands, and the end says
+    // the answer may be out of date.
+    const off = await run('who is dana whitlock', { strict: true })
+    expect(off.find((v) => v.search?.step === 'done').search).to.include({ searched: false, stale: true })
+    const haiku = await run('Write a haiku about snow', { strict: true })
+    expect(haiku.find((v) => v.search?.step === 'done').search.stale).to.equal(undefined)
   })
 
   // A question with a picture of a paper: the query step gets the picture,
@@ -278,7 +305,7 @@ describe('AI Chat web search: one stream of steps, then the answer', function ()
   it('answers straight away when no search would help', async function () {
     const { searchAndAnswer } = await load()
     const values = await collect(searchAndAnswer({
-      messages: [{ role: 'user', content: 'What are rain clouds called?' }],
+      messages: [{ role: 'user', content: 'Explain how rain forms.' }],
       chatOnce: async () => 'NONE',
       answer: async function * (messages) { yield { content: `got ${messages.length}` } },
       fetchText: async () => { throw new Error('no network expected') }

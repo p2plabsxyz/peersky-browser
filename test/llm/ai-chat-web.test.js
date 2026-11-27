@@ -170,6 +170,15 @@ describe('AI Chat: web search steps', function () {
     expect(noteReason(done({ searched: true, sources: SOURCES, reason: null }))).to.equal(null)
     expect(done({ searched: true, sources: [], reason: 'whatever' }).reason).to.equal(null)
   })
+
+  it('says an answer from the model alone may be out of date when the globe was off for a question for facts', function () {
+    const done = (d) => searchStep(null, { step: 'done', ...d }).done
+    expect(noteReason(done({ searched: false, sources: [], reason: null, stale: true }))).to.equal('stale')
+    expect(webNote('stale')).to.equal('This answer is from the model alone, so it may be out of date. Turn on the globe to search the web for questions like this.')
+    // Only when it did not search, and only when the end says so.
+    expect(noteReason(done({ searched: true, sources: SOURCES, reason: null, stale: true }))).to.equal(null)
+    expect(noteReason(done({ searched: false, sources: [], reason: null, stale: 'yes' }))).to.equal(null)
+  })
 })
 
 describe('AI Chat: sources', function () {

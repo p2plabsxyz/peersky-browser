@@ -9,6 +9,7 @@ import { mayUseLLM } from './access.js'
 import { cleanWaiting } from './waiting.js'
 import { asksAboutPeersky, withPeerskyHelp } from './help.js'
 import { askedToMake, audioKind, picturePrompt, speechText } from '@p2plabs/peer-llm/intent'
+import { smallModel } from '@p2plabs/peer-llm/web'
 import { isPeerskyAppPage, isPeerskyPage } from '../backup/ipc-caller.js'
 
 let isInitialized = false
@@ -733,15 +734,24 @@ async function webMediaFor () {
 // What to say instead of searching when no model can answer: none here or
 // on the devices that lend, or one only devices that lend nothing now have.
 async function noModelToRun (model) {
+  const plan = await planFor(model)
+  return { text: noModelText(plan), plan }
+}
+
+// The AI mesh's plan for a model, or null when it cannot be made.
+async function planFor (model) {
   try {
     const { aiMeshPlan } = await aiMesh()
-    const plan = await aiMeshPlan(model)
-    if (plan?.ok !== false) return null
-    if (plan.cause === 'not-lending') return notLendingText(plan.idle)
-    return plan.reason === 'no-model' && !plan.cause ? NO_MODEL : null
+    return await aiMeshPlan(model)
   } catch {
     return null
   }
+}
+
+function noModelText (plan) {
+  if (plan?.ok !== false) return null
+  if (plan.cause === 'not-lending') return notLendingText(plan.idle)
+  return plan.reason === 'no-model' && !plan.cause ? NO_MODEL : null
 }
 
 ipcMain.handle('llm-search-stream', async (event, args) => {
@@ -762,8 +772,11 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   const model = builtin ? modelFor(event, args, settings) : undefined
   // With no model to answer, nothing goes to DuckDuckGo: the chat stops
   // here with what it would say after the search.
-  const noModel = builtin ? await noModelToRun(model) : null
-  if (noModel) return Promise.reject(new Error(noModel))
+  const ran = builtin ? await noModelToRun(model) : null
+  if (ran?.text) return Promise.reject(new Error(ran.text))
+  // A small model knows too little to say no search would help: with the
+  // globe on, any question it gets is searched (the SDK's webSearch small).
+  const small = ran?.plan?.ok === true && smallModel(ran.plan.model)
   // The queries: a short reply, with thinking off. A wait for another
   // answer to finish shows in AI Chat as it would for the answer.
   let tell = null
@@ -822,7 +835,7 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   // The question this one replies to, when AI Chat asked one of its own
   // first: its reply naming a place is searched as that question would be.
   const about = typeof args?.about === 'string' ? args.about.slice(0, 400) : ''
-  const searching = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars, strict, files, about, search: !docsOnly, listen: (fn) => { tell = fn }, pages: linked.pages, unread: linked.unread })
+  const searching = searchAndAnswer({ messages, chatOnce, answer, fetchText, signal: controller.signal, maxChars, strict, files, about, small, search: !docsOnly, listen: (fn) => { tell = fn }, pages: linked.pages, unread: linked.unread })
   const iterator = (async function * () {
     try {
       return yield * searching

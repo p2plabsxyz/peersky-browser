@@ -127,8 +127,8 @@ async function loadLLM ({ llm = {}, mesh = fakeMesh() } = {}) {
         icons: async (hosts) => { search.media.push(['icons', hosts]); return Object.fromEntries(hosts.map((h) => [h, null])) },
         map: async (question) => { search.media.push(['map', question]); return null }
       }),
-      searchAndAnswer: async function * ({ messages, chatOnce, answer, signal, maxChars, strict, about, listen, search: web }) {
-        search.calls.push({ messages, signal, maxChars, strict, about, web })
+      searchAndAnswer: async function * ({ messages, chatOnce, answer, signal, maxChars, strict, about, small, listen, search: web }) {
+        search.calls.push({ messages, signal, maxChars, strict, about, small, web })
         const told = []
         listen?.((value) => told.push(value))
         search.queries.push(await chatOnce([{ role: 'user', content: 'queries for: ' + messages.at(-1).content }], { maxTokens: 96, temperature: 0.1, signal }))
@@ -350,6 +350,22 @@ describe('window.llm on the built-in engine', function () {
       const { id } = await handlers['llm-search-stream'](own, args)
       await readAll(handlers, own, id)
       expect(search.calls.at(-1).strict, JSON.stringify(args)).to.equal(strict)
+    }
+  })
+
+  // A small model knows too little to say no search would help: the search
+  // is told, from the plan already made for the model, with no other plan.
+  it('tells the search when the model is a small one, from the plan it made', async function () {
+    const { handlers, search, mesh } = await loadLLM()
+    const own = pageEvent(OWN)
+    for (const [model, small] of [[{ id: 'a'.repeat(64), params: 752e6, bytes: 5e8 }, true], [{ id: 'b'.repeat(64), params: 26e9, bytes: 14e9 }, false], [{ id: 'c'.repeat(64), bytes: 5e8 }, true], [{ id: 'd'.repeat(64) }, false]]) {
+      mesh.plan = { ok: true, model, route: ROUTE }
+      const plans = mesh.plans.length
+      const { id } = await handlers['llm-search-stream'](own, { messages })
+      await readAll(handlers, own, id)
+      expect(search.calls.at(-1).small, JSON.stringify(model)).to.equal(small)
+      // One plan before the search, as before.
+      expect(mesh.plans.length - plans).to.be.at.most(2)
     }
   })
 

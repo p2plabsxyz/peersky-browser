@@ -752,9 +752,16 @@ computer (`peersky:ai-chat:web`). With it on, a question goes as a web search
    for a haiku too, then answered from the pages instead of writing it (the
    AI mesh's `needsNoWeb`). Nor does a question PeerSky's docs answer, or
    one about privacy, answered from PeerSky's own facts.
+   The model's "none" is not taken for a question for facts it may have
+   wrong or out of date (who someone is, what something is, how it stands
+   now: the AI mesh's `asksForFacts`), nor for one whose words need the web,
+   and with a small model (up to 10B parameters, `smallModel`) for no
+   question at all: it knows less, and what it knows is older.
 2. DuckDuckGo finds pages for the queries. PeerSky opens the first four,
    without cookies, and only public web pages.
-3. The model answers from what they say, and cites them as [1], [2].
+3. The model answers from what they say, and cites them as [1], [2]. It is
+   told the results are newer than what it learned, so where they differ it
+   goes by them, and to use only the links, prices and dates they give.
 
 While it searches, the answer shows each step: "Deciding what to search for",
 "Searching the web for" and the words, then "Reading example.com and 3 more
@@ -786,7 +793,10 @@ translation, math and code never reach the model or the network, clear web
 words search, and the model decides the rest, asked to search only for live
 or current information. When it searches, the globe goes on and stays on, and
 a note above the answer says "Web search is on now, since this needs the
-web." Otherwise the question is answered as a chat, with nothing sent.
+web." Otherwise the question is answered as a chat, with nothing sent. When
+that question asks for facts that may be out of date, a note above the answer
+says it is from the model alone, so it may be out of date, and to turn on the
+globe for questions like it.
 
 A question with files, the globe on or off, is sent with `files: true`, and
 the AI mesh's `webSearch` lets the model decide having seen them: their text
