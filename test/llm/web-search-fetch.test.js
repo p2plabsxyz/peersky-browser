@@ -317,6 +317,31 @@ describe('AI Chat web search: one stream of steps, then the answer', function ()
     ])
   })
 
+  // With the globe on, "hola" to a DeepSeek R1 distill was searched: the
+  // magazine, the VPN. No greeting is, in any language, with any model, and
+  // no model is asked about one.
+  it('never searches a greeting or a thanks, in any language, and asks no model about it', async function () {
+    const { searchAndAnswer } = await load()
+    for (const hello of ['hola', '¡Hola! ¿Cómo estás?', 'gracias', 'bonjour', 'merci beaucoup', 'danke', 'ciao', 'привет', 'नमस्ते', '你好', 'こんにちは', '안녕하세요', 'مرحبا', 'Thanks a lot!', 'ok, bye', '👍']) {
+      for (const options of [{}, { small: true }, { strict: true }]) {
+        let asked = 0
+        const values = await collect(searchAndAnswer({
+          messages: [{ role: 'user', content: hello }],
+          // A model that would search for whatever it is shown.
+          chatOnce: async () => { asked++; return hello },
+          answer: async function * (messages) { yield { content: `got ${messages.length}` } },
+          fetchText: async () => { throw new Error('no network expected') },
+          ...options
+        }))
+        expect(values, hello).to.deep.equal([
+          { search: { step: 'done', queries: [], sources: [], searched: false, reason: null } },
+          { content: 'got 1' }
+        ])
+        expect(asked, hello).to.equal(0)
+      }
+    }
+  })
+
   it('a failing model and network still end in an answer that says the web was not checked', async function () {
     const { searchAndAnswer } = await load()
     let answered = null

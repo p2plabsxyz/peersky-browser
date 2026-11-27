@@ -746,8 +746,12 @@ computer (`peersky:ai-chat:web`). With it on, a question goes as a web search
 (`window._llmBridge.searchStream`, which only AI Chat may use):
 
 1. The model writes up to three short search queries, or none when the web
-   would not help. Then it just answers. A greeting, writing, translation,
-   math or code never reaches that step, unless its words ask for something
+   would not help. Then it just answers. Small talk never reaches that
+   step and is never searched, with any model: a greeting, a thanks, a
+   goodbye, "how are you" or "ok", in each language the AI mesh has words
+   for ("hola", "merci", "你好"), and a message with no letter or digit in
+   it (the AI mesh's `isSmallTalk`). Nor does writing, translation,
+   math or code, unless its words ask for something
    that changes ("a summary of today's news"): a small model wrote queries
    for a haiku too, then answered from the pages instead of writing it (the
    AI mesh's `needsNoWeb`). Nor does a question PeerSky's docs answer, or
