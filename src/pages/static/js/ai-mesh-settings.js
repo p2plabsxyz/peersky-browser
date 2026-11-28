@@ -1894,8 +1894,11 @@ function start () {
       setText('ai-mesh-error', 'There is no AI mesh code on the clipboard. Copy the code your other device shows, then try again.')
       return
     }
+    // Put in the box, where the person sees it, and joined with Join: the
+    // clipboard may hold a code a web page put there, and the devices of a
+    // mesh this computer joins can be given its prompts.
     $('ai-join-code').value = code
-    join()
+    $('ai-join-go').focus()
   }
 
   async function join () {

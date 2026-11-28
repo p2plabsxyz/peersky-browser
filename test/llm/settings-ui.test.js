@@ -648,6 +648,18 @@ describe('Settings, AI: the mesh\'s devices', function () {
     expect(script).to.not.match(/To join again, you need the code/)
   })
 
+  it('Paste puts the clipboard\'s code in the box, and only Join joins', function () {
+    const script = readFileSync(new URL('../../src/pages/static/js/ai-mesh-settings.js', import.meta.url), 'utf8')
+    const paste = script.slice(script.indexOf('async function paste ()'), script.indexOf('async function join ()'))
+    expect(paste).to.include("$('ai-join-code').value = code")
+    expect(paste).to.include("$('ai-join-go').focus()")
+    // A code a web page left on the clipboard never joins a mesh by itself.
+    expect(paste).to.not.match(/\bjoin\(/)
+    expect(paste).to.not.include('api.join')
+    expect(script).to.include("$('ai-join-go').addEventListener('click', join)")
+    expect(script).to.include("$('ai-join-paste').addEventListener('click', paste)")
+  })
+
   it('names a mesh that has no name', function () {
     expect(meshName({ name: 'Home' })).to.equal('Home')
     expect(meshName({ name: '' })).to.equal('Your mesh')

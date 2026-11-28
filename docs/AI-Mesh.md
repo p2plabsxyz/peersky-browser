@@ -23,6 +23,9 @@ itself.
 
 Pages may not read the clipboard, so Paste asks the main process
 (`ai-mesh-read-code`), which hands over an `aimesh1` code and nothing else.
+Paste only puts the code in the box, where it can be read, and Join joins:
+a web page can leave a code of its own on the clipboard, and the devices of
+a mesh this computer joins can be given its prompts.
 
 The code is the mesh's secret. Anyone who has it can join the mesh, and
 nothing else is asked: their device can then send requests to the person's
