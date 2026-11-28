@@ -101,8 +101,16 @@ function renderClearConfirm () {
   if (confirmClear) {
     actions.hidden = true
     confirm.hidden = false
-    document.getElementById('clear-title').textContent =
-      `Clear data from ${currentInfo?.hostname || currentInfo?.origin || 'this site'}?`
+    // The apps a person added keep their site data under one origin, so
+    // clearing it for one clears it for all of them. Kept in step with
+    // src/pages/static/js/site-info-popup.js.
+    const shared = currentInfo?.sharedData === true
+    document.getElementById('clear-title').textContent = shared
+      ? 'Clear data from every app you added?'
+      : `Clear data from ${currentInfo?.hostname || currentInfo?.origin || 'this site'}?`
+    document.getElementById('clear-detail').textContent = shared
+      ? 'The apps you added keep their site data together, so this will remove cookies, local storage, IndexedDB, cached data, and service workers for all of them. Permissions are not changed.'
+      : 'This will remove cookies, local storage, IndexedDB, cached data, and service workers for this origin. Permissions are not changed.'
   } else {
     actions.hidden = false
     confirm.hidden = true

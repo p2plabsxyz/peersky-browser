@@ -64,6 +64,38 @@ export function isOwnPageFileAccess (permission, details, fallbackUrl = '') {
 // blob:/data:/about: have no stable host; do not share a cache key across them.
 const OPAQUE_SCHEMES = new Set(['blob:', 'data:', 'about:'])
 
+// An app someone added lives at peersky://myapps/<id>/, with the id
+// src/p2p-app-registry.js gave it. Each has a key of its own,
+// peersky://myapps/<id>, so an answer given to one is not read for another
+// and the question names the app that asks. Answers saved under the one key
+// they used to share, peersky://myapps, are no longer read (it is not a key
+// any more), so each added app asks again once: a grant is never widened.
+//
+// This keeps answers apart for apps that play fair. It is not a wall between
+// two added apps: they are all served from the one web origin
+// peersky://myapps, so one of them can still read another's storage, frame
+// it, or put another's address on its own page (history.pushState). A wall
+// needs an origin per app.
+const ADDED_APPS_ORIGIN = 'peersky://myapps'
+const ADDED_APP_ID = /^[a-z0-9-]{1,64}$/
+
+function isAddedAppsUrl (url) {
+  return url.protocol === 'peersky:' && url.hostname.toLowerCase() === 'myapps'
+}
+
+/** Whether a permission key is an added app's. */
+export function isAddedAppOrigin (origin) {
+  return typeof origin === 'string' && origin.startsWith(`${ADDED_APPS_ORIGIN}/`) && isValidOrigin(origin)
+}
+
+/**
+ * The web origin a key's site data is kept under, for clearing it. An added
+ * app's key gives the origin all added apps share.
+ */
+export function storageOriginFor (origin) {
+  return isAddedAppOrigin(origin) ? ADDED_APPS_ORIGIN : origin
+}
+
 const PERMISSIONS_FILE = path.join(app.getPath('userData'), 'permissions.json')
 const MAX_CACHE_ENTRIES = 500
 const MAX_FILE_BYTES = 512 * 1024
@@ -84,6 +116,8 @@ function isManagedPermission (permission) {
  * Stable permission key for a page URL.
  * http(s) use URL.origin; other navigable schemes use scheme://host so Node's
  * opaque "null" origin does not collapse peersky/ipfs/hyper/file into one bucket.
+ * An app added under peersky://myapps has its own key, peersky://myapps/<id>,
+ * and peersky://myapps with no app has none. A key reads back as itself.
  */
 export function permissionOriginFromUrl (raw) {
   if (!raw || typeof raw !== 'string') return null
@@ -96,6 +130,11 @@ export function permissionOriginFromUrl (raw) {
     if (url.protocol === 'http:' || url.protocol === 'https:') {
       if (!url.host || url.origin === 'null') return null
       return url.origin.length < 256 ? url.origin : null
+    }
+
+    if (isAddedAppsUrl(url)) {
+      const id = url.pathname.split('/')[1] || ''
+      return ADDED_APP_ID.test(id) ? `${ADDED_APPS_ORIGIN}/${id}` : null
     }
 
     if (url.host) {
@@ -162,7 +201,7 @@ export function llmAccessFor (raw) {
   } catch {
     return 'none'
   }
-  if (url.protocol === 'peersky:') return url.hostname === 'myapps' ? 'ask' : 'own'
+  if (url.protocol === 'peersky:') return isAddedAppsUrl(url) ? 'ask' : 'own'
   if (LLM_ASK_SCHEMES.has(url.protocol)) return 'ask'
   if ((url.protocol === 'http:' || url.protocol === 'https:') && LLM_ASK_HOSTS.has(url.hostname)) return 'ask'
   return 'none'
@@ -341,6 +380,27 @@ function originFromWebContents (webContents) {
   }
 }
 
+/**
+ * The key a permission check is for. Electron asks with an origin, which has
+ * no path, so for an added app it says only peersky://myapps. The app is then
+ * the one the tab is on, which is where its request was asked and answered.
+ * In a tab on some other page it is the app whose frame asks, when Electron
+ * names that frame's address. With neither, the check is refused.
+ */
+function originForCheck (webContents, requestingOrigin, details) {
+  const origin = permissionOriginFromUrl(requestingOrigin)
+  if (origin) return origin
+  try {
+    if (!isAddedAppsUrl(new URL(requestingOrigin))) return null
+  } catch {
+    return null
+  }
+  const tab = webContents ? originFromWebContents(webContents) : null
+  if (isAddedAppOrigin(tab)) return tab
+  const asking = permissionOriginFromUrl(details?.requestingUrl)
+  return isAddedAppOrigin(asking) ? asking : null
+}
+
 async function loadPermissions () {
   try {
     const stat = await fs.stat(PERMISSIONS_FILE).catch(() => null)
@@ -473,7 +533,7 @@ export function setupIncognitoPermissionHandler (session) {
     if (permission === 'serial') return serialCheck(webContents, requestingOrigin, details)
     const row = permissionRow(permission)
     if (!PROMPT_PERMISSIONS.has(row)) return false
-    const origin = permissionOriginFromUrl(requestingOrigin)
+    const origin = originForCheck(webContents, requestingOrigin, details)
     return !!origin && entryAllows(incognitoCache.get(cacheKey(origin, row)))
   })
 }
@@ -506,7 +566,7 @@ export async function setupPermissionHandler (session) {
     if (permission === 'serial') return serialCheck(webContents, requestingOrigin, details)
     const row = permissionRow(permission)
     if (!PROMPT_PERMISSIONS.has(row)) return false
-    const origin = permissionOriginFromUrl(requestingOrigin)
+    const origin = originForCheck(webContents, requestingOrigin, details)
     if (!origin) return false
     return entryAllows(permissionCache.get(cacheKey(origin, row)))
   })

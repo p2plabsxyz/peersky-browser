@@ -207,8 +207,24 @@ describe('request gate: p2p writes', () => {
 
   it('asks an app added under peersky://myapps, like any other site', () => {
     expect(fetchFrom('hyper://localhost/?key=blog', 'peersky://myapps/notes/', 'POST')).to.deep.equal({ action: 'ask', caller: 'peersky://myapps/notes/' })
-    const fromOrigin = gateRequest({ url: 'hyper://abc/x', method: 'PUT', resourceType: 'xhr', initiatorOrigin: 'peersky://myapps' })
-    expect(fromOrigin).to.deep.equal({ action: 'ask', caller: 'peersky://myapps' })
+  })
+
+  // The added apps share the origin peersky://myapps, and the gate named only
+  // that, so Allow given to one let every added app publish.
+  it('names the app that writes by its frame, not by the origin the added apps share', () => {
+    const write = (frameUrl, initiatorOrigin = 'peersky://myapps') =>
+      gateRequest({ url: 'hyper://abc/x', method: 'PUT', resourceType: 'xhr', initiatorOrigin, frameUrl })
+    expect(write('peersky://myapps/notes/')).to.deep.equal({ action: 'ask', caller: 'peersky://myapps/notes/' })
+    expect(write('peersky://myapps/board/edit.html?x=1')).to.deep.equal({ action: 'ask', caller: 'peersky://myapps/board/edit.html?x=1' })
+    expect(write('peersky://MyApps/notes/', 'peersky://MyApps')).to.deep.equal({ action: 'ask', caller: 'peersky://MyApps/notes/' })
+    // A frame with no address of its own, or none that is an added app's.
+    for (const frameUrl of [undefined, '', 'about:blank', 'about:srcdoc', 'blob:peersky://myapps/1234', 'data:text/html,hi', 'https://example.com/', 'peersky://p2p/p2pmd/']) {
+      expect(write(frameUrl), String(frameUrl)).to.deep.equal({ action: 'block' })
+    }
+    // Reads still pass, and other sites are named as before.
+    expect(gateRequest({ url: 'hyper://abc/x', method: 'GET', resourceType: 'xhr', initiatorOrigin: 'peersky://myapps' }).action).to.equal('allow')
+    expect(write('about:blank', 'https://site.example')).to.deep.equal({ action: 'ask', caller: 'https://site.example/' })
+    expect(write('hyper://abc123/page.html', 'hyper://abc123')).to.deep.equal({ action: 'ask', caller: 'hyper://abc123' })
   })
 })
 

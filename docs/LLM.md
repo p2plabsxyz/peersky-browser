@@ -1274,6 +1274,13 @@ PeerSky's log never holds prompts or replies.
   Escape, refuses that once and remembers nothing. The answer shows under
   AI in the site panel by the address bar and on the site settings page,
   where it can be changed.
+- An app added under `peersky://myapps` is asked on its own. Its answer is
+  kept under `peersky://myapps/<id>`, the question shows that address, and
+  Allow given to one added app does not let another use AI. An added app in a
+  frame of another page does not bring its answer along. The added apps are
+  all served from the one web origin `peersky://myapps`, so this keeps
+  answers apart for apps that play fair; it is not a wall between two added
+  apps, which would take an origin per app.
 - `isSupported()` never shows the prompt. It says whether AI is on, or
   `false` on a page that was blocked, so a page can offer AI before asking;
   the prompt comes with the first `chat` or `complete`. A refused call

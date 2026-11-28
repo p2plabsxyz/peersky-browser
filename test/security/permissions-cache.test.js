@@ -1,7 +1,7 @@
 import { expect } from 'chai'
 import os from 'os'
 import path from 'path'
-import { mkdtemp, readFile } from 'fs/promises'
+import { mkdtemp, readFile, writeFile } from 'fs/promises'
 import esmock from 'esmock'
 import { EventEmitter } from 'events'
 
@@ -34,8 +34,10 @@ function tabWithDialogs (answers) {
   return { tab, guest, asked, closed, dialog }
 }
 
-async function loadPermissions (dialog = { showMessageBox: async () => ({ response: 1 }) }, tabDialogs = NO_TABS) {
+// saved: what permissions.json holds before the browser starts.
+async function loadPermissions (dialog = { showMessageBox: async () => ({ response: 1 }) }, tabDialogs = NO_TABS, saved = null) {
   const userData = await mkdtemp(path.join(os.tmpdir(), 'peersky-perms-'))
+  if (saved) await writeFile(path.join(userData, 'permissions.json'), JSON.stringify(saved))
   let requestHandler = null
   let checkHandler = null
 
@@ -249,6 +251,9 @@ describe('the AI permission', function () {
       'peersky://p2p/ai-chat/': 'own',
       'peersky://settings': 'own',
       'peersky://myapps/app1/': 'ask',
+      'peersky://myapps/': 'ask',
+      'peersky://MyApps/app1/': 'ask',
+      'peersky://x@myapps/app1/': 'ask',
       'hyper://abc/': 'ask',
       'ipfs://bafy/': 'ask',
       'ipns://example.org/': 'ask',
@@ -421,5 +426,250 @@ describe('what a page reads before it asks', function () {
     setPermission('https://example.com', 'notifications', 'block', { incognito: true })
     expect(savedAnswerFor('https://example.com/', 'notifications', { incognito: true })).to.equal('block')
     expect(savedAnswerFor('https://example.com/', 'notifications')).to.equal('allow')
+  })
+})
+
+// Every app added under peersky://myapps/<id>/ had the one key
+// "peersky://myapps", so Allow given to one of them (AI, the camera, location,
+// P2P publishing) counted for all, and the question did not say which app
+// asked. Each has its own key now. They still share one web origin, so this
+// keeps answers apart for apps that play fair; it is not a wall between them.
+describe('apps added under peersky://myapps', function () {
+  const NOTES = 'peersky://myapps/notes'
+  const BOARD = 'peersky://myapps/board'
+  // What Electron gives a check for any of them: their one origin, no path.
+  const SHARED = 'peersky://myapps/'
+  const tab = (url) => ({ getURL: () => url })
+  const answering = (answers, prompts = []) => ({
+    showMessageBox: async (...args) => {
+      // The first line of a question is the address it asks for.
+      prompts.push(args.at(-1).detail.split('\n')[0])
+      return { response: answers.shift() ?? 2 }
+    }
+  })
+  const ask = (handler, url, permission) => new Promise((resolve) => handler(tab(url), permission, resolve, { requestingUrl: url, isMainFrame: true }))
+
+  it('have a key each, which reads back as itself, and none without an app', async function () {
+    const { permissionOriginFromUrl, isValidOrigin, isAddedAppOrigin, storageOriginFor } = await loadPermissions()
+    const keys = {
+      'peersky://myapps/notes/': NOTES,
+      'peersky://myapps/notes': NOTES,
+      'peersky://myapps/notes/index.html?x=1#top': NOTES,
+      'peersky://myapps/notes/deep/er/page.html': NOTES,
+      'peersky://x@myapps/notes/': NOTES,
+      'peersky://MyApps/notes/': NOTES,
+      'peersky://myapps/board/': BOARD,
+      'peersky://myapps/a-1/': 'peersky://myapps/a-1',
+      [`peersky://myapps/${'a'.repeat(64)}/`]: `peersky://myapps/${'a'.repeat(64)}`
+    }
+    for (const [url, key] of Object.entries(keys)) {
+      expect(permissionOriginFromUrl(url), url).to.equal(key)
+      expect(permissionOriginFromUrl(key), key).to.equal(key)
+      expect(isValidOrigin(key), key).to.equal(true)
+      expect(isAddedAppOrigin(key), key).to.equal(true)
+      expect(storageOriginFor(key), key).to.equal('peersky://myapps')
+    }
+    const none = [
+      'peersky://myapps',
+      'peersky://myapps/',
+      'peersky://myapps/?app=notes',
+      'peersky://myapps/#notes',
+      'peersky://myapps//notes/',
+      'peersky://myapps/Notes/',
+      'peersky://myapps/no_tes/',
+      'peersky://myapps/n%6ftes/',
+      'peersky://myapps/notes%2f..%2fboard/',
+      `peersky://myapps/${'a'.repeat(65)}/`
+    ]
+    for (const url of none) {
+      expect(permissionOriginFromUrl(url), url).to.equal(null)
+      expect(isValidOrigin(url), url).to.equal(false)
+      expect(isAddedAppOrigin(url), url).to.equal(false)
+    }
+    // Another app's folder named in the path is still the first app.
+    expect(permissionOriginFromUrl('peersky://myapps/notes/board/')).to.equal(NOTES)
+    expect(permissionOriginFromUrl('peersky://myapps/notes/../board/')).to.equal(BOARD)
+  })
+
+  it("leave every other page's key as it was", async function () {
+    const { permissionOriginFromUrl, isAddedAppOrigin, storageOriginFor } = await loadPermissions()
+    const keys = {
+      'peersky://p2p/p2pmd/': 'peersky://p2p',
+      'peersky://settings/llm': 'peersky://settings',
+      'peersky://home': 'peersky://home',
+      'peersky://myapps.example/notes/': 'peersky://myapps.example',
+      'hyper://abc/myapps/notes/': 'hyper://abc',
+      'ipfs://bafy/a/b': 'ipfs://bafy',
+      'https://example.com/myapps/notes/': 'https://example.com',
+      'http://localhost:8080/x': 'http://localhost:8080',
+      'file:///Users/me/myapps/notes/index.html': 'file://'
+    }
+    for (const [url, key] of Object.entries(keys)) {
+      expect(permissionOriginFromUrl(url), url).to.equal(key)
+      expect(isAddedAppOrigin(key), key).to.equal(false)
+      expect(storageOriginFor(key), key).to.equal(key)
+    }
+  })
+
+  it('are asked one by one for a permission, each by its own address', async function () {
+    const prompts = []
+    const { requestHandler, getPermissionsForOrigin } = await loadPermissions(answering([0, 2], prompts))
+    expect(await ask(requestHandler, 'peersky://myapps/notes/', 'media')).to.equal(true)
+    // Allowed for one app: the other is still asked, and may be refused.
+    expect(await ask(requestHandler, 'peersky://myapps/board/index.html', 'media')).to.equal(false)
+    expect(await ask(requestHandler, 'peersky://myapps/notes/page.html', 'media')).to.equal(true)
+    expect(prompts).to.deep.equal([NOTES, BOARD])
+    expect(getPermissionsForOrigin(NOTES).media).to.equal('allow')
+    expect(getPermissionsForOrigin(BOARD).media).to.equal('block')
+    expect(getPermissionsForOrigin('peersky://myapps').media).to.equal('ask')
+  })
+
+  it('do not read one another\'s answer when Chromium checks, nor when a page reads it', async function () {
+    const { checkHandler, savedAnswerFor, setPermission } = await loadPermissions()
+    expect(setPermission(NOTES, 'geolocation', 'allow')).to.deep.equal({ ok: true })
+    expect(setPermission(NOTES, 'notifications', 'allow')).to.deep.equal({ ok: true })
+    const check = (url, permission, details = { requestingUrl: url, isMainFrame: true }) => checkHandler(tab(url), permission, SHARED, details)
+    expect(check('peersky://myapps/notes/', 'geolocation')).to.equal(true)
+    expect(check('peersky://myapps/notes/map.html', 'geolocation')).to.equal(true)
+    expect(check('peersky://myapps/board/', 'geolocation')).to.equal(false)
+    expect(check('peersky://myapps/board/', 'notifications')).to.equal(false)
+    // navigator.permissions.query() and Notification.permission.
+    expect(savedAnswerFor('peersky://myapps/notes/', 'geolocation')).to.equal('allow')
+    expect(savedAnswerFor('peersky://myapps/notes/', 'notifications')).to.equal('allow')
+    expect(savedAnswerFor('peersky://myapps/board/', 'geolocation')).to.equal('ask')
+    expect(savedAnswerFor('peersky://myapps/board/', 'notifications')).to.equal('ask')
+    expect(savedAnswerFor('peersky://myapps/', 'geolocation')).to.equal(null)
+  })
+
+  it('are told apart in a check by the tab they are in, else by the frame Electron names, else refused', async function () {
+    const { checkHandler, setPermission } = await loadPermissions()
+    setPermission(NOTES, 'media', 'allow')
+    const details = (requestingUrl) => ({ requestingUrl, isMainFrame: false, securityOrigin: SHARED })
+    // The tab is on the app: its answer, whatever frame of the shared origin asks.
+    expect(checkHandler(tab('peersky://myapps/notes/'), 'media', SHARED, details(undefined))).to.equal(true)
+    expect(checkHandler(tab('peersky://myapps/notes/'), 'media', 'peersky://myapps', {})).to.equal(true)
+    expect(checkHandler(tab('peersky://myapps/board/'), 'media', SHARED, details('peersky://myapps/notes/'))).to.equal(false)
+    // The tab is on another page, which frames the app.
+    expect(checkHandler(tab('https://example.com/'), 'media', SHARED, details('peersky://myapps/notes/frame.html'))).to.equal(true)
+    expect(checkHandler(tab('https://example.com/'), 'media', SHARED, details('peersky://myapps/board/'))).to.equal(false)
+    // Electron names no frame for one from another origin than its tab's page.
+    expect(checkHandler(tab('https://example.com/'), 'media', SHARED, details(undefined))).to.equal(false)
+    expect(checkHandler(tab('https://example.com/'), 'media', SHARED, details('https://example.com/'))).to.equal(false)
+    expect(checkHandler(tab('peersky://myapps/'), 'media', SHARED, details('about:blank'))).to.equal(false)
+    // No tab at all.
+    expect(checkHandler(null, 'media', SHARED, details('peersky://myapps/notes/'))).to.equal(true)
+    expect(checkHandler(null, 'media', SHARED, undefined)).to.equal(false)
+    expect(checkHandler({ getURL () { throw new Error('gone') } }, 'media', SHARED, details(undefined))).to.equal(false)
+    // Another site's check never reads an added app's answer.
+    expect(checkHandler(tab('peersky://myapps/notes/'), 'media', 'https://example.com/', details('https://example.com/'))).to.equal(false)
+    expect(checkHandler(tab('peersky://myapps/notes/'), 'media', 'peersky://p2p/', details('peersky://p2p/p2pmd/'))).to.equal(false)
+  })
+
+  it('ask again once: an answer saved under the key they shared is not read', async function () {
+    const prompts = []
+    const old = {
+      'peersky://myapps|llm': true,
+      'peersky://myapps|media': true,
+      'peersky://myapps|geolocation': false,
+      'peersky://myapps|p2pPublish': true,
+      'https://example.com|media': true
+    }
+    const { requestHandler, checkHandler, getPermissionsForOrigin, savedAnswerFor, requestSitePermission, userData } = await loadPermissions(answering([2, 0], prompts), NO_TABS, old)
+    for (const key of [NOTES, BOARD, 'peersky://myapps']) {
+      expect(getPermissionsForOrigin(key), key).to.deep.include({ llm: 'ask', media: 'ask', geolocation: 'ask', p2pPublish: 'ask' })
+    }
+    expect(checkHandler(tab('peersky://myapps/notes/'), 'media', SHARED, { requestingUrl: 'peersky://myapps/notes/' })).to.equal(false)
+    expect(savedAnswerFor('peersky://myapps/notes/', 'geolocation')).to.equal('ask')
+    // It was allowed for all of them: the first to ask is asked, not let in.
+    expect(await ask(requestHandler, 'peersky://myapps/notes/', 'media')).to.equal(false)
+    expect(await requestSitePermission(null, BOARD, 'llm')).to.equal(true)
+    expect(prompts).to.have.length(2)
+    // Other sites keep their answers, and the old key goes at the next save.
+    expect(getPermissionsForOrigin('https://example.com').media).to.equal('allow')
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(JSON.parse(await readFile(path.join(userData, 'permissions.json'), 'utf8'))).to.deep.equal({
+      'https://example.com|media': true,
+      'peersky://myapps/notes|media': false,
+      'peersky://myapps/board|llm': true
+    })
+  })
+
+  it('are set and reset one by one, as the site panel does', async function () {
+    const { setPermission, getPermissionsForOrigin, resetPermissionsForOrigin } = await loadPermissions()
+    expect(setPermission(NOTES, 'llm', 'allow')).to.deep.equal({ ok: true })
+    expect(setPermission(NOTES, 'media', 'block')).to.deep.equal({ ok: true })
+    expect(setPermission(BOARD, 'llm', 'block')).to.deep.equal({ ok: true })
+    expect(getPermissionsForOrigin(NOTES)).to.deep.include({ llm: 'allow', media: 'block' })
+    expect(getPermissionsForOrigin(BOARD)).to.deep.include({ llm: 'block', media: 'ask' })
+    expect(resetPermissionsForOrigin(NOTES)).to.equal(2)
+    expect(getPermissionsForOrigin(NOTES)).to.deep.include({ llm: 'ask', media: 'ask' })
+    expect(getPermissionsForOrigin(BOARD).llm).to.equal('block')
+    // The key they shared is no site any more.
+    for (const key of ['peersky://myapps', 'peersky://myapps/', 'peersky://myapps/notes/']) {
+      expect(setPermission(key, 'llm', 'allow'), key).to.deep.equal({ ok: false, error: 'invalid origin' })
+      expect(resetPermissionsForOrigin(key), key).to.equal(0)
+    }
+    expect(getPermissionsForOrigin(BOARD).llm).to.equal('block')
+  })
+
+  it('are asked for AI over their tab by their own address', async function () {
+    const { tab: dialogs, guest, asked, dialog } = tabWithDialogs([{ choice: 0 }, { choice: 2 }])
+    const { requestSitePermission, getPermissionsForOrigin } = await loadPermissions(dialog, dialogs)
+    expect(await requestSitePermission(guest, NOTES, 'llm')).to.equal(true)
+    expect(await requestSitePermission(guest, BOARD, 'llm')).to.equal(false)
+    expect(asked.map((d) => d.origin)).to.deep.equal([NOTES, BOARD])
+    expect(getPermissionsForOrigin(NOTES).llm).to.equal('allow')
+    expect(getPermissionsForOrigin(BOARD).llm).to.equal('block')
+    // With no app named there is nothing to ask for.
+    expect(await requestSitePermission(guest, 'peersky://myapps', 'llm')).to.equal(false)
+    expect(asked).to.have.length(2)
+  })
+
+  it('are asked one by one before they publish, by the address the request gate carries', async function () {
+    const { gateRequest } = await import('../../src/protocols/request-gate.js')
+    const prompts = []
+    const { requestSitePermission, permissionOriginFromUrl, getPermissionsForOrigin } = await loadPermissions(answering([0, 2], prompts))
+    // main.js: the origin of the gate's caller, asked for P2P publishing.
+    const publish = async (frameUrl) => {
+      const verdict = gateRequest({ url: 'hyper://localhost/?key=site', method: 'POST', resourceType: 'xhr', initiatorOrigin: 'peersky://myapps', frameUrl, source: 'tab' })
+      if (verdict.action !== 'ask') return verdict.action
+      const origin = permissionOriginFromUrl(verdict.caller)
+      return !!origin && await requestSitePermission(null, origin, 'p2pPublish')
+    }
+    expect(await publish('peersky://myapps/notes/')).to.equal(true)
+    expect(await publish('peersky://myapps/board/')).to.equal(false)
+    expect(await publish('peersky://myapps/notes/editor.html')).to.equal(true)
+    expect(prompts).to.deep.equal([NOTES, BOARD])
+    expect(getPermissionsForOrigin(NOTES).p2pPublish).to.equal('allow')
+    expect(getPermissionsForOrigin(BOARD).p2pPublish).to.equal('block')
+    // A frame with no address of its own, or no app in it, is never asked for.
+    expect(await publish('about:blank')).to.equal('block')
+    expect(await publish('')).to.equal('block')
+    expect(await publish('peersky://myapps/')).to.equal(false)
+    expect(prompts).to.have.length(2)
+  })
+
+  it('are kept apart in incognito too, and apart from the normal answers', async function () {
+    const prompts = []
+    const mod = await loadPermissions(answering([0, 1], prompts))
+    let incognitoRequest = null
+    let incognitoCheck = null
+    mod.setupIncognitoPermissionHandler({
+      setPermissionRequestHandler (fn) { incognitoRequest = fn },
+      setPermissionCheckHandler (fn) { incognitoCheck = fn }
+    })
+    mod.setPermission(BOARD, 'media', 'allow')
+    expect(await ask(incognitoRequest, 'peersky://myapps/notes/', 'media')).to.equal(true)
+    expect(prompts).to.deep.equal([NOTES])
+    const check = (url) => incognitoCheck(tab(url), 'media', SHARED, { requestingUrl: url, isMainFrame: true })
+    expect(check('peersky://myapps/notes/')).to.equal(true)
+    // Allowed in the normal profile only: not in incognito.
+    expect(check('peersky://myapps/board/')).to.equal(false)
+    expect(mod.savedAnswerFor('peersky://myapps/notes/', 'camera', { incognito: true })).to.equal('allow')
+    expect(mod.savedAnswerFor('peersky://myapps/board/', 'camera', { incognito: true })).to.equal('ask')
+    expect(mod.getPermissionsForOrigin(NOTES).media).to.equal('ask')
+    expect(await ask(incognitoRequest, 'peersky://myapps/board/', 'media')).to.equal(false)
+    expect(prompts).to.deep.equal([NOTES, BOARD])
+    expect(incognitoCheck(tab('https://example.com/'), 'media', SHARED, { isMainFrame: false })).to.equal(false)
   })
 })

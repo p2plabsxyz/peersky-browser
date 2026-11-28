@@ -12,8 +12,19 @@ import esmock from 'esmock'
 const NORMAL = { name: 'normal' }
 const INCOGNITO = { name: 'incognito' }
 
+// A call from a tab's own page: the frame that sends it is the top frame.
 function pageEvent (url, session = NORMAL) {
-  return { senderFrame: url === null ? null : { url }, sender: { session } }
+  if (url === null) return { senderFrame: null, sender: { session } }
+  const frame = { url, parent: null }
+  frame.top = frame
+  return { senderFrame: frame, sender: { session } }
+}
+
+// A call from a frame inside a tab that is on topUrl.
+function frameEvent (url, topUrl, session = NORMAL) {
+  const top = { url: topUrl, parent: null }
+  top.top = top
+  return { senderFrame: { url, parent: top, top }, sender: { session } }
 }
 
 // The real permission store, with Electron's dialog answering from a list.
@@ -80,7 +91,7 @@ describe('who may use window.llm', function () {
       'ipns://example.org/': 'ipns://example.org',
       'hs://abc/': 'hs://abc',
       'file:///tmp/page.html': 'file://',
-      'peersky://myapps/app1/': 'peersky://myapps',
+      'peersky://myapps/app1/': 'peersky://myapps/app1',
       'http://localhost:8080/': 'http://localhost:8080',
       'https://agregore.mauve.moe/docs/': 'https://agregore.mauve.moe'
     }
@@ -103,6 +114,67 @@ describe('who may use window.llm', function () {
     const event = pageEvent('hyper://together/')
     expect(await Promise.all([mayUseLLM(event), mayUseLLM(event)])).to.deep.equal([true, true])
     expect(prompts).to.have.length(1)
+  })
+
+  // Every app added under peersky://myapps had the one key, so Allow given
+  // to one of them let all of them use AI.
+  it('asks each app added under peersky://myapps on its own, by its own address', async function () {
+    const { mayUseLLM, prompts } = await loadAccess([0, 2])
+    expect(await mayUseLLM(pageEvent('peersky://myapps/notes/'))).to.equal(true)
+    expect(await mayUseLLM(pageEvent('peersky://myapps/notes/write.html?draft=1'))).to.equal(true)
+    // Allowed for the first app: the second is still asked, and blocked here.
+    expect(await mayUseLLM(pageEvent('peersky://myapps/board/'))).to.equal(false)
+    expect(prompts.map(p => p.detail.split('\n')[0])).to.deep.equal(['peersky://myapps/notes', 'peersky://myapps/board'])
+    // One blocked, the other goes on working, and neither is asked again.
+    expect(await mayUseLLM(pageEvent('peersky://myapps/notes/'))).to.equal(true)
+    expect(await mayUseLLM(pageEvent('peersky://myapps/board/index.html'))).to.equal(false)
+    expect(await mayUseLLM(pageEvent('peersky://myapps/board/'), { ask: false })).to.equal(false)
+    expect(await mayUseLLM(pageEvent('peersky://myapps/notes/'), { ask: false })).to.equal(true)
+    expect(prompts).to.have.length(2)
+  })
+
+  it('never asks for peersky://myapps with no app in the address', async function () {
+    const { mayUseLLM, prompts } = await loadAccess([0])
+    for (const url of ['peersky://myapps', 'peersky://myapps/', 'peersky://myapps/?app=notes', 'peersky://myapps/Not_An_App/']) {
+      expect(await mayUseLLM(pageEvent(url)), url).to.equal(false)
+      expect(await mayUseLLM(pageEvent(url), { ask: false }), url).to.equal(false)
+    }
+    expect(prompts).to.have.length(0)
+  })
+
+  // The added apps share one web origin, so one can frame another.
+  it('does not let an added app bring its answer into another page\'s tab', async function () {
+    const { mayUseLLM, prompts } = await loadAccess([0])
+    expect(await mayUseLLM(pageEvent('peersky://myapps/notes/'))).to.equal(true)
+    for (const top of ['peersky://myapps/board/', 'peersky://myapps/', 'hyper://abc123/', 'https://example.com/', 'peersky://p2p/p2pmd/', 'about:blank']) {
+      expect(await mayUseLLM(frameEvent('peersky://myapps/notes/', top)), top).to.equal(false)
+      expect(await mayUseLLM(frameEvent('peersky://myapps/notes/', top), { ask: false }), top).to.equal(false)
+    }
+    // A frame under its own page is still that app.
+    expect(await mayUseLLM(frameEvent('peersky://myapps/notes/part.html', 'peersky://myapps/notes/'))).to.equal(true)
+    // A frame whose tab page cannot be read is refused.
+    const gone = { url: 'peersky://myapps/notes/', get top () { throw new Error('Render frame was disposed before WebFrameMain could be accessed') } }
+    expect(await mayUseLLM({ senderFrame: gone, sender: { session: NORMAL } })).to.equal(false)
+    expect(await mayUseLLM({ senderFrame: { url: 'peersky://myapps/notes/' }, sender: { session: NORMAL } })).to.equal(false)
+    expect(await mayUseLLM({ senderFrame: { url: 'peersky://myapps/notes/', top: null }, sender: { session: NORMAL } })).to.equal(false)
+    expect(prompts).to.have.length(1)
+  })
+
+  it('leaves frames of every other site as they were', async function () {
+    const { mayUseLLM, prompts } = await loadAccess([0])
+    // A hyper:// frame answers for its own site, whatever tab it is in.
+    expect(await mayUseLLM(frameEvent('hyper://abc123/widget.html', 'https://example.com/'))).to.equal(true)
+    expect(await mayUseLLM(pageEvent('hyper://abc123/'))).to.equal(true)
+    expect(await mayUseLLM(frameEvent('peersky://p2p/p2pmd/peers.html', 'peersky://p2p/p2pmd/'))).to.equal(true)
+    expect(prompts.map(p => p.detail.split('\n')[0])).to.deep.equal(['hyper://abc123'])
+  })
+
+  it('keeps added apps apart in incognito too', async function () {
+    const { mayUseLLM, prompts } = await loadAccess([0, 1])
+    expect(await mayUseLLM(pageEvent('peersky://myapps/notes/', INCOGNITO))).to.equal(true)
+    expect(await mayUseLLM(pageEvent('peersky://myapps/board/', INCOGNITO))).to.equal(false)
+    expect(prompts.map(p => p.detail.split('\n')[0])).to.deep.equal(['peersky://myapps/notes', 'peersky://myapps/board'])
+    expect(prompts[1].buttons).to.deep.equal(['Allow', 'Block'])
   })
 
   it('keeps an answer given in incognito out of the normal profile', async function () {

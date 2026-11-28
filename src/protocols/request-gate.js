@@ -33,6 +33,8 @@ const isP2PApp = (caller) => caller.protocol === 'peersky:' && caller.hostname =
 const isOwnPage = (caller) =>
   caller.protocol === 'peersky:' && caller.hostname !== '' && caller.hostname.toLowerCase() !== 'myapps'
 
+const isAddedApp = (caller) => caller.protocol === 'peersky:' && caller.hostname.toLowerCase() === 'myapps'
+
 const TORRENT_FILE_SCHEMES = new Set(['bt:', 'bittorrent:'])
 
 // A file a torrent holds, served at bt://<infohash>/<path>: its torrent's
@@ -203,6 +205,14 @@ export function gateRequest ({ url, method, resourceType, initiatorOrigin, frame
   if (isOwnPage(caller)) return ALLOW
   if (caller.protocol === 'chrome-extension:') {
     return { action: 'extension', extensionId: caller.hostname, scheme: target.protocol.slice(0, -1) }
+  }
+  // The apps added under peersky://myapps share one origin, which does not
+  // say which of them writes. The frame's own address does, so each app is
+  // asked on its own (permissionOriginFromUrl in src/permissions.js). A frame
+  // with no address of its own, such as about:blank, is refused.
+  if (isAddedApp(caller)) {
+    const frame = parseUrl(frameUrl)
+    return frame && isAddedApp(frame) ? { action: 'ask', caller: frame.href } : BLOCK
   }
   return { action: 'ask', caller: caller.href }
 }
