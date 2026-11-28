@@ -795,16 +795,18 @@ let webMedia = null
 let searchNetwork = {}
 // The browser's session and its login to a VPN extension's proxy, from
 // main.js: searches go the way the person's pages go.
-export function configureWebSearch ({ session = null, logIn = null } = {}) {
-  searchNetwork = { session, logIn }
+// track: where each read's answer really came from (src/llm/read-address.js),
+// which the session's webRequest hooks in main.js feed.
+export function configureWebSearch ({ session = null, logIn = null, track = null } = {}) {
+  searchNetwork = { session, logIn, track }
   searchFetch = null
   webMedia = null
 }
 async function webSearchFor () {
   if (!searchModule) searchModule = await import('./search.js')
   if (!searchFetch) {
-    const { session, logIn } = searchNetwork
-    searchFetch = searchModule.makeSearchFetch({ ...(session ? { getSession: () => session } : {}), logIn })
+    const { session, logIn, track } = searchNetwork
+    searchFetch = searchModule.makeSearchFetch({ ...(session ? { getSession: () => session } : {}), logIn, ...(track ? { track } : {}) })
   }
   return {
     searchAndAnswer: searchModule.searchAndAnswer,

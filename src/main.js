@@ -42,6 +42,7 @@ import { setWindowManager } from './context-menu.js'
 import { registerNavigationRestore } from './navigation-restore.js'
 import { isBuiltInSearchEngine } from './search-engine.js'
 import { configureWebSearch } from './llm/index.js'
+import { readAddresses } from './llm/read-address.js'
 import { setupAiImageIpc, shutdownAiImages } from './llm/image/ipc.js'
 import { setupVoiceIpc } from './llm/voice/ipc.js'
 import { shutdownVoice } from './llm/voice/index.js'
@@ -571,7 +572,7 @@ app.whenReady().then(async () => {
   setProxyLogin(logInToVpnProxy)
   // AI Chat's web search goes the way pages go, through a VPN extension's
   // proxy, and logs in to it the same way.
-  configureWebSearch({ session: userSession, logIn: logInToVpnProxy })
+  configureWebSearch({ session: userSession, logIn: logInToVpnProxy, track: readAddresses })
   // Picture and voice model downloads go the same way.
   setupAiImageIpc({ session: userSession, logIn: logInToVpnProxy })
   setupVoiceIpc({ session: userSession, logIn: logInToVpnProxy })
@@ -1227,13 +1228,17 @@ function installExtensionWebRequestBridge (session) {
     { urls: ['<all_urls>'] },
     async (details, callback) => {
       const url = details?.url || ''
+      // An AI web read's mark comes off here, before anything is sent
+      // (src/llm/read-address.js): the headers go back changed even when
+      // nothing else changes them.
+      const read = readAddresses.take(details)
       const stamped = stampVetted(details)
       if (stamped) {
         callback({ requestHeaders: stamped }) // eslint-disable-line n/no-callback-literal
         return
       }
       if (!shouldForwardToExtensions(url)) {
-        callback({}) // eslint-disable-line n/no-callback-literal
+        callback(read ? { requestHeaders: details.requestHeaders } : {}) // eslint-disable-line n/no-callback-literal
         return
       }
 
@@ -1250,7 +1255,7 @@ function installExtensionWebRequestBridge (session) {
         )
       }
 
-      callback(result)
+      callback(read && !result?.requestHeaders ? { ...result, requestHeaders: details.requestHeaders } : result)
     }
   )
 
@@ -1295,6 +1300,8 @@ function installExtensionWebRequestBridge (session) {
   )
 
   session.webRequest.onBeforeRedirect({ urls: ['<all_urls>'] }, async (details) => {
+    // Where an AI web read's redirect came from (src/llm/read-address.js).
+    readAddresses.note(details)
     const url = details?.url || ''
     if (!shouldForwardToExtensions(url)) {
       return
@@ -1307,6 +1314,8 @@ function installExtensionWebRequestBridge (session) {
   })
 
   session.webRequest.onResponseStarted({ urls: ['<all_urls>'] }, async (details) => {
+    // Where an AI web read's answer came from, said before the read gets it.
+    readAddresses.note(details)
     const url = details?.url || ''
     if (!shouldForwardToExtensions(url)) {
       return
@@ -1324,6 +1333,7 @@ function installExtensionWebRequestBridge (session) {
   })
 
   session.webRequest.onCompleted({ urls: ['<all_urls>'] }, async (details) => {
+    readAddresses.done(details)
     const url = details?.url || ''
     if (!shouldForwardToExtensions(url)) {
       return
@@ -1336,6 +1346,7 @@ function installExtensionWebRequestBridge (session) {
   })
 
   session.webRequest.onErrorOccurred({ urls: ['<all_urls>'] }, async (details) => {
+    readAddresses.done(details)
     const url = details?.url || ''
     if (!shouldForwardToExtensions(url)) {
       return
@@ -1351,6 +1362,9 @@ function installExtensionWebRequestBridge (session) {
       )
     }
   })
+  // The hooks above take an AI web read's mark off and say where its answer
+  // came from: reads on this session may be marked from here on.
+  readAddresses.arm(session)
 }
 
 app.on('window-all-closed', () => {

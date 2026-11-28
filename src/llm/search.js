@@ -63,13 +63,63 @@ export async function onlyThroughProxy (session, url) {
   return entries.length > 0 && entries.every((e) => !/^DIRECT$/i.test(e))
 }
 
-// A public web page this device may open: the address, and what the name
-// resolves to unless only a proxy connects to it. Local addresses and names
-// are refused either way, by the address alone.
-async function allowed (url, lookup, session) {
-  if (!isPublicHttpUrl(url)) return false
-  if (await onlyThroughProxy(session, url)) return true
-  return resolvesPublic(new URL(url).hostname, { lookup })
+// The proxies a session may send a page through, by host, from its proxy
+// rule ("PROXY 127.0.0.1:7890; DIRECT" gives ['127.0.0.1']).
+export function proxyHosts (rule) {
+  const hosts = []
+  for (const entry of String(rule || '').split(';')) {
+    const match = /^\s*(?:PROXY|HTTPS?|SOCKS[45]?|QUIC)\s+(\[[0-9a-f:.]+\]|[^\s:]+)(?::\d{1,5})?\s*$/i.exec(entry)
+    if (match) hosts.push(match[1].replace(/^\[|\]$/g, '').toLowerCase())
+  }
+  return hosts
+}
+
+// A public web page this device may open, and how the session reaches it:
+// null when it may not be opened; { proxied: true } when only a proxy
+// connects to it; else { proxied: false, proxies } after the name resolved
+// to public addresses only, with the proxies the session may try first.
+// Local addresses and names are refused either way, by the address alone.
+async function routeFor (url, lookup, session) {
+  if (!isPublicHttpUrl(url)) return null
+  if (await onlyThroughProxy(session, url)) return { proxied: true, proxies: [] }
+  if (!(await resolvesPublic(new URL(url).hostname, { lookup }))) return null
+  let rule = ''
+  try { rule = await session?.resolveProxy?.(url) } catch {}
+  return { proxied: false, proxies: proxyHosts(rule) }
+}
+
+/**
+ * Whether a read's answer came from where it may. The name was looked up
+ * before the page was asked for, and the browser looks it up again as it
+ * connects, so a server can give the check a public address and the
+ * connection this computer's or the local network's. address is where the
+ * answer really came from, as the browser says it (src/llm/read-address.js):
+ * a public address, the browser's own cache (nothing was connected to), or
+ * one of the proxies the session may send this page through. A redirect
+ * of a request that was never sent (sent: false) is the browser's own, with
+ * no connection, as for http to a site it knows to be https only: where it
+ * leads is checked like any address. Anything else, and an answer the
+ * browser said nothing about, is refused.
+ * @param {{ ip: string, fromCache: boolean, sent?: boolean } | null} address
+ * @param {{ proxies: string[] }} route
+ * @param {{ redirect?: boolean }} [options] redirect: the answer is a redirect.
+ */
+export async function cameFromPublic (address, route, { lookup = dnsLookup, redirect = false } = {}) {
+  if (!address || typeof address !== 'object') return false
+  if (address.fromCache === true) return true
+  if (address.sent === false) return redirect === true
+  const ip = String(address.ip || '').replace(/^\[|\]$/g, '').toLowerCase()
+  if (!isIP(ip)) return false
+  if (isPublicAddress(ip)) return true
+  for (const host of Array.isArray(route?.proxies) ? route.proxies : []) {
+    if (host === ip) return true
+    if (isIP(host)) continue
+    try {
+      const found = await lookup(host, { all: true, verbatim: true })
+      if (Array.isArray(found) && found.some((a) => String(a?.address).toLowerCase() === ip)) return true
+    } catch {}
+  }
+  return false
 }
 
 function header (headers, name) {
@@ -112,15 +162,20 @@ function stopped (signal) {
 // go through too. logIn logs the browser's own requests in to that proxy,
 // as for the updater and torrent files: a page that met the proxy's login
 // (407) is asked again once after it. request and lookup are for tests.
+// track says where each answer really came from ({ mark(request, session),
+// addressOf(mark), forget(mark) }, src/llm/read-address.js): with it, an
+// answer from an address that is not public is refused before any of it is
+// read (cameFromPublic).
 export function makeSearchFetch ({
   request = (options) => net.request(options),
   getSession = () => electronSession.defaultSession,
   logIn = null,
   lookup = dnsLookup,
   locale = appLocale(),
-  maxBytes = MAX_PAGE_BYTES
+  maxBytes = MAX_PAGE_BYTES,
+  track = null
 } = {}) {
-  const once = makeOneFetch({ request, getSession, lookup, locale, maxBytes })
+  const once = makeOneFetch({ request, getSession, lookup, locale, maxBytes, track })
   return async function fetchText (url, options = {}) {
     const res = await once(url, options)
     if (res.status === 407 && typeof logIn === 'function' && !options.signal?.aborted && await logIn()) return once(url, options)
@@ -143,11 +198,12 @@ export function makeSearchFetch ({
 // is dropped there and then, the new address is checked, and a new request
 // goes to it with the same options, at most MAX_REDIRECTS times. A 301, 302
 // or 303 after a POST asks for the new address with GET, as browsers do.
-function makeOneFetch ({ request, getSession, lookup, locale, maxBytes: pageBytes }) {
+function makeOneFetch ({ request, getSession, lookup, locale, maxBytes: pageBytes, track = null }) {
   return async function fetchOnce (url, { method = 'GET', headers = {}, body, signal, read = 'text', types = TEXT_TYPES, maxBytes = pageBytes, accept = ACCEPT, cache = 'no-store', bytes: bytesTypes = null, wholeBytes = MAX_WHOLE_BYTES } = {}) {
     const first = String(url)
     const session = getSession()
-    if (!(await allowed(first, lookup, session))) throw new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC')
+    const firstRoute = await routeFor(first, lookup, session)
+    if (!firstRoute) throw new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC')
     if (signal?.aborted) throw stopped(signal)
     return new Promise((resolve, reject) => {
       let hops = 0
@@ -166,12 +222,26 @@ function makeOneFetch ({ request, getSession, lookup, locale, maxBytes: pageByte
       const onabort = () => fail(stopped(signal))
       signal?.addEventListener?.('abort', onabort, { once: true })
 
-      const send = (current, verb, payload) => {
+      const send = (current, verb, payload, route) => {
         const chunks = []
         let size = 0
         // Set when this request was dropped for a redirect: its own abort
         // event then ends nothing.
         let redirected = false
+        // Where this request's answer really came from, asked before any of
+        // it is used. Not when only a proxy connects: the proxy looked the
+        // name up, in its own network.
+        let mark = null
+        const fromPublic = ({ redirect = false } = {}) => {
+          if (!mark) return Promise.resolve(true)
+          const asked = mark
+          mark = null
+          return track.addressOf(asked).then((address) => cameFromPublic(address, route, { lookup, redirect }))
+        }
+        const notPublic = () => {
+          console.warn('AI web read: an answer came from an address that is not public, and was not read')
+          fail(new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC'))
+        }
         const own = request({
           method: verb,
           url: current,
@@ -183,11 +253,16 @@ function makeOneFetch ({ request, getSession, lookup, locale, maxBytes: pageByte
           cache: cache === 'default' ? 'default' : 'no-store'
         })
         req = own
+        if (track && !route.proxied) mark = track.mark(own, session)
         own.setHeader('Accept', accept)
         own.setHeader('Accept-Language', `${locale},en;q=0.8`)
         for (const [name, value] of Object.entries(headers || {})) own.setHeader(name, String(value))
 
         own.on('redirect', (statusCode, _method, redirectUrl) => {
+          // Where the redirect came from is asked before the request is
+          // dropped, which lets go of its mark.
+          const checked = fromPublic({ redirect: true })
+          checked.catch(() => {})
           // Dropped at once: following later, after the check, is refused.
           redirected = true
           try { own.abort() } catch {}
@@ -201,16 +276,32 @@ function makeOneFetch ({ request, getSession, lookup, locale, maxBytes: pageByte
             return fail(new SearchFetchError('Bad redirect', 'ERR_NOT_PUBLIC'))
           }
           const get = verb !== 'GET' && verb !== 'HEAD' && [301, 302, 303].includes(statusCode)
-          allowed(next, lookup, session).then((ok) => {
+          // The redirect itself must have come from a public address: where
+          // it points says something of the server that sent it.
+          checked.then((ok) => {
             if (settled) return
-            if (!ok) return fail(new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC'))
-            send(next, get ? 'GET' : verb, get ? undefined : payload)
-          }, fail)
+            if (!ok) return notPublic()
+            return routeFor(next, lookup, session).then((nextRoute) => {
+              if (settled) return
+              if (!nextRoute) return fail(new SearchFetchError('Not a public web page', 'ERR_NOT_PUBLIC'))
+              send(next, get ? 'GET' : verb, get ? undefined : payload, nextRoute)
+            })
+          }).catch(fail)
         })
         // A proxy that asks for a login gets none here: the request ends with
         // 407, and fetchText logs the browser in and asks again.
         own.on('login', (authInfo, callback) => callback())
         own.on('response', (res) => {
+          if (!mark) return answer(res)
+          // Nothing of the answer is read or used, its status and type
+          // included, until it is known to come from a public address.
+          fromPublic().then((ok) => {
+            if (settled) return
+            if (!ok) return notPublic()
+            answer(res)
+          }, fail)
+        })
+        const answer = (res) => {
           const type = header(res.headers, 'content-type')
           const whole = bytesTypes instanceof RegExp && bytesTypes.test(type)
           const bytes = read === 'bytes' || whole
@@ -247,13 +338,17 @@ function makeOneFetch ({ request, getSession, lookup, locale, maxBytes: pageByte
           res.on('end', () => finish(resolve, { status: res.statusCode, url: current, type, text: decode(chunks, size, type) }))
           res.on('error', fail)
           res.on('aborted', () => fail(new SearchFetchError('The page stopped sending', 'ERR_ABORTED')))
-        })
-        own.on('error', (err) => { if (!redirected) fail(err) })
-        own.on('abort', () => { if (!redirected) finish(reject, stopped(signal)) })
+        }
+        const unmark = () => {
+          if (mark) track.forget?.(mark)
+          mark = null
+        }
+        own.on('error', (err) => { unmark(); if (!redirected) fail(err) })
+        own.on('abort', () => { if (!redirected) { unmark(); finish(reject, stopped(signal)) } })
         if (payload !== undefined) own.write(payload)
         own.end()
       }
-      send(first, method, body)
+      send(first, method, body, firstRoute)
     })
   }
 }

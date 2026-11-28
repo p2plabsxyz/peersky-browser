@@ -723,7 +723,31 @@ and reads each one with the web search's fetcher and its rules: no cookies,
 public addresses only, checked after the name is looked up and again on
 every redirect, the default ports, no login in the address, 15 seconds a
 link, and only web pages, plain text, markdown, JSON and PDF, a page read up
-to 1.5 MB and a PDF whole up to 10 MB. The AI mesh's `readLink` turns a page
+to 1.5 MB and a PDF whole up to 10 MB.
+
+The fetcher also checks where each answer really came from. The name is
+looked up before a page is asked for, and the browser looks it up again as
+it connects, so a server could give the first a public address and the
+second this computer's or the local network's (DNS rebinding). Electron
+cannot hold a request to the address that was checked without taking it off
+the browser's network, and with it the proxy or VPN extension the person
+uses, so the fetcher asks the browser afterwards: each request carries a
+mark in a header (`x-peersky-read`) that the session's `onBeforeSendHeaders`
+hook takes off before anything is sent, and `onResponseStarted` and
+`onBeforeRedirect` say which address answered (`src/llm/read-address.js`,
+fed from `installExtensionWebRequestBridge` in `src/main.js`). Before any
+of an answer is read or used, its status and type included, and before a
+redirect is followed, that address must be public (`cameFromPublic` in
+`src/llm/search.js`). An answer from the browser's cache connected to
+nothing and passes. A redirect of a request that was never sent is the
+browser's own (http to a site it knows to be https only) and is followed,
+its target checked like any address. While only a proxy connects, as with
+a VPN extension, nothing is marked or checked: the proxy looked the name up
+in its own network. Where the session has a proxy it may also go around
+("PROXY 127.0.0.1:7890; DIRECT"), an answer from that proxy's own address
+passes. An answer the browser said nothing about is refused. The request
+itself, a GET with no cookies, has by then reached the address: what is
+kept from the page is everything it answered. The AI mesh's `readLink` turns a page
 into its text: a GitHub issue or pull request from GitHub's public API with
 its comments (no token), a file's page on GitHub as the file itself, a
 README without its HTML. A PDF goes to AI Chat as bytes and is read with the

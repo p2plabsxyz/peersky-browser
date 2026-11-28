@@ -468,6 +468,168 @@ describe('AI Chat web search: through a VPN extension\'s proxy, as pages go', fu
   })
 })
 
+describe('AI Chat web search: where an answer really came from', function () {
+  // A server can answer the name check with a public address and the
+  // connection with this computer's (DNS rebinding). The browser says where
+  // each answer came from; these stand in for it. addresses: url -> what
+  // the browser says for that request, or 'silent' for nothing at all.
+  function tracked (routes, addresses = {}) {
+    const made = []
+    const marks = new Map()
+    function request (options) {
+      const req = new EventEmitter()
+      req.options = options
+      req.headers = {}
+      req.aborted = false
+      req.bodyRead = false
+      made.push(req)
+      req.setHeader = (name, value) => { req.headers[name] = value }
+      req.write = () => {}
+      req.abort = () => {
+        if (req.aborted) return
+        req.aborted = true
+        req.emit('abort')
+      }
+      req.end = () => setImmediate(() => {
+        const route = routes[options.url]
+        if (!route) return req.emit('error', new Error('net::ERR_NAME_NOT_RESOLVED'))
+        if (route.redirect) return req.emit('redirect', route.status || 302, options.method, route.redirect, {})
+        const res = new EventEmitter()
+        res.statusCode = route.status || 200
+        res.headers = route.headers || { 'content-type': ['text/html; charset=utf-8'] }
+        // Like Electron's: the body comes only once someone reads it.
+        res.on('newListener', (name) => {
+          if (name !== 'data' || req.bodyRead) return
+          req.bodyRead = true
+          setImmediate(() => {
+            for (const chunk of route.chunks || []) if (!req.aborted) res.emit('data', Buffer.from(chunk))
+            if (!req.aborted) res.emit('end')
+          })
+        })
+        req.emit('response', res)
+      })
+      return req
+    }
+    const track = {
+      marked: [],
+      forgotten: [],
+      mark (req, session) {
+        const mark = `mark-${track.marked.length + 1}`
+        track.marked.push(req.options.url)
+        marks.set(mark, req.options.url)
+        req.setHeader('x-peersky-read', mark)
+        return mark
+      },
+      async addressOf (mark) {
+        const said = addresses[marks.get(mark)]
+        if (said === 'silent') return null
+        return said || { ip: '93.184.215.14', fromCache: false, sent: true }
+      },
+      forget (mark) { track.forgotten.push(mark) }
+    }
+    request.made = made
+    return { request, track }
+  }
+  const direct = { resolveProxy: async () => 'DIRECT' }
+  const PAGE = 'https://rebind.example.net/admin'
+  const local = (ip) => ({ ip, fromCache: false, sent: true })
+
+  it('refuses an answer from this computer or the local network before any of it is read', async function () {
+    const { makeSearchFetch } = await load()
+    for (const ip of ['127.0.0.1', '192.168.1.1', '10.0.0.7', '169.254.169.254', '::1', 'fd00::1', '[::ffff:127.0.0.1]', '0.0.0.0', '', 'not an address']) {
+      const { request, track } = tracked({ [PAGE]: { chunks: ['the Wi-Fi password'] } }, { [PAGE]: local(ip) })
+      // The name itself resolves to a public address: the check before passes.
+      const fetchText = makeSearchFetch({ request, track, lookup: fakeLookup(), getSession: () => direct })
+      const err = await fetchText(PAGE).catch((e) => e)
+      expect(err?.code, ip).to.equal('ERR_NOT_PUBLIC')
+      expect(request.made[0].bodyRead, ip).to.equal(false)
+      expect(request.made[0].aborted, ip).to.equal(true)
+    }
+    // As bytes too (a PDF a link points to, a site icon).
+    const { request, track } = tracked({ [PAGE]: { headers: { 'content-type': ['image/png'] }, chunks: ['png'] } }, { [PAGE]: local('127.0.0.1') })
+    const fetchText = makeSearchFetch({ request, track, lookup: fakeLookup(), getSession: () => direct })
+    expect((await fetchText(PAGE, { read: 'bytes', types: /^image\/png/ }).catch((e) => e))?.code).to.equal('ERR_NOT_PUBLIC')
+    expect(request.made[0].bodyRead).to.equal(false)
+  })
+
+  it('refuses one the browser said nothing about, and reads one from a public address or its own cache', async function () {
+    const { makeSearchFetch } = await load()
+    const silent = tracked({ [PAGE]: { chunks: ['x'] } }, { [PAGE]: 'silent' })
+    expect((await makeSearchFetch({ ...silent, lookup: fakeLookup(), getSession: () => direct })(PAGE).catch((e) => e))?.code).to.equal('ERR_NOT_PUBLIC')
+    expect(silent.request.made[0].bodyRead).to.equal(false)
+    // An answer to a request that was never sent is no answer.
+    const unsent = tracked({ [PAGE]: { chunks: ['x'] } }, { [PAGE]: { ip: '', fromCache: false, sent: false } })
+    expect((await makeSearchFetch({ ...unsent, lookup: fakeLookup(), getSession: () => direct })(PAGE).catch((e) => e))?.code).to.equal('ERR_NOT_PUBLIC')
+
+    for (const said of [local('93.184.215.14'), local('2606:4700:10::6814:179a'), { ip: '', fromCache: true, sent: true }]) {
+      const { request, track } = tracked({ [PAGE]: { chunks: ['<p>public</p>'] } }, { [PAGE]: said })
+      const out = await makeSearchFetch({ request, track, lookup: fakeLookup(), getSession: () => direct })(PAGE)
+      expect(out.text, JSON.stringify(said)).to.equal('<p>public</p>')
+      expect(track.marked).to.deep.equal([PAGE])
+    }
+  })
+
+  it('checks where a redirect came from before it is followed, and each page it leads to', async function () {
+    const { makeSearchFetch } = await load()
+    const NEXT = 'https://elsewhere.example.org/b'
+    const routes = { [PAGE]: { redirect: NEXT }, [NEXT]: { chunks: ['after the redirect'] } }
+    // The redirect itself came from the local network: where it points
+    // says something of the server there, so it is not followed.
+    const inner = tracked(routes, { [PAGE]: local('192.168.1.1') })
+    expect((await makeSearchFetch({ ...inner, lookup: fakeLookup(), getSession: () => direct })(PAGE).catch((e) => e))?.code).to.equal('ERR_NOT_PUBLIC')
+    expect(inner.request.made.map((r) => r.options.url)).to.deep.equal([PAGE])
+    // A public redirect to a page that then answers from this computer.
+    const later = tracked(routes, { [NEXT]: local('127.0.0.1') })
+    expect((await makeSearchFetch({ ...later, lookup: fakeLookup(), getSession: () => direct })(PAGE).catch((e) => e))?.code).to.equal('ERR_NOT_PUBLIC')
+    expect(later.request.made[1].bodyRead).to.equal(false)
+    // The browser's own redirect, of a request it never sent (http to a
+    // site it knows to be https only), is followed, and its target checked.
+    const own = tracked(routes, { [PAGE]: { ip: '', fromCache: false, sent: false } })
+    expect((await makeSearchFetch({ ...own, lookup: fakeLookup(), getSession: () => direct })(PAGE)).text).to.equal('after the redirect')
+    expect(own.track.marked).to.deep.equal([PAGE, NEXT])
+    // A redirect the browser said nothing about is not followed.
+    const quiet = tracked(routes, { [PAGE]: 'silent' })
+    expect((await makeSearchFetch({ ...quiet, lookup: fakeLookup(), getSession: () => direct })(PAGE).catch((e) => e))?.code).to.equal('ERR_NOT_PUBLIC')
+  })
+
+  it('leaves a read alone while only a proxy connects, and knows the session\'s own proxy by its address', async function () {
+    const { makeSearchFetch, proxyHosts, cameFromPublic } = await load()
+    // A VPN extension's proxy looks the name up in its own network: no
+    // mark, no lookup here, as before.
+    const vpn = tracked({ [PAGE]: { chunks: ['through the proxy'] } }, { [PAGE]: local('127.0.0.1') })
+    const lookup = fakeLookup()
+    expect((await makeSearchFetch({ ...vpn, lookup, getSession: () => ({ resolveProxy: async () => 'PROXY 203.0.113.9:443' }) })(PAGE)).text).to.equal('through the proxy')
+    expect(vpn.track.marked).to.deep.equal([])
+    expect(vpn.request.made[0].headers).to.not.have.property('x-peersky-read')
+    expect(lookup.asked).to.deep.equal([])
+    // A proxy on this computer that the session may also go around: its
+    // address is where the answer comes from, and is let through.
+    const mixed = { resolveProxy: async () => 'PROXY 127.0.0.1:7890; DIRECT' }
+    const viaLocal = tracked({ [PAGE]: { chunks: ['by the local proxy'] } }, { [PAGE]: local('127.0.0.1') })
+    expect((await makeSearchFetch({ ...viaLocal, lookup: fakeLookup(), getSession: () => mixed })(PAGE)).text).to.equal('by the local proxy')
+    // Another local address is still refused there.
+    const other = tracked({ [PAGE]: { chunks: ['x'] } }, { [PAGE]: local('192.168.1.1') })
+    expect((await makeSearchFetch({ ...other, lookup: fakeLookup(), getSession: () => mixed })(PAGE).catch((e) => e))?.code).to.equal('ERR_NOT_PUBLIC')
+
+    expect(proxyHosts('PROXY 127.0.0.1:7890; DIRECT')).to.deep.equal(['127.0.0.1'])
+    expect(proxyHosts('HTTPS vpn.example.net:443; SOCKS5 [::1]:1080; SOCKS 10.0.0.2:9; DIRECT')).to.deep.equal(['vpn.example.net', '::1', '10.0.0.2'])
+    for (const none of ['DIRECT', '', null, undefined, 'PROXY', 'nonsense here']) expect(proxyHosts(none)).to.deep.equal([])
+    // A proxy named by a host is known by what the name resolves to.
+    const named = fakeLookup({ 'proxy.home.example': [{ address: '192.168.1.50', family: 4 }] })
+    expect(await cameFromPublic(local('192.168.1.50'), { proxies: ['proxy.home.example'] }, { lookup: named })).to.equal(true)
+    expect(await cameFromPublic(local('192.168.1.51'), { proxies: ['proxy.home.example'] }, { lookup: named })).to.equal(false)
+    expect(await cameFromPublic(local('192.168.1.50'), { proxies: [] }, { lookup: named })).to.equal(false)
+    for (const none of [null, undefined, 'x', 7]) expect(await cameFromPublic(none, { proxies: [] })).to.equal(false)
+  })
+
+  it('reads as before where nothing says the address: no tracker, no mark', async function () {
+    const { makeSearchFetch } = await load()
+    const request = fakeRequest({ 'https://example.com/a': { chunks: ['plain'] } })
+    expect((await makeSearchFetch({ request, lookup: fakeLookup(), getSession: () => direct })('https://example.com/a')).text).to.equal('plain')
+    expect(request.made[0].headers).to.not.have.property('x-peersky-read')
+  })
+})
+
 describe('AI Chat web search: strict, for a question sent with web search off', function () {
   async function collect (iterator) {
     const values = []
