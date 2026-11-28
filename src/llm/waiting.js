@@ -1,8 +1,9 @@
 // A wait before an answer starts, as the AI mesh says it and PeerSky's pages
 // may read it. The worker, the main process and the pages each pass it
 // through here, so only these fields and words go on:
-//   reason: 'memory' (room on the device that runs it) or 'busy' (every
-//     device that can run it is busy just now)
+//   reason: 'memory' (room on the device that runs it), 'busy' (every
+//     device that can run it is busy just now) or 'silent' (the device that
+//     was running it sends nothing, and the mesh is still trying)
 //   ahead: how many answers wait before it there, 0 when not known
 //   why: when the person's devices say, 'memory' (short of memory), 'slots'
 //     (every slot taken by other requests) or 'loading' (the model loading,
@@ -31,7 +32,7 @@ function plainName (value) {
 export function cleanWaiting (waiting, { known = null } = {}) {
   if (!waiting || typeof waiting !== 'object' || Array.isArray(waiting)) return false
   const out = {
-    reason: waiting.reason === 'busy' ? 'busy' : 'memory',
+    reason: waiting.reason === 'busy' ? 'busy' : waiting.reason === 'silent' ? 'silent' : 'memory',
     ahead: Number.isSafeInteger(waiting.ahead) && waiting.ahead > 0 ? Math.min(waiting.ahead, 1_000_000) : 0
   }
   const devices = (Array.isArray(waiting.devices) ? waiting.devices : []).slice(0, MAX_DEVICES)

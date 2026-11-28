@@ -14,6 +14,20 @@ import { settle, voiceModeHarness } from './fixtures/voice-mode-harness.js'
 const page = () => fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
 
 describe('AI Chat: the line while it works', function () {
+  // A device asleep mid-answer: a minute with nothing new on screen.
+  it('says a device that was writing the answer is not answering, and that the mesh is still trying', function () {
+    const laptop = { id: 'a'.repeat(64), name: 'Laptop' }
+    const silent = { reason: 'silent', ahead: 0, devices: [laptop] }
+    expect(waitText(silent)).to.equal('Laptop is not answering. Still trying.')
+    expect(waitText({ ...silent, devices: [laptop, { id: 'b'.repeat(64), name: 'Studio' }] })).to.equal('Laptop and Studio are not answering. Still trying.')
+    // Through the worker and the main process it keeps its reason and the
+    // names of the person's own devices, never a key; a stranger's is not named.
+    const own = cleanWaiting(cleanWaiting(silent, { known: () => true }))
+    expect(own).to.deep.equal({ reason: 'silent', ahead: 0, devices: [{ name: 'Laptop' }] })
+    expect(waitText(own)).to.equal('Laptop is not answering. Still trying.')
+    expect(waitText(cleanWaiting(silent, { known: () => false }))).to.equal('A device is not answering. Still trying.')
+  })
+
   it('is a few of the person\'s words, cut at a word, never a whole prompt', function () {
     expect(statusWords('Explain how public-key encryption works, in simple words.')).to.equal('Explain how public-key…')
     expect(statusWords('What is peer-to-peer networking? And how is it different?')).to.equal('What is peer-to-peer…')
@@ -77,6 +91,8 @@ describe('AI Chat: the line while it works', function () {
     expect(src).to.include("stepWords = (auto || fileSearch) && searching.phase === 'queries' ? '' : stepText(searching);")
     // The model loading, by name.
     expect(src).to.include("waitWords = chunk.waiting ? waitText(chunk.waiting, { model: modelWord }) : '';")
+    // A device gone quiet mid-answer: said under the answer, whose words stay.
+    expect(src).to.include("if (chunk.waiting?.reason === 'silent') {\n          quiet = true;\n          showDevices(waitWords);\n        } else if (quiet) {\n          quiet = false;\n          showDevices(devicesText(route));")
   })
 })
 
