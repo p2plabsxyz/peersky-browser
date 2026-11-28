@@ -909,7 +909,9 @@ Each chunk is an OpenAI delta. `maxTokens` is 2048 unless the call sets it.
 On the built-in engine, a model that can think before it answers is asked
 to answer straight away, unless the call passes `think: true`: then its
 thinking streams first as `reasoning_content`, and the promise form returns
-it on the message too. Another server is sent no `think`.
+it on the message too. Another server is sent no `think`. With `private:
+true` the built-in engine runs the chat on the person's own devices alone,
+never on the public mesh; a chat with a picture always runs that way.
 
 A few models think whatever they are asked (DeepSeek R1 and its distills,
 whose prompt opens the thinking block). Their thinking still comes as
@@ -993,6 +995,11 @@ A call rejects with a message a page can show:
 - `This chat is more than the model can read at once. Start a new chat, or
   send fewer or shorter files.` when the conversation is longer than the
   model's context.
+- `None of your own devices can answer this now. A question with your files,
+  pictures, notes or AI memory never goes to the public mesh.` with Use
+  public devices when mine can't on, for a request that stays on the
+  person's own devices (see [AI-Mesh.md](AI-Mesh.md#the-public-mesh)) when
+  none of them has a model for it.
 - Otherwise, on the built-in engine, the AI mesh's own message, such as why
   no device can run the model now. Those words can name a device ("Studio
   is short of memory") or a folder on this computer, so a page that is not

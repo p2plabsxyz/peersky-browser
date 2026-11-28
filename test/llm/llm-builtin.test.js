@@ -64,8 +64,11 @@ function fakeMesh () {
     async aiMeshModels () {
       return mesh.list
     },
-    async aiMeshPlan (model, messages) {
+    // Plans asked for the person's own devices alone.
+    ownPlans: [],
+    async aiMeshPlan (model, messages, options) {
       mesh.plans.push(model)
+      if (options?.ownOnly === true) mesh.ownPlans.push(model)
       if (messages !== undefined) mesh.planned.push({ model, messages })
       if (mesh.plan instanceof Error) throw mesh.plan
       return mesh.plan
@@ -962,6 +965,95 @@ describe('window.llm on the built-in engine', function () {
       const values = await readAll(handlers, page, id)
       expect(values.some((v) => 'route' in v || 'planned' in v), url).to.equal(false)
     }
+  })
+
+  it('keeps a question with files, pictures, notes or AI memory on the person\'s own devices', async function () {
+    const mesh = fakeMesh()
+    const { handlers, env } = await loadLLM({ mesh })
+    env.settings.aiMesh = { enabled: true, publicUse: true }
+    const picture = [{ role: 'user', content: [{ type: 'text', text: 'What is this?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }] }]
+    const chat = pageEvent(OWN)
+    const ask = async (page, args, channel = 'llm-chat-stream') => {
+      const before = mesh.chats.length
+      const { id } = await handlers[channel](page, args)
+      await readAll(handlers, page, id)
+      const sent = mesh.chats.slice(before).map((c) => c.request.public)
+      expect(new Set(sent).size, 'every request of one question goes the same way').to.equal(1)
+      return sent[0]
+    }
+    // AI Chat: a plain question may go where the person's prompts go. One
+    // it marks private (files, lines from memory), or with a picture, may not.
+    expect(await ask(chat, { messages })).to.equal(undefined)
+    expect(await ask(chat, { messages, private: true })).to.equal(false)
+    expect(await ask(chat, { messages: picture })).to.equal(false)
+    expect(await ask(chat, { messages, ownOnly: false, public: true })).to.equal(undefined)
+    expect(await ask(chat, { messages, private: true, ownOnly: false, public: true })).to.equal(false)
+    // Its web search too: the search's own question to the model and the answer.
+    expect(await ask(chat, { messages }, 'llm-search-stream')).to.equal(undefined)
+    expect(await ask(chat, { messages, private: true }, 'llm-search-stream')).to.equal(false)
+    expect(await ask(chat, { messages, files: true, strict: true }, 'llm-search-stream')).to.equal(false)
+    // The plan for the Thinking line is made the same way.
+    expect(mesh.ownPlans.length).to.be.above(0)
+    // P2PMD, PeerPad and PeerSky's other apps: always, with nothing to ask.
+    for (const url of ['peersky://p2p/p2pmd/', 'peersky://p2p/peerpad/index.html', 'peersky://p2p/wiki/']) {
+      const app = pageEvent(url)
+      expect(await ask(app, { messages }), url).to.equal(false)
+      expect(await ask(app, { prompt: 'hi' }, 'llm-complete-stream'), url).to.equal(false)
+      mesh.chats.length = 0
+      await handlers['llm-chat'](app, { messages })
+      await handlers['llm-complete'](app, { prompt: 'hi' })
+      expect(mesh.chats.map((c) => c.request.public), url).to.deep.equal([false, false])
+    }
+    // Another page's prompts are its own, and go where the person's go; its
+    // pictures do not, and it may ask to stay on their devices.
+    const site = pageEvent(SITE)
+    expect(await ask(site, { messages })).to.equal(undefined)
+    expect(await ask(site, { messages: picture })).to.equal(false)
+    expect(await ask(site, { messages, private: true })).to.equal(false)
+  })
+
+  it('plans P2PMD and PeerPad on the person\'s own devices, and lists them no model only strangers have', async function () {
+    const mesh = fakeMesh()
+    const { handlers } = await loadLLM({ mesh, llm: { builtinModel: 'qwen3.5-0.8b' } })
+    for (const url of ['peersky://p2p/p2pmd/', 'peersky://p2p/peerpad/']) {
+      mesh.ownPlans.length = 0
+      await handlers['llm-model-info'](pageEvent(url))
+      expect(mesh.ownPlans, url).to.deep.equal(['qwen3.5-0.8b'])
+      expect((await handlers['llm-models'](pageEvent(url))).models.map((m) => m.name), url).to.deep.equal(['Qwen3.5 0.8B', 'Gemma 4 26B'])
+    }
+    mesh.ownPlans.length = 0
+    for (const url of [OWN, 'peersky://settings/llm', SITE]) await handlers['llm-model-info'](pageEvent(url))
+    expect(mesh.ownPlans).to.deep.equal([])
+    expect((await handlers['llm-models'](pageEvent(OWN))).models.map((m) => m.name)).to.include('gpt-oss 20B')
+  })
+
+  it('says so when only the public mesh could have answered a question that stays on the person\'s devices', async function () {
+    const mesh = fakeMesh()
+    mesh.chunks = []
+    const { handlers, module, env } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    const notes = pageEvent('peersky://p2p/p2pmd/')
+    const said = async (page, args, channel = 'llm-chat') => (await rejection(handlers[channel](page, args))).message
+    for (const words of ['No model to run: download one or connect a device that has one', 'That model is not on this device or any connected one']) {
+      mesh.error = Object.assign(new Error(words), { code: 'ERR_NO_ROUTE' })
+      // The public mesh off: there is no model, as before.
+      env.settings.aiMesh = { enabled: true, publicUse: false }
+      expect(await said(notes, { messages })).to.equal(/^No model to run/.test(words) ? module.NO_MODEL : words)
+      env.settings.aiMesh = { enabled: true, publicUse: true }
+      expect(await said(notes, { messages })).to.equal(module.OWN_ONLY)
+      expect(await said(notes, { prompt: 'hi' }, 'llm-complete')).to.equal(module.OWN_ONLY)
+      expect(await said(own, { messages, private: true })).to.equal(module.OWN_ONLY)
+      // A plain question in AI Chat was not kept from it.
+      expect(await said(own, { messages })).to.not.equal(module.OWN_ONLY)
+    }
+    // Why the person's own devices cannot run it stays in its own words.
+    mesh.error = Object.assign(new Error('Studio has a model but lends nothing now'), { code: 'ERR_NO_ROUTE', plan: { cause: 'not-lending', idle: [{ name: 'Studio', why: 'off' }] } })
+    expect(await said(notes, { messages })).to.equal('Studio has a model but is not lending it now (turned off).')
+    // Before a web search, nothing goes to the web either.
+    mesh.plan = { ok: false, reason: 'no-model', model: null }
+    expect(await said(own, { messages, private: true }, 'llm-search-stream')).to.equal(module.OWN_ONLY)
+    expect(await said(own, { messages }, 'llm-search-stream')).to.equal(module.NO_MODEL)
+    expect(module.OWN_ONLY).to.match(/^None of your own devices can answer this now\./)
   })
 
   it('is there whenever AI is on, and stays quiet while it is off', async function () {

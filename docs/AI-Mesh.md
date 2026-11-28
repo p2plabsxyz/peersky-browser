@@ -289,6 +289,27 @@ it. Min trust above 0.5 keeps out strangers who have not answered this
 computer well before, and 1 keeps out every stranger: none scores above
 0.95.
 
+Some requests never go to a stranger's device, whatever the switch says
+(`ownDevicesOnly` in `src/llm/index.js`, which sets the SDK's `public:
+false` on the request and on its plan):
+
+- a chat with a picture in it, from any page;
+- everything P2PMD, PeerPad and PeerSky's other apps under `peersky://p2p/`
+  send, which is the person's notes and pages with what AI memory keeps of
+  them. Their model menus leave out models only strangers have, and their
+  model line is planned on the person's own devices;
+- a question AI Chat marks `private: true`: one with a file or picture, of
+  that message or an earlier one in the chat, or with lines from AI memory.
+  A question AI Chat sees planned on a stranger's device goes without
+  memory, and the person's other devices are not asked for theirs.
+
+When none of the person's own devices can run such a request, it fails with
+"None of your own devices can answer this now. A question with your files,
+pictures, notes or AI memory never goes to the public mesh." A page can
+ask for this with `private: true` on `window.llm.chat`, never ask to be let
+out of it. Other pages' prompts are their own and go where the person's
+plain questions go.
+
 Run requests for others lets strangers' requests run on this computer, with
 its models, while Lend this computer is on too: one at a time from each
 stranger, at most 2048 tokens each, and on this computer alone. Strangers

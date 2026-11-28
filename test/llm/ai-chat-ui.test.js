@@ -119,7 +119,7 @@ describe('AI Chat: a new chat', function () {
     expect(trustLine({ builtin: true })).to.include('no internet')
     expect(trustLine({ builtin: true })).to.include('your other computers can answer over Wi-Fi or the internet')
     expect(trustLine({ builtin: true })).to.not.include('same Wi-Fi or online')
-    expect(trustLine({ builtin: true, publicMesh: true })).to.include('other people\'s computers')
+    expect(trustLine({ builtin: true, publicMesh: true })).to.include('other people\'s computers. Your files, pictures and AI memory never do.')
     expect(trustLine({ builtin: false })).to.match(/^Answers come from the AI server set in Settings/)
     // An incognito chat says first that it is kept nowhere.
     for (const setup of [{}, { publicMesh: true }, { builtin: false }]) {

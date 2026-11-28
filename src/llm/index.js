@@ -38,6 +38,9 @@ export const NO_VISION = 'None of your models can read pictures. Send the questi
 export const NO_VISION_MODEL = 'This model cannot read pictures. Choose one that can in Settings, or send the question without the picture.'
 export const DEVICE_LEFT = 'The device running this model left. Get a model on this computer in Settings > AI / LLMs, or try again when it is back.'
 export const TOO_LONG = 'This chat is more than the model can read at once. Start a new chat, or send fewer or shorter files.'
+// "Use public devices when mine can't" is on, and a question that stays on the
+// person's own devices found none of them to run it.
+export const OWN_ONLY = 'None of your own devices can answer this now. A question with your files, pictures, notes or AI memory never goes to the public mesh.'
 // What a page that is not PeerSky's own hears in place of words that name
 // the person's devices or a folder on this computer.
 export const NOT_LENDING_NOW = 'One of your devices has a model but is not lending it now.'
@@ -116,6 +119,33 @@ export function modelFor (event, args, settings = settingsManager.settings || {}
 function isAiChat (event) {
   return isPeerskyAppPage(event?.senderFrame?.url, 'p2p', 'ai-chat')
 }
+
+// What never runs on a stranger's device, whatever "Use public devices when
+// mine can't" says: a question with a picture, anything P2PMD, PeerPad and
+// PeerSky's other apps send (the person's notes and pages, with what memory
+// keeps of them), and what a page marks private, as AI Chat does for a
+// question with files or with lines from AI memory. The AI mesh then plans
+// it on the person's own devices alone (the SDK's public: false). A page
+// can only ask for this, never ask to be let out of it.
+const PICTURE_PARTS = new Set(['image_url', 'image', 'input_image'])
+export function hasPictures (messages) {
+  return Array.isArray(messages) && messages.some((m) => Array.isArray(m?.content) && m.content.some((part) => PICTURE_PARTS.has(part?.type)))
+}
+
+function isOwnApp (event) {
+  return isPeerskyPage(event?.senderFrame?.url, 'p2p') && !isAiChat(event)
+}
+
+export function ownDevicesOnly (event, args) {
+  return args?.private === true || args?.files === true || hasPictures(args?.messages) || isOwnApp(event)
+}
+
+function publicUseOn (settings) {
+  return settings.aiMesh?.enabled === true && settings.aiMesh.publicUse === true
+}
+
+// No model on the person's own devices, in the AI mesh's words for it.
+const NO_OWN_MODEL = /^(?:No model to run|That model is not on this device)/
 
 // A chat as AI Chat sends it, with what PeerSky adds for it: the ask for
 // short answers, and the docs that match a question about PeerSky. The docs
@@ -199,12 +229,13 @@ export function pageError (error) {
 // answer's own route still follows with its first words.
 // own: the page that asks is one of PeerSky's own, so a failure may name the
 // person's devices; any other page hears it without them (pageError).
-async function * builtinChatStream ({ messages = [], temperature, maxTokens, stop, think, model, plan = false } = {}, signal, withRoute = false, own = withRoute) {
+// ownOnly: it stays on the person's own devices (ownDevicesOnly).
+async function * builtinChatStream ({ messages = [], temperature, maxTokens, stop, think, model, plan = false, ownOnly = false } = {}, signal, withRoute = false, own = withRoute) {
   const settings = settingsManager.settings || {}
   const { aiMeshChat, aiMeshPlan } = await aiMesh()
   if (plan && withRoute) {
     try {
-      const planned = await aiMeshPlan(typeof model === 'string' && model ? model : (settings.llm?.builtinModel || AUTO_MODEL), messages)
+      const planned = await aiMeshPlan(typeof model === 'string' && model ? model : (settings.llm?.builtinModel || AUTO_MODEL), messages, { ownOnly })
       if (planned?.route && !signal?.aborted) yield { planned: planned.route }
     } catch {}
   }
@@ -212,6 +243,7 @@ async function * builtinChatStream ({ messages = [], temperature, maxTokens, sto
   body.chat_template_kwargs = { enable_thinking: think === true }
   if (stop) body.stop = stop
   const request = { kind: 'chat', model: typeof model === 'string' && model ? model : (settings.llm?.builtinModel || AUTO_MODEL), body, timeout: REQUEST_TIMEOUT }
+  if (ownOnly) request.public = false
   try {
     const run = aiMeshChat(request, { signal })
     for (;;) {
@@ -232,6 +264,9 @@ async function * builtinChatStream ({ messages = [], temperature, maxTokens, sto
       else yield { ...delta, ...(route && { route }), ...(recovered && { recovered }) }
     }
   } catch (error) {
+    // Kept from the public mesh, which could have run it: said so, where
+    // "No model yet" would send the person to get one they chose not to.
+    if (ownOnly && publicUseOn(settings) && error?.code === 'ERR_NO_ROUTE' && !error.plan?.cause && NO_OWN_MODEL.test(error.message || '')) throw new Error(OWN_ONLY)
     throw own ? friendlyMeshError(error) : pageError(error)
   }
 }
@@ -370,7 +405,10 @@ ipcMain.handle('llm-models', async (event) => {
   try {
     const { aiMeshModels } = await aiMesh()
     const list = await aiMeshModels()
-    const models = (Array.isArray(list) ? list : []).map((m) => ({
+    // P2PMD and PeerPad's questions stay on the person's own devices: a
+    // model only strangers have is left out of their menus.
+    const own = (m) => m?.local === true || (Array.isArray(m?.peers) && m.peers.some((p) => p?.scope === 'private'))
+    const models = (Array.isArray(list) ? list : []).filter((m) => !isOwnApp(event) || own(m)).map((m) => ({
       id: m.id,
       name: String(m.alias || m.name || 'Model').slice(0, 200),
       where: m.local ? 'This computer' : modelPlace(m.peers),
@@ -445,7 +483,9 @@ ipcMain.handle('llm-model-info', async (event, args) => {
       // carries `choice`, and `elsewhere` says whether other questions may
       // go to the person's other devices. PeerSky's own apps may ask about
       // the model picked in their menu.
-      const plan = await aiMeshPlan(modelFor(event, args, settings))
+      // P2PMD and PeerPad's questions stay on the person's own devices, so
+      // their model line never names a stranger's.
+      const plan = await aiMeshPlan(modelFor(event, args, settings), undefined, { ownOnly: isOwnApp(event) })
       // Whether a chat may carry images: the chosen model reads them, or
       // with Automatic, one of the person's models does.
       const info = { model: plan?.model?.name || '', vision: plan?.vision === true }
@@ -485,7 +525,7 @@ ipcMain.handle('llm-chat', async (event, args) => {
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
   args = await withHelpFor(event, args, settings)
-  if (isBuiltin(settings)) return builtinChat({ ...args, model: modelFor(event, args, settings) }, isOwnPage(event))
+  if (isBuiltin(settings)) return builtinChat({ ...args, model: modelFor(event, args, settings), ownOnly: ownDevicesOnly(event, args) }, isOwnPage(event))
   return chat(args)
 })
 
@@ -493,7 +533,7 @@ ipcMain.handle('llm-complete', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
-  if (isBuiltin(settings)) return builtinChat({ ...args, model: modelFor(event, args, settings), messages: [{ role: 'user', content: args?.prompt ?? '' }] }, isOwnPage(event))
+  if (isBuiltin(settings)) return builtinChat({ ...args, model: modelFor(event, args, settings), messages: [{ role: 'user', content: args?.prompt ?? '' }], ownOnly: ownDevicesOnly(event, { private: args?.private }) }, isOwnPage(event))
   return complete(args)
 })
 
@@ -726,7 +766,7 @@ ipcMain.handle('llm-chat-stream', async (event, args) => {
   args = await withHelpFor(event, args, settings)
   const controller = new AbortController()
   const own = isOwnPage(event)
-  const stream = isBuiltin(settings) ? builtinChatStream({ ...args, model: modelFor(event, args, settings), plan: isAiChat(event) }, controller.signal, own) : chatStream(args, controller.signal)
+  const stream = isBuiltin(settings) ? builtinChatStream({ ...args, model: modelFor(event, args, settings), plan: isAiChat(event), ownOnly: ownDevicesOnly(event, args) }, controller.signal, own) : chatStream(args, controller.signal)
   return track(event, own ? stream : withWords(stream), controller)
 })
 
@@ -787,25 +827,27 @@ async function webMediaFor () {
 // chat.
 // What to say instead of searching when no model can answer: none here or
 // on the devices that lend, or one only devices that lend nothing now have.
-async function noModelToRun (model) {
-  const plan = await planFor(model)
-  return { text: noModelText(plan), plan }
+// ownOnly: the question stays on the person's own devices (ownDevicesOnly).
+async function noModelToRun (model, { ownOnly = false } = {}) {
+  const plan = await planFor(model, { ownOnly })
+  return { text: noModelText(plan, { ownOnly }), plan }
 }
 
 // The AI mesh's plan for a model, or null when it cannot be made.
-async function planFor (model) {
+async function planFor (model, { ownOnly = false } = {}) {
   try {
     const { aiMeshPlan } = await aiMesh()
-    return await aiMeshPlan(model)
+    return await aiMeshPlan(model, undefined, { ownOnly })
   } catch {
     return null
   }
 }
 
-function noModelText (plan) {
+function noModelText (plan, { ownOnly = false } = {}) {
   if (plan?.ok !== false) return null
   if (plan.cause === 'not-lending') return notLendingText(plan.idle)
-  return plan.reason === 'no-model' && !plan.cause ? NO_MODEL : null
+  if (plan.cause || (plan.reason !== 'no-model' && !(ownOnly && plan.reason === 'unknown-model'))) return null
+  return ownOnly && publicUseOn(settingsManager.settings || {}) ? OWN_ONLY : plan.reason === 'no-model' ? NO_MODEL : null
 }
 
 ipcMain.handle('llm-search-stream', async (event, args) => {
@@ -826,7 +868,10 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   const model = builtin ? modelFor(event, args, settings) : undefined
   // With no model to answer, nothing goes to DuckDuckGo: the chat stops
   // here with what it would say after the search.
-  const ran = builtin ? await noModelToRun(model) : null
+  // A question with files, or with lines from AI memory, stays on the
+  // person's own devices, the search's own short questions to the model too.
+  const ownOnly = builtin && ownDevicesOnly(event, args)
+  const ran = builtin ? await noModelToRun(model, { ownOnly }) : null
   if (ran?.text) return Promise.reject(new Error(ran.text))
   // A small model knows too little to say no search would help: with the
   // globe on, any question it gets is searched (the SDK's webSearch small).
@@ -847,7 +892,7 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
     let text = ''
     let waited = false
     try {
-      for await (const delta of builtinChatStream({ messages, maxTokens, temperature, model, think: false }, signal, true)) {
+      for await (const delta of builtinChatStream({ messages, maxTokens, temperature, model, think: false, ownOnly }, signal, true)) {
         if ('waiting' in delta) {
           waited = !!delta.waiting
           tell?.({ waiting: delta.waiting })
@@ -867,7 +912,7 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
     return text
   }
   const answer = (messages) => builtin
-    ? builtinChatStream({ ...args, messages, model, plan: true }, controller.signal, true)
+    ? builtinChatStream({ ...args, messages, model, plan: true, ownOnly }, controller.signal, true)
     : chatStream({ ...args, messages }, controller.signal)
   const { searchAndAnswer, sourceRoom, fetchText, MAX_LINK_TEXT } = await webSearchFor()
   const messages = Array.isArray(args?.messages) ? args.messages : []
@@ -1074,7 +1119,7 @@ ipcMain.handle('llm-complete-stream', async (event, args) => {
   const controller = new AbortController()
   const iterator = isBuiltin(settings)
     ? (async function * () {
-        for await (const delta of builtinChatStream({ ...args, model: modelFor(event, args, settings), messages: [{ role: 'user', content: args?.prompt ?? '' }] }, controller.signal, false, isOwnPage(event))) {
+        for await (const delta of builtinChatStream({ ...args, model: modelFor(event, args, settings), messages: [{ role: 'user', content: args?.prompt ?? '' }], ownOnly: ownDevicesOnly(event, { private: args?.private }) }, controller.signal, false, isOwnPage(event))) {
           if (delta.content) yield delta.content
         }
       })()

@@ -172,7 +172,11 @@ code.
 The public mesh is off too. With Use public devices when mine can't on, your
 prompts can run on strangers' computers, which read them, and nothing proves
 their answers are honest. A stranger's computer is used only when none of your
-own devices can run the prompt. With Run requests for others on, strangers'
+own devices can run the prompt. A question that carries your files, pictures,
+notes or AI memory never goes to a stranger's computer: with a file or picture
+attached in AI Chat, with something AI memory kept, or asked in P2PMD or
+PeerPad, it runs on your own devices or not at all, and PeerSky says so. With
+Run requests for others on, strangers'
 prompts run on your computer. On the public mesh, strangers see your IP
 address, the kind of computer you have, its memory and graphics, the AI models
 on it and your version of PeerSky, but not its name or anything about its

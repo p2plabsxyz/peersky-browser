@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import fs from 'node:fs'
-import { asksPrivacy, privacyFacts } from '../../src/pages/p2p/ai-chat/privacy.js'
+import { asksPrivacy, keepsOwn, privacyFacts } from '../../src/pages/p2p/ai-chat/privacy.js'
 
 // "How secure are you?" got "I do not store personal data indefinitely or
 // share your information without your explicit consent", as if there were
@@ -41,6 +41,30 @@ describe('AI Chat: questions about privacy and security', function () {
     expect(policy).to.include('PeerSky sends DuckDuckGo the question and a few search words your model writes')
     expect(policy).to.include("gets a small map from OpenStreetMap: PeerSky sends the place's name")
     expect(policy).to.include('With it on, your prompts can run on your other devices in the mesh')
+  })
+
+  it('keeps a question with files, pictures or lines from AI memory off the public mesh', function () {
+    expect(keepsOwn({ files: true })).to.equal(true)
+    expect(keepsOwn({ memory: true })).to.equal(true)
+    expect(keepsOwn({ files: false, memory: false })).to.equal(false)
+    expect(keepsOwn()).to.equal(false)
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    // Marked for PeerSky, which plans it on the person's own devices alone:
+    // a file or picture that went along, or memory that was not left out.
+    expect(page).to.include('if (keepsOwn({ files: request.files, memory: !!memCtx && !request.lean })) args.private = true;')
+    expect(page).to.include('const files = [...taken.values()].some(items => items.length > 0);')
+    // A question PeerSky plans on a stranger's device goes without memory,
+    // and asks the person's other devices for none.
+    expect(page).to.include('const stranger = cleanRoute(info?.route)?.public === true;')
+    expect(page).to.include("const memory  = made || helpOnly || linkOnly || stranger ? { text: '', devices: [] } : await buildMemoryContext(")
+    // And AI Chat says so, where it says the public mesh is on.
+    // In words that say what is true: told what never happens, a small
+    // model said it happens.
+    expect(privacyFacts({ publicMesh: true })).to.include('A question with their files, pictures, notes or AI memory stays on their own devices.')
+    expect(privacyFacts({ publicMesh: true })).to.not.match(/\bnever\b/i)
+    expect(privacyFacts()).to.not.include('stays on their own devices')
+    const policy = fs.readFileSync(new URL('../../PRIVACY.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
+    expect(policy).to.include('A question that carries your files, pictures, notes or AI memory never goes to a stranger')
   })
 
   it('goes with the question only when it asks about privacy', function () {

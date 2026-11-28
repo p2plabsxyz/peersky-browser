@@ -46,8 +46,10 @@ export function planMessages (messages) {
 }
 
 /**
- * A plan request as the worker runs it: the model asked for, and the
- * messages when given. Anything else is dropped.
+ * A plan request as the worker runs it: the model asked for, the messages
+ * when given, and public: false for a question that stays on the person's
+ * own devices. Anything else is dropped: a plan can be kept from the public
+ * mesh here, never sent to it.
  * @param {unknown} spec
  */
 export function planRequest (spec) {
@@ -56,6 +58,7 @@ export function planRequest (spec) {
     if (typeof spec.model === 'string' && spec.model && spec.model.length <= 200) out.model = spec.model
     const messages = planMessages(spec.messages)
     if (messages) out.messages = messages
+    if (spec.public === false) out.public = false
   }
   return out
 }

@@ -34,6 +34,9 @@ describe('AI mesh: a plan asked with a chat\'s messages', function () {
   it('the worker runs only a model and messages, whatever it is sent', function () {
     expect(planRequest({ model: 'auto', messages: [{ role: 'user', content: 'hi' }], contextLength: 1e9, public: true, mode: 'pipeline' }))
       .to.deep.equal({ model: 'auto', messages: [{ role: 'user', content: 'hi' }] })
+    // A plan can be kept from the public mesh, never sent to it.
+    expect(planRequest({ model: 'auto', public: false })).to.deep.equal({ model: 'auto', public: false })
+    for (const open of [true, 'false', 0, null]) expect(planRequest({ model: 'auto', public: open })).to.deep.equal({ model: 'auto' })
     expect(planRequest({ model: 'x'.repeat(201) })).to.deep.equal({})
     expect(planRequest({ model: 7, messages: 'hi' })).to.deep.equal({})
     for (const none of [undefined, null, 'auto', 5, []]) expect(planRequest(none)).to.deep.equal({})
@@ -42,7 +45,7 @@ describe('AI mesh: a plan asked with a chat\'s messages', function () {
   it('goes from PeerSky to the worker and into the plan', function () {
     const mesh = fs.readFileSync(new URL('../../src/llm/mesh.js', import.meta.url), 'utf8')
     const worker = fs.readFileSync(new URL('../../src/llm/mesh-worker.js', import.meta.url), 'utf8')
-    expect(mesh).to.include("export async function aiMeshPlan (model, messages) {\n  const list = planMessages(messages)\n  return call('plan', { model: model || undefined, ...(list && { messages: list }) })")
+    expect(mesh).to.include("export async function aiMeshPlan (model, messages, { ownOnly = false } = {}) {\n  const list = planMessages(messages)\n  return call('plan', { model: model || undefined, ...(list && { messages: list }), ...(ownOnly && { public: false }) })")
     expect(worker).to.include('const plan = mesh.plan(planRequest(args[0]))')
   })
 })

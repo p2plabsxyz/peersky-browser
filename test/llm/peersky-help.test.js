@@ -451,6 +451,6 @@ describe('PeerSky help in AI Chat: the help\'s steps', function () {
     const src = readFileSync(new URL('../../src/llm/index.js', import.meta.url), 'utf8')
     expect(src).to.include("const help = await asksAboutPeersky([{ role: 'user', content: words }]).catch(() => false)")
     const page = readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
-    expect(page).to.include('const memory  = made || helpOnly || linkOnly ?')
+    expect(page).to.include('const memory  = made || helpOnly || linkOnly || stranger ?')
   })
 })

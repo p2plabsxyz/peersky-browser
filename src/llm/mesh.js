@@ -605,9 +605,11 @@ export async function aiMeshModels () {
 // Which model a chat would use and where it would run, for llm-model-info.
 // With the chat's messages, the plan is the one that chat gets: Automatic
 // picks a model by the question (src/llm/plan-request.js).
-export async function aiMeshPlan (model, messages) {
+// ownOnly: planned on the person's own devices alone, as a question that
+// never goes to the public mesh runs (src/llm/index.js ownDevicesOnly).
+export async function aiMeshPlan (model, messages, { ownOnly = false } = {}) {
   const list = planMessages(messages)
-  return call('plan', { model: model || undefined, ...(list && { messages: list }) })
+  return call('plan', { model: model || undefined, ...(list && { messages: list }), ...(ownOnly && { public: false }) })
 }
 
 export async function warmupAiMesh () {
