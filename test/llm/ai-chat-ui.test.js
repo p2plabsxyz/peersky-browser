@@ -599,6 +599,31 @@ describe('AI Chat: the page', function () {
     expect(page).to.include("none.textContent = 'No chats match.';")
   })
 
+  // A tab restored in the background has no width when the box is first
+  // measured: every word wrapped, and the empty box stood 160 pixels tall
+  // until a reload.
+  it('measures the message box again when its width changes, and never while it has none', function () {
+    const at = page.indexOf('function autoResize() {')
+    const code = page.slice(at, page.indexOf('function hasInput() {'))
+    expect(code).to.include("if (!promptBox.clientWidth) return;\n  promptBox.style.height = 'auto';\n  promptBox.style.height = Math.min(promptBox.scrollHeight, 160) + 'px';")
+    expect(code).to.include('new ResizeObserver(() => {\n    const width = promptBox.clientWidth;\n    if (width === promptWidth) return;\n    promptWidth = width;\n    autoResize();\n  }).observe(promptBox);')
+    // Run with a box that has no width, then one that has: only the second sets a height.
+    const box = { clientWidth: 0, scrollHeight: 4000, style: { height: '' } }
+    const observers = []
+    const run = new Function('promptBox', 'ResizeObserver', code.slice(0, code.lastIndexOf('}') + 1) + '\nreturn autoResize;') // eslint-disable-line no-new-func
+    const autoResize = run(box, class { constructor (fn) { observers.push(fn) } observe () {} })
+    autoResize()
+    expect(box.style.height).to.equal('')
+    box.clientWidth = 700
+    box.scrollHeight = 29
+    observers[0]()
+    expect(box.style.height).to.equal('29px')
+    // Its own change of height is no change of width: nothing is measured twice.
+    box.scrollHeight = 999
+    observers[0]()
+    expect(box.style.height).to.equal('29px')
+  })
+
   it('follows an answer down only while the person is at the bottom, with Jump to latest', function () {
     // At the bottom: it follows. New words below change nothing by themselves.
     expect(followAfterScroll(true, { top: 500, lastTop: 500, gap: 0 })).to.equal(true)
