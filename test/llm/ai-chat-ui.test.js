@@ -451,7 +451,8 @@ describe('AI Chat: the page', function () {
   // "bicycle", said only inside a chat called "Planets and bikes", found nothing.
   it('finds a chat by the words in its messages too, not only its title', function () {
     expect(page).to.include('const found = await window.llmMemory.list({ appId: APP_ID, search: q });')
-    expect(page).to.include("item.style.display = q && !title.includes(q) && !inside.has(item.dataset.sessionId) ? 'none' : '';")
+    expect(page).to.include('const hide = q && !title.includes(q) && !inside.has(item.dataset.sessionId);')
+    expect(page).to.include("item.style.display = hide ? 'none' : '';")
     // An answer for an older key press is dropped.
     expect(page).to.include('if (mine !== historyQuery) return;')
   })
