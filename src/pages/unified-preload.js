@@ -1218,6 +1218,9 @@ try {
         chat: (messages, options) => ipcRenderer.invoke('llm-chat', messages, options),
         complete: (prompt, options) => ipcRenderer.invoke('llm-complete', prompt, options)
       },
+      // Export PDF, which shows a Save dialog and writes the file: P2PMD and
+      // AI Chat use it. PeerSky's own P2P apps alone get it, and the main
+      // process checks the caller too (p2p/p2pmd/pdf-export-ipc.js).
       printToPdf: (html, fileName) => ipcRenderer.invoke('p2pmd-print-to-pdf', { html, fileName })
     })
 
@@ -1257,8 +1260,7 @@ try {
         isSupported: () => ipcRenderer.invoke('llm-supported'),
         chat: (messages, options) => ipcRenderer.invoke('llm-chat', messages, options),
         complete: (prompt, options) => ipcRenderer.invoke('llm-complete', prompt, options)
-      },
-      printToPdf: (html, fileName) => ipcRenderer.invoke('p2pmd-print-to-pdf', { html, fileName })
+      }
     })
 
     // Very minimal electronAPI for theme and tabs settings
