@@ -42,6 +42,8 @@ async function loadMemory ({ settings = { llm: { enabled: true, memoryEnabled: t
     '../../src/settings-manager.js': { default: { get settings () { return env.settings } } },
     '../../src/session.js': { getIncognitoSession: () => INCOGNITO },
     '../../src/llm/chat-store-ipc.js': { aiChatStore: () => chatStore },
+    // AI Chat's agents: what memory's clear asks of their store.
+    '../../src/llm/agents/home.js': { agentStore: () => ({ clearMemory: async () => { chats.push('agents') } }) },
     // This instance, so the test's safe storage is the one it locks with.
     '../../src/backup/sealed-file.js': { ...sealedFile },
     '../../src/llm/mesh.js': { aiMeshAskMemory: async (question) => { env.asked.push(question); return ask(question) } }
@@ -96,7 +98,10 @@ describe('the AI memory', function () {
     await call('peersky://p2p/ai-chat/', 'llm-memory-clear', { appId: 'p2pmd' })
     await call('peersky://p2p/ai-chat/', 'llm-memory-clear', { appId: 'ai-chat' })
     await call('peersky://settings/', 'llm-memory-clear', {})
-    expect(call.env.chats).to.deep.equal(['delete chat1', 'clear', 'clear'])
+    // Clear memory, for AI Chat or for everything, also clears what its
+    // agents keep: their chats, saved runs and what each remembers. One
+    // chat deleted, or another app's memory cleared, leaves them alone.
+    expect(call.env.chats).to.deep.equal(['delete chat1', 'clear', 'agents', 'clear', 'agents'])
   })
 
   it('says when memory was last cleared, so P2PMD and PeerPad drop what Local AI kept in their own storage', async function () {

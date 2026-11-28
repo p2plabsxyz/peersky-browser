@@ -139,6 +139,34 @@ PeerTunes (peersky://p2p/peertunes/) is a music player for your own music, with 
 - The ghost button ("Incognito chat") at the top of a new chat starts a chat that is not saved.
 - The paperclip ("Attach files") adds pictures, PDFs, text and Office files. "Export PDF" saves the chat.
 
+## AI Chat: agents, what they are
+
+An agent is a helper you make for a job you come back to, like keeping a reading list or looking things up. It keeps its instructions, reads the notes, files and links you give it, and can search the web, read pages, read and write your P2PMD notes and open tabs. It asks before it changes anything. Agents are in AI Chat's list, under "Agents", above the chats. Researcher and Notes helper are there to start with. Agents run on your own devices and never use the public mesh.
+
+## AI Chat: make an agent (create an agent)
+
+1. Open AI Chat (peersky://p2p/ai-chat/).
+2. Press the plus next to "Agents". Its name is "New agent".
+3. Give it a name and a picture, and write its instructions: what it is for, how it should answer, what it should never do.
+4. Under "What it knows", add notes, files, links or a drive it can read.
+5. Under "What it may do", turn on what it needs: "Search the web", "Read web pages", "Read your notes", "Write your notes", "Open tabs".
+6. Pick its model ("Auto" is fine), add starters if you like, and press "Save".
+7. Send it a message. Its chats stay under it in the list.
+
+To make one from a chat you already had: the three dots on that chat, then "Make an agent from this chat". Check what it filled in and press "Save".
+
+## AI Chat: edit, share or delete an agent
+
+- Edit: the gear next to the agent's name, or the three dots on the agent, then "Edit agent". Change anything and press "Save".
+- Forget what it remembers: in the editor, under "Memory", press "Forget".
+- Share: the three dots on the agent, then "Share", then "Copy invite". The invite carries its name, picture, instructions, what it may do, starters and answer style. It never carries memory, notes, files or chats.
+- Add one someone sent you: "Add from an invite" under the agents, paste the invite, read what it will be able to do, and press "Add agent". Every change it makes will ask you first.
+- Delete: the three dots on the agent, then "Delete agent". Its chats and what it remembers go with it.
+
+## AI Chat: an agent asks before it changes anything (Allow, Don't allow)
+
+When an agent wants to write a note or open a tab, it stops and asks in the chat. The card shows the whole change: the note's name, whether it makes the note, adds to it or replaces it, and all of the text, or the whole address of the tab. Press "Allow" to let it, or "Don't allow" to say no. If you say no, the agent carries on without it. Reading never asks. With "Don't ask for notes it made" on, in the editor under "Write your notes", it adds to notes it made itself without asking; anything else still asks.
+
 ## AI mesh: connect your devices
 
 The AI mesh lets your own computers and phones use each other's models, connected directly and encrypted.

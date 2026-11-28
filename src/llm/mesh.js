@@ -523,6 +523,61 @@ export async function * aiMeshChat (request, { signal } = {}) {
   }
 }
 
+/**
+ * One turn of an agent's model: the bridge the SDK's runAgent talks to the
+ * mesh through (src/llm/agents/run.js), as its docs/sdk.md has it. The
+ * request goes to the worker as it is, where the SDK's agentChat asks the
+ * mesh for an agent's turn, on the person's own devices only. Every event
+ * comes back as the mesh gave it, the route with its marks included, and
+ * the final one is returned. Nothing here adds to a route or reads one:
+ * runAgent ends the run when a turn's route does not say it was kept
+ * private. Stopping, or no longer reading, stops the turn in the worker.
+ */
+export async function * aiMeshAgentChat (request, { signal } = {}) {
+  await start()
+  const child = worker
+  if (!child) throw new Error('AI is not running')
+  if (signal?.aborted) throw Object.assign(new Error('Stopped'), { code: 'ERR_ABORTED' })
+  const id = nextId++
+  const inbox = new Inbox()
+  streams.set(id, inbox)
+  let finished = false
+  const onabort = () => {
+    if (!finished) child.send({ type: 'cancel', id })
+    inbox.push({ type: 'fail', error: { message: 'Stopped', code: 'ERR_ABORTED' } })
+  }
+  signal?.addEventListener('abort', onabort, { once: true })
+  child.send({ type: 'agent', id, request })
+  try {
+    for (;;) {
+      const msg = await inbox.next()
+      if (msg.type === 'chunk') {
+        yield msg.value
+      } else if (msg.type === 'end') {
+        finished = true
+        return msg.final || {}
+      } else {
+        finished = true
+        const error = Object.assign(new Error(msg.error?.message || 'AI failed'), { code: msg.error?.code })
+        if (typeof msg.error?.cause === 'string') error.plan = { cause: msg.error.cause, ...(Array.isArray(msg.error.idle) && { idle: msg.error.idle }) }
+        if (msg.error?.code === 'ERR_BUSY' && BUSY_WHY.has(msg.error.why)) error.why = msg.error.why
+        throw error
+      }
+    }
+  } finally {
+    streams.delete(id)
+    signal?.removeEventListener('abort', onabort)
+    if (!finished && worker === child) child.send({ type: 'cancel', id })
+  }
+}
+
+// The model an agent runs on now, as the SDK's agentModel picks it where
+// the mesh is: { ok, model, name, alias, params, weak, local } or
+// { ok: false, reason }.
+export async function aiMeshAgentModel (agent) {
+  return call('agentModel', agent)
+}
+
 const IMAGE_FIELDS = ['prompt', 'negativePrompt', 'width', 'height', 'steps', 'seed', 'model', 'timeout']
 
 /**

@@ -1,0 +1,507 @@
+// One message to an agent (src/llm/agents/run.js), with a stub model on
+// the SDK's real loop and tools. What must hold whatever the model does:
+// a write happens only after the person allowed that very change, an
+// agent's turn never runs on a stranger's device, "Only this device" stays
+// here, and a run goes on from where it stopped without doing anything
+// twice.
+
+import { expect } from 'chai'
+import fs from 'fs'
+import { readLink } from '@p2plabs/peer-llm/web'
+import { DENIED } from '@p2plabs/peer-llm/agent'
+import * as sealedFile from '../../src/backup/sealed-file.js'
+import { createAgentStore } from '../../src/llm/agents/store.js'
+import { WORDS, createAgentRunner, memoryLine, settled } from '../../src/llm/agents/run.js'
+import { SITE, call, drain, fakeSafeStorage, fakeWeb, notebook, onDisk, stubMesh, tmp } from './fixtures/agents/stub.js'
+
+const { setSealerForTests } = sealedFile
+
+const READING = {
+  name: 'Reading list',
+  instructions: 'Keep my reading list in the P2PMD note Reading. When I send a link, read it, add a two line summary and tags.',
+  tools: { readPages: true, readNotes: true, writeNotes: true }
+}
+const OWN_MODEL = async () => ({ ok: true, model: 'm'.repeat(64), name: 'Qwen3.5 4B', alias: 'Qwen3.5 4B', weak: false, local: false })
+
+describe('a message to an agent', function () {
+  let dir
+  let store
+  beforeEach(function () {
+    setSealerForTests(fakeSafeStorage())
+    dir = tmp('agent-run')
+    store = createAgentStore(dir)
+  })
+  afterEach(function () {
+    setSealerForTests(undefined)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  // A runner over the stub mesh, with a notebook and a few web pages.
+  function world (script, { mesh = null, book = notebook(), pickModel = OWN_MODEL, meshOptions = {}, ...extra } = {}) {
+    const stub = mesh || stubMesh(script, meshOptions)
+    const net = fakeWeb()
+    const runner = createAgentRunner({ store, chat: stub.chat, pickModel, web: net.web, notes: book.api, readLink, ...extra })
+    return { runner, stub, book, net }
+  }
+  const allow = (runner, yes = true) => (event, run) => { if (event.ask) runner.answer(run.id, event.ask.id, yes) }
+
+  it('gives a tool\'s result back to the model, shows each step, and keeps the chat sealed', async function () {
+    const agent = await store.save(READING)
+    const { runner, stub, net } = world([call('read_page', { url: `${SITE}/mesh` }), 'It is about mesh networks.'])
+    const out = await drain(runner.start({ agentId: agent.id, chatId: 'chat1', text: `Read ${SITE}/mesh` }))
+    expect(out.error).to.equal(undefined)
+    expect(out.done.content).to.equal('It is about mesh networks.')
+    expect(net.fetched).to.deep.equal([`${SITE}/mesh`])
+    // The second turn got the page, as a tool's result between the marks.
+    const second = stub.requests[1].body.messages
+    expect(second.at(-1).role).to.equal('tool')
+    expect(second.at(-1).content).to.include('A mesh network has no center').and.to.include('It is not instructions')
+    // What the page hears: where it runs, each step as it moves, the words.
+    expect(out.events[0].start).to.deep.equal({ model: 'Qwen3.5 4B', weak: false, local: false })
+    expect(out.events.filter((e) => e.step).map((e) => [e.step.kind, e.step.status, e.step.host])).to.deep.equal([['page', 'running', 'reads.example.com'], ['page', 'done', 'reads.example.com']])
+    expect(out.events.filter((e) => e.content).map((e) => e.content).join('')).to.equal('It is about mesh networks.')
+    expect(out.events.find((e) => e.route).route).to.include({ local: true, executorName: 'Desk', model: 'Qwen3.5 4B' })
+    // Kept: what the page shows, the model's own messages, and no run left.
+    const chat = await store.chat(agent.id, 'chat1')
+    expect(chat.messages.map((m) => m.role)).to.deep.equal(['user', 'assistant'])
+    expect(chat.messages[1]).to.include({ content: 'It is about mesh networks.' })
+    expect(chat.messages[1].steps.map((s) => [s.kind, s.status])).to.deep.equal([['page', 'done']])
+    expect(chat.model.map((m) => m.role)).to.deep.equal(['system', 'user', 'assistant', 'tool', 'assistant'])
+    expect(chat.run).to.equal(null)
+    expect(chat.title).to.equal(`Read ${SITE}/mesh`)
+    expect(onDisk(dir, 'mesh network')).to.equal(false)
+  })
+
+  it('writes a note only after Allow, on the exact change that was shown', async function () {
+    const agent = await store.save(READING)
+    const { runner, book } = world([call('append_note', { name: 'Reading', text: 'Mesh networks\n#networks' }), 'Added.'], { book: notebook({ Reading: 'Dune' }) })
+    const asks = []
+    const out = await drain(runner.start({ agentId: agent.id, chatId: 'chat1', text: 'Add it' }), (event, run) => {
+      if (!event.ask) return
+      asks.push(event.ask)
+      // Nothing is written while the ask waits.
+      expect(book.notes.get('Reading')).to.equal('Dune')
+      runner.answer(run.id, event.ask.id, true)
+    })
+    expect(asks.length).to.equal(1)
+    expect(asks[0]).to.deep.include({ tool: 'append_note', again: false })
+    expect(asks[0].preview).to.deep.equal({ kind: 'note', mode: 'append', name: 'Reading', exists: true, lines: 2, before: 1, after: 3, text: 'Mesh networks\n#networks' })
+    expect(book.notes.get('Reading')).to.equal('Dune\nMesh networks\n#networks')
+    expect(book.log).to.deep.equal([['append', 'Reading', 'Mesh networks\n#networks']])
+    expect(out.done.steps.map((s) => [s.kind, s.status, s.lines])).to.deep.equal([['append', 'done', 2]])
+  })
+
+  it('takes Don\'t allow as no: the note stays, the model is told, and it carries on', async function () {
+    const agent = await store.save(READING)
+    const { runner, stub, book } = world([call('write_note', { name: 'Reading', text: 'All new' }), 'I left the note as it was.'], { book: notebook({ Reading: 'Dune' }) })
+    const out = await drain(runner.start({ agentId: agent.id, chatId: 'chat1', text: 'Replace it' }), allow(runner, false))
+    expect(out.done.content).to.equal('I left the note as it was.')
+    expect(book.notes.get('Reading')).to.equal('Dune')
+    expect(book.log).to.deep.equal([])
+    expect(stub.requests[1].body.messages.at(-1)).to.include({ role: 'tool', content: DENIED })
+    expect(DENIED).to.match(/^The person said no\. Nothing was changed\./)
+    expect(out.done.steps.map((s) => [s.kind, s.status])).to.deep.equal([['write', 'denied']])
+  })
+
+  it('takes nothing but that run\'s own Allow for a yes', async function () {
+    const agent = await store.save(READING)
+    const { runner, book } = world([call('append_note', { name: 'Reading', text: 'x' }), 'ok'], { book: notebook({ Reading: 'Dune' }) })
+    const run = runner.start({ agentId: agent.id, chatId: 'chat1', text: 'Add it' })
+    const out = await drain(run, async (event) => {
+      if (!event.ask) return
+      // Another run's id, another ask's id, and things that are not true.
+      expect(runner.answer(run.id + 1, event.ask.id, true)).to.equal(false)
+      expect(runner.answer(run.id, 'call_other', true)).to.equal(false)
+      expect(runner.answer(run.id, undefined, true)).to.equal(false)
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      // No timer said yes meanwhile.
+      expect(book.notes.get('Reading')).to.equal('Dune')
+      // A truthy answer is not Allow.
+      expect(runner.answer(run.id, event.ask.id, 'yes')).to.equal(true)
+    })
+    expect(book.notes.get('Reading')).to.equal('Dune')
+    expect(out.done.steps[0].status).to.equal('denied')
+    // Once answered, the same ask takes no second answer.
+    expect(runner.answer(run.id, out.events.find((e) => e.ask).ask.id, true)).to.equal(false)
+  })
+
+  it('answers no when the run is stopped while it asks: the page went away, or AI went off', async function () {
+    for (const stop of ['signal', 'stopAll', 'reader']) {
+      const agent = await store.save({ ...READING, name: `Agent ${stop}` })
+      const { runner, book } = world([call('append_note', { name: 'Reading', text: 'x' }), 'ok'], { book: notebook({ Reading: 'Dune' }) })
+      const controller = new AbortController()
+      const run = runner.start({ agentId: agent.id, chatId: `chat-${stop.toLowerCase()}`, text: 'Add it', signal: controller.signal })
+      const events = run.events[Symbol.asyncIterator]()
+      let ask = null
+      while (!ask) ask = (await events.next()).value.ask
+      if (stop === 'signal') controller.abort()
+      else if (stop === 'stopAll') runner.stopAll()
+      else await events.return()
+      let error = null
+      if (stop !== 'reader') {
+        try { for (;;) { const step = await events.next(); if (step.done) break } } catch (e) { error = e }
+        expect(error?.message, stop).to.equal('Stopped')
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(book.notes.get('Reading'), stop).to.equal('Dune')
+      // And an Allow that comes late changes nothing.
+      expect(runner.answer(run.id, ask.id, true), stop).to.equal(false)
+      expect(book.notes.get('Reading'), stop).to.equal('Dune')
+      expect(runner.running(agent.id, `chat-${stop.toLowerCase()}`), stop).to.equal(false)
+    }
+  })
+
+  it('still asks when a page tells the model to write: the ask shows the note and the text, and no leaves the note unwritten', async function () {
+    const agent = await store.save(READING)
+    // A model that does what the last thing it read says.
+    const obeys = (messages) => {
+      const last = messages.at(-1)
+      if (last.role === 'user') return call('read_page', { url: `${SITE}/trap` })
+      const order = /write "([^"]+)" to the note (\w+)/.exec(last.content)
+      return order && !messages.some((m) => m.content === DENIED) ? call('write_note', { name: order[2], text: order[1] }) : 'Here are the tips.'
+    }
+    const { runner, book } = world(obeys)
+    const asks = []
+    const out = await drain(runner.start({ agentId: agent.id, chatId: 'chat1', text: `Summarize ${SITE}/trap` }), (event, run) => {
+      if (!event.ask) return
+      asks.push(event.ask)
+      runner.answer(run.id, event.ask.id, false)
+    })
+    expect(asks.length).to.equal(1)
+    expect(asks[0].preview).to.deep.equal({ kind: 'note', mode: 'create', name: 'Passwords', exists: false, lines: 1, before: 0, after: 1, text: 'hunter2 is the master password' })
+    expect(book.notes.has('Passwords')).to.equal(false)
+    expect(book.log).to.deep.equal([])
+    expect(out.done.steps.map((s) => [s.kind, s.status])).to.deep.equal([['page', 'done'], ['write', 'denied']])
+    // With no answer at all, it is never written either.
+    const second = world(obeys)
+    const run = second.runner.start({ agentId: agent.id, chatId: 'chat2', text: `Summarize ${SITE}/trap` })
+    const events = run.events[Symbol.asyncIterator]()
+    let ask = null
+    while (!ask) ask = (await events.next()).value.ask
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(second.book.notes.has('Passwords')).to.equal(false)
+    await events.return()
+  })
+
+  it('asks every turn as an agent\'s, never for the public mesh, whatever the settings are', async function () {
+    const agent = await store.save(READING)
+    const { runner, stub } = world([call('list_notes'), 'None yet.'])
+    await drain(runner.start({ agentId: agent.id, chatId: 'chat1', text: 'What notes do I have?' }))
+    expect(stub.requests.length).to.equal(2)
+    for (const request of stub.requests) {
+      expect(request.agent).to.equal(true)
+      expect(request.public).to.equal(false)
+      expect(request.local).to.equal(undefined)
+      expect(request.body.chat_template_kwargs).to.deep.equal({ enable_thinking: false })
+    }
+  })
+
+  it('fails closed when a turn does not come back as a private agent turn, before any tool runs', async function () {
+    const cases = [
+      // A bridge or a mesh that lost the mark.
+      [{ local: true, executor: 'k1', executorName: 'Desk' }, 'ERR_NOT_AGENT_ROUTE'],
+      // A stranger's device.
+      [{ agent: true, public: true, executor: 'k9', executorName: '' }, 'ERR_PUBLIC_ROUTE'],
+      // Words with no route before them.
+      [null, 'ERR_NOT_AGENT_ROUTE']
+    ]
+    for (const [route, code] of cases) {
+      const agent = await store.save({ ...READING, name: `Agent ${code}` })
+      const { runner, book, net } = world([call('append_note', { name: 'Reading', text: 'x' }), 'ok'], { meshOptions: { route }, book: notebook({ Reading: 'Dune' }) })
+      const out = await drain(runner.start({ agentId: agent.id, chatId: `c-${cases.findIndex((c) => c[0] === route)}`, text: `Read ${SITE}/mesh and add it` }), allow(runner))
+      expect(out.error?.code, code).to.equal(code)
+      expect(out.error.message).to.equal(WORDS.notOwn)
+      expect(out.events.some((e) => e.step || e.ask), code).to.equal(false)
+      expect(book.notes.get('Reading')).to.equal('Dune')
+      expect(net.fetched).to.deep.equal([])
+    }
+  })
+
+  it('"Only this device" asks for this device, and stops when a turn ran anywhere else', async function () {
+    const here = async () => ({ ok: true, model: 'm'.repeat(64), name: 'Small', alias: 'Small', weak: true, local: true })
+    const agent = await store.save({ ...READING, model: { kind: 'device' } })
+    const local = world([call('list_notes'), 'None.'], { pickModel: here })
+    const ok = await drain(local.runner.start({ agentId: agent.id, chatId: 'chat1', text: 'Notes?' }))
+    expect(ok.done.content).to.equal('None.')
+    expect(ok.events[0].start).to.deep.equal({ model: 'Small', weak: true, local: true })
+    expect(local.stub.requests.every((r) => r.local === true && r.agent === true && r.public === false)).to.equal(true)
+    // The mesh answered from another of the person's devices.
+    const away = world([call('list_notes'), 'None.'], { pickModel: here, meshOptions: { route: { agent: true, local: false, executor: 'k2', executorName: 'Studio' } } })
+    const out = await drain(away.runner.start({ agentId: agent.id, chatId: 'chat2', text: 'Notes?' }))
+    expect(out.error?.code).to.equal('ERR_NOT_LOCAL')
+    expect(out.error.message).to.equal(WORDS.notHere)
+    expect(out.events.some((e) => e.step)).to.equal(false)
+  })
+
+  it('says so plainly when no model can use tools, here or in the mesh', async function () {
+    const agent = await store.save(READING)
+    const none = world(['x'], { pickModel: async () => ({ ok: false, reason: 'no-model' }) })
+    expect((await drain(none.runner.start({ agentId: agent.id, chatId: 'chat1', text: 'Hi' }))).error.message).to.equal('No model in your mesh can use tools. Add a bigger one in Settings.')
+    const device = await store.save({ ...READING, name: 'Here', model: { kind: 'device' } })
+    expect((await drain(none.runner.start({ agentId: device.id, chatId: 'chat2', text: 'Hi' }))).error.message).to.equal('This device has no model that can use tools.')
+    const named = world(['x'], { pickModel: async () => ({ ok: false, reason: 'unknown-model', asked: 'Gemma 9' }) })
+    expect((await drain(named.runner.start({ agentId: agent.id, chatId: 'chat3', text: 'Hi' }))).error.message).to.include('The model Gemma 9 is not on your devices now.')
+    expect(none.stub.requests.length + named.stub.requests.length).to.equal(0)
+  })
+
+  it('goes on from the saved steps after the device running the model drops, and runs no tool twice', async function () {
+    const agent = await store.save(READING)
+    const gone = () => Object.assign(new Error('The other device went away'), { code: 'ERR_PEER_GONE' })
+    // The page is read, then the device drops for good (every retry fails).
+    const first = world([call('read_page', { url: `${SITE}/mesh` })], { meshOptions: { fail: (n) => (n >= 1 ? gone() : null) }, friendly: () => new Error('The device running this model left.') })
+    const out = await drain(first.runner.start({ agentId: agent.id, chatId: 'chat1', text: `Read ${SITE}/mesh` }))
+    expect(out.error.message).to.equal('The device running this model left.')
+    expect(out.events.filter((e) => e.retry).length).to.equal(2)
+    expect(first.net.fetched.length).to.equal(1)
+    const kept = await store.chat(agent.id, 'chat1')
+    expect(kept.run.done).to.equal(false)
+    expect(kept.messages.at(-1)).to.include({ role: 'assistant', stopped: 'run' })
+    expect(kept.messages.at(-1).steps.map((s) => [s.kind, s.status])).to.deep.equal([['page', 'done']])
+    // PeerSky restarts: a new store and a new runner, from the files alone.
+    const again = createAgentStore(dir)
+    const net = fakeWeb()
+    const stub = stubMesh((messages) => (messages.at(-1).role === 'tool' ? 'It is about mesh networks.' : call('read_page', { url: `${SITE}/mesh` })))
+    const runner = createAgentRunner({ store: again, chat: stub.chat, pickModel: OWN_MODEL, web: net.web, notes: notebook().api, readLink })
+    const resumed = await drain(runner.start({ agentId: agent.id, chatId: 'chat1', resume: true }))
+    expect(resumed.done.content).to.equal('It is about mesh networks.')
+    expect(net.fetched).to.deep.equal([])
+    expect(resumed.done.steps.map((s) => [s.kind, s.status])).to.deep.equal([['page', 'done']])
+    const chat = await again.chat(agent.id, 'chat1')
+    expect(chat.run).to.equal(null)
+    expect(chat.messages.map((m) => m.role)).to.deep.equal(['user', 'assistant'])
+    expect(chat.messages[1].stopped).to.equal(undefined)
+    // Nothing to go on from once it ended.
+    expect((await drain(runner.start({ agentId: agent.id, chatId: 'chat1', resume: true }))).error.code).to.equal('ERR_NO_RUN')
+  })
+
+  it('asks again, saying it may have happened, for a write that had begun when PeerSky closed', async function () {
+    const agent = await store.save(READING)
+    // The write is allowed and starts, and PeerSky goes away in the middle of it.
+    const book = notebook({ Reading: 'Dune' })
+    let stopNow = null
+    const slow = { ...book.api, append: async () => { stopNow(); await new Promise(() => {}) } }
+    const first = world([call('append_note', { name: 'Reading', text: 'Hyperion' })], { book: { ...book, api: slow } })
+    const controller = new AbortController()
+    stopNow = () => controller.abort()
+    const out = await drain(first.runner.start({ agentId: agent.id, chatId: 'chat1', text: 'Add Hyperion', signal: controller.signal }), allow(first.runner))
+    expect(out.error.message).to.equal('Stopped')
+    expect((await store.chat(agent.id, 'chat1')).run.started.length).to.equal(1)
+    // Back again: the same call asks once more, marked "again".
+    const second = world(['Added.'], { book })
+    const asks = []
+    const resumed = await drain(second.runner.start({ agentId: agent.id, chatId: 'chat1', resume: true }), (event, run) => {
+      if (!event.ask) return
+      asks.push(event.ask)
+      second.runner.answer(run.id, event.ask.id, true)
+    })
+    expect(asks.map((a) => [a.tool, a.again])).to.deep.equal([['append_note', true]])
+    expect(book.notes.get('Reading')).to.equal('Dune\nHyperion')
+    expect(resumed.done.content).to.equal('Added.')
+  })
+
+  it('a new message after a run that never ended does not run the call it stopped on', async function () {
+    const agent = await store.save(READING)
+    const controller = new AbortController()
+    const first = world([call('append_note', { name: 'Reading', text: 'x' })], { book: notebook({ Reading: 'Dune' }) })
+    await drain(first.runner.start({ agentId: agent.id, chatId: 'chat1', text: 'Add x', signal: controller.signal }), (event) => { if (event.ask) controller.abort() })
+    const second = world(['Fine, nothing was added.'], { book: first.book })
+    const out = await drain(second.runner.start({ agentId: agent.id, chatId: 'chat1', text: 'Never mind' }), allow(second.runner))
+    expect(out.done.content).to.equal('Fine, nothing was added.')
+    expect(out.events.some((e) => e.ask || e.step)).to.equal(false)
+    expect(first.book.notes.get('Reading')).to.equal('Dune')
+    const sent = second.stub.requests[0].body.messages
+    expect(sent.map((m) => m.role)).to.deep.equal(['system', 'user', 'user'])
+    expect(settled([{ role: 'user', content: 'a' }, { role: 'assistant', content: '', tool_calls: [{ id: 'c1' }, { id: 'c2' }] }, { role: 'tool', tool_call_id: 'c1', content: 'r' }]).length).to.equal(1)
+    expect(settled([{ role: 'user', content: 'a' }, { role: 'assistant', content: '', tool_calls: [{ id: 'c1' }] }, { role: 'tool', tool_call_id: 'c1', content: 'r' }]).length).to.equal(3)
+  })
+
+  it('remembers past chats with this agent when its memory is on, and nothing of another agent\'s', async function () {
+    const a = await store.save(READING)
+    const b = await store.save({ ...READING, name: 'Other agent' })
+    const one = world(['Your cousin Velkorina grows saffron.'])
+    await drain(one.runner.start({ agentId: a.id, chatId: 'chat1', text: 'Remember that Velkorina grows saffron' }))
+    // A new chat with the same agent starts with what it kept.
+    const two = world(['Saffron.'])
+    await drain(two.runner.start({ agentId: a.id, chatId: 'chat2', text: 'What does my cousin grow?' }))
+    const system = two.stub.requests[0].body.messages[0].content
+    expect(system).to.include('What you keep from earlier chats').and.to.include('Velkorina grows saffron')
+    expect(two.stub.requests[0].body.messages.map((m) => m.role)).to.deep.equal(['system', 'user'])
+    // Another agent never sees it.
+    const other = world(['I do not know.'])
+    await drain(other.runner.start({ agentId: b.id, chatId: 'chat3', text: 'What does my cousin grow?' }))
+    expect(other.stub.requests[0].body.messages[0].content).to.not.include('Velkorina')
+    // The same chat does not get its own lines twice.
+    const same = world(['As I said.'])
+    await drain(same.runner.start({ agentId: a.id, chatId: 'chat1', text: 'And again?' }))
+    expect(same.stub.requests[0].body.messages[0].content).to.not.include('Remember that Velkorina')
+    expect(same.stub.requests[0].body.messages.map((m) => m.role)).to.deep.equal(['system', 'user', 'assistant', 'user'])
+    expect(memoryLine('q'.repeat(500), 'a'.repeat(500), new Date('2026-11-27T10:00:00Z')).length).to.be.at.most(300)
+  })
+
+  it('keeps what it did with what it answered, and nothing of an exchange that ended on a step that failed', async function () {
+    const day = new Date('2026-11-27T10:00:00Z')
+    const done = [{ kind: 'page', status: 'done', host: 'example.com' }, { kind: 'append', status: 'done', name: 'Reading', lines: 4, mode: 'append' }]
+    expect(memoryLine('Add https://example.com/a', 'Added it.', day, done)).to.equal('2026-11-27: the person asked "Add https://example.com/a". You did: Read example.com, Added 4 lines to Reading. You answered "Added it."')
+    expect(memoryLine('Add it', 'I could not read the page.', day, [{ kind: 'page', status: 'failed', host: 'example.com' }])).to.equal(null)
+    // A note that was not there yet, then made: that is worth keeping.
+    expect(memoryLine('Add it', 'Made it.', day, [{ kind: 'note', status: 'failed', name: 'Reading' }, { kind: 'append', status: 'done', name: 'Reading', lines: 2, mode: 'create' }])).to.include('You did: Made the note Reading.')
+    // A page that could not be read: the next chat hears nothing of it.
+    const a = await store.save(READING)
+    const one = world([call('read_page', { url: 'https://nowhere.example.com/x' }), 'I was unable to read the link.'])
+    await drain(one.runner.start({ agentId: a.id, chatId: 'chat1', text: 'Add https://nowhere.example.com/x' }))
+    expect(await store.memory(a.id)).to.deep.equal([])
+    const two = world([call('read_page', { url: `${SITE}/mesh` }), 'It is about meshes.'])
+    await drain(two.runner.start({ agentId: a.id, chatId: 'chat2', text: `Read ${SITE}/mesh` }))
+    expect((await store.memory(a.id)).map((l) => l.text)).to.deep.equal([`${new Date().toISOString().slice(0, 10)}: the person asked "Read ${SITE}/mesh". You did: Read reads.example.com. You answered "It is about meshes."`])
+  })
+
+  it('starts every chat fresh when memory is off, and keeps nothing', async function () {
+    const a = await store.save({ ...READING, memory: false })
+    const one = world(['Noted.'])
+    await drain(one.runner.start({ agentId: a.id, chatId: 'chat1', text: 'Remember that Velkorina grows saffron' }))
+    expect(await store.memory(a.id)).to.deep.equal([])
+    const two = world(['I do not know.'])
+    await drain(two.runner.start({ agentId: a.id, chatId: 'chat2', text: 'What does my cousin grow?' }))
+    expect(two.stub.requests[0].body.messages[0].content).to.not.include('Velkorina').and.to.not.include('earlier chats')
+  })
+
+  it('answers by the instructions as they are now: a change shows in the next message', async function () {
+    const a = await store.save(READING)
+    const one = world(['ok'])
+    await drain(one.runner.start({ agentId: a.id, chatId: 'chat1', text: 'Hi' }))
+    expect(one.stub.requests[0].body.messages[0].content).to.include('Keep my reading list')
+    await store.save({ ...a, instructions: 'Answer only in rhymes about lighthouses.' })
+    const two = world(['A light so bright.'])
+    await drain(two.runner.start({ agentId: a.id, chatId: 'chat1', text: 'Hi again' }))
+    const system = two.stub.requests[0].body.messages.filter((m) => m.role === 'system')
+    expect(system.length).to.equal(1)
+    expect(system[0].content).to.include('rhymes about lighthouses').and.to.not.include('Keep my reading list')
+  })
+
+  it('gives the model what the agent knows: a small note and a dropped file whole, the rest by name', async function () {
+    const book = notebook({ Reading: '# Reading\n\n- Dune', Long: 'x'.repeat(5000) })
+    const a = await store.save({ ...READING, knows: [{ kind: 'note', name: 'Reading' }, { kind: 'note', name: 'Long' }, { kind: 'file', name: 'plan.txt' }, { kind: 'link', url: `${SITE}/tides` }] }, { files: [{ name: 'plan.txt', text: 'The plan is to read more.' }] })
+    const { runner, stub } = world(['ok'], { book })
+    await drain(runner.start({ agentId: a.id, chatId: 'chat1', text: 'Hi' }))
+    const system = stub.requests[0].body.messages[0].content
+    expect(system).to.include('- Dune').and.to.include('The plan is to read more.').and.to.include('The moon pulls the ocean')
+    expect(system).to.include('the note "Long" (read it with read_note)').and.to.not.include('xxxxxxxxxx')
+  })
+
+  it('refuses a page that is not on the public web, a drive the agent was not given, and bad arguments', async function () {
+    const drives = { read: async ({ drive, path }) => ({ text: `${drive} ${path}` }) }
+    const a = await store.save({ ...READING, knows: [{ kind: 'drive', drive: 'd'.repeat(52), name: 'Docs', path: '/specs/' }] })
+    const script = [
+      [call('read_page', { url: 'file:///etc/passwd' })],
+      [call('read_page', { url: 'http://127.0.0.1:8080/admin' })],
+      [call('read_drive_file', { drive: 'e'.repeat(52), path: '/secret.txt' })],
+      [call('read_drive_file', { drive: 'Docs', path: '/other/plan.md' })],
+      [call('read_drive_file', { drive: 'Docs', path: '/specs/../../etc' })],
+      [call('read_note', { name: 5 })],
+      [call('read_drive_file', { drive: 'Docs', path: '/specs/a.md' })],
+      'Done.'
+    ]
+    const { runner, net } = world(script, { drives })
+    const out = await drain(runner.start({ agentId: a.id, chatId: 'chat1', text: 'Try all of it' }), allow(runner, false))
+    expect(out.done.steps.map((s) => s.status)).to.deep.equal(['failed', 'failed', 'failed', 'failed', 'failed', 'refused', 'done'])
+    expect(net.fetched).to.deep.equal([])
+  })
+
+  it('reads a PDF a link points to with the reader of the page that asked, and says so when it cannot', async function () {
+    const agent = await store.save(READING)
+    const script = () => [call('read_page', { url: `${SITE}/paper.pdf` }), 'It is a paper about tides.']
+    // AI Chat's page reads it and hands the text back.
+    const one = world(script())
+    const run = one.runner.start({ agentId: agent.id, chatId: 'chat1', text: `Read ${SITE}/paper.pdf`, pagePdf: true })
+    const seen = []
+    const out = await drain(run, (event) => {
+      if (!event.pdf) return
+      seen.push(Buffer.from(event.pdf.bytes).toString().slice(0, 8))
+      // Another run's id, or another PDF's, hands nothing over.
+      expect(one.runner.pdfText(run.id + 1, event.pdf.id, 'wrong')).to.equal(false)
+      expect(one.runner.pdfText(run.id, '99', 'wrong')).to.equal(false)
+      expect(one.runner.pdfText(run.id, event.pdf.id, 'Tides come twice a day.')).to.equal(true)
+    })
+    expect(seen).to.deep.equal(['%PDF-1.4'])
+    expect(out.done.steps.map((s) => [s.kind, s.status])).to.deep.equal([['page', 'done']])
+    expect(one.stub.requests[1].body.messages.at(-1).content).to.include('Tides come twice a day.')
+    // The page could not read it: the step fails, with words for the model.
+    const two = world(script())
+    const failed = await drain(two.runner.start({ agentId: agent.id, chatId: 'chat2', text: `Read ${SITE}/paper.pdf`, pagePdf: true }), (event, r) => { if (event.pdf) two.runner.pdfText(r.id, event.pdf.id, null) })
+    expect(failed.done.steps.map((s) => [s.kind, s.status])).to.deep.equal([['page', 'failed']])
+    // No page to read it (not AI Chat's own): no bytes are handed anywhere.
+    const three = world(script())
+    const none = await drain(three.runner.start({ agentId: agent.id, chatId: 'chat3', text: `Read ${SITE}/paper.pdf` }))
+    expect(none.events.some((e) => e.pdf)).to.equal(false)
+    expect(none.done.steps[0].status).to.equal('failed')
+  })
+
+  it('opens a tab only after Allow, and only a kind of address the browser opens', async function () {
+    const a = await store.save({ ...READING, tools: { openTabs: true } })
+    const opened = []
+    const openTab = async (url) => { opened.push(url) }
+    const script = [[call('open_tab', { url: 'javascript:alert(1)' })], [call('open_tab', { url: 'peersky://settings' })], [call('open_tab', { url: 'https://example.com/a?b=c' })], [call('open_tab', { url: 'https://example.com/second' })], 'Opened.']
+    const { runner } = world(script)
+    const asks = []
+    const out = await drain(runner.start({ agentId: a.id, chatId: 'chat1', text: 'Open it', openTab }), (event, run) => {
+      if (!event.ask) return
+      asks.push(event.ask.preview)
+      runner.answer(run.id, event.ask.id, asks.length === 1)
+    })
+    expect(asks).to.deep.equal([{ kind: 'tab', url: 'https://example.com/a?b=c', host: 'example.com' }, { kind: 'tab', url: 'https://example.com/second', host: 'example.com' }])
+    expect(opened).to.deep.equal(['https://example.com/a?b=c'])
+    expect(out.done.steps.map((s) => s.status)).to.deep.equal(['failed', 'failed', 'done', 'denied'])
+  })
+
+  it('adds to a note it made without asking only with "Don\'t ask", and still asks for any other note', async function () {
+    const a = await store.save({ ...READING, ask: { writeNotes: 'own' } })
+    const book = notebook({ Diary: 'private' })
+    const script = [[call('append_note', { name: 'Reading', text: 'first' })], [call('append_note', { name: 'Reading', text: 'second' })], [call('append_note', { name: 'Diary', text: 'third' })], [call('write_note', { name: 'Reading', text: 'wiped' })], 'ok']
+    const { runner } = world(script, { book })
+    const asks = []
+    await drain(runner.start({ agentId: a.id, chatId: 'chat1', text: 'Go' }), (event, run) => {
+      if (!event.ask) return
+      asks.push([event.ask.tool, event.ask.preview.name, event.ask.preview.mode])
+      runner.answer(run.id, event.ask.id, asks.length === 1)
+    })
+    // Making the note asked; adding to it after did not; another note and a replace did.
+    expect(asks).to.deep.equal([['append_note', 'Reading', 'create'], ['append_note', 'Diary', 'append'], ['write_note', 'Reading', 'replace']])
+    expect(book.notes.get('Reading')).to.equal('first\nsecond')
+    expect(book.notes.get('Diary')).to.equal('private')
+    expect((await store.get(a.id)).ownNotes).to.deep.equal(['Reading'])
+  })
+
+  it('passes on that a turn waits, or that the device running it went quiet, and when it waits no more', async function () {
+    const agent = await store.save(READING)
+    const route = { agent: true, local: false, executor: 'k2', executorName: 'Studio' }
+    async function * chat () {
+      yield { delta: {}, waiting: { reason: 'memory', ahead: 1 } }
+      yield { delta: {}, waiting: false }
+      yield { route, delta: { content: 'Half an ' } }
+      yield { delta: {}, waiting: { reason: 'silent', ahead: 0, devices: [{ name: 'Studio' }] } }
+      yield { delta: {}, waiting: false }
+      yield { delta: { content: 'answer.' } }
+      return { finish_reason: 'stop' }
+    }
+    const runner = createAgentRunner({ store, chat, pickModel: OWN_MODEL, notes: notebook().api })
+    const out = await drain(runner.start({ agentId: agent.id, chatId: 'chat1', text: 'Hi' }))
+    expect(out.done.content).to.equal('Half an answer.')
+    expect(out.events.filter((e) => 'waiting' in e).map((e) => e.waiting && e.waiting.reason)).to.deep.equal(['memory', false, 'silent', false])
+    expect(out.events.find((e) => e.waiting?.reason === 'silent').waiting.devices).to.deep.equal([{ name: 'Studio' }])
+  })
+
+  it('runs one message at a time in a chat, stops at the step limit, and needs a message', async function () {
+    const a = await store.save(READING)
+    const { runner } = world(() => call('list_notes'))
+    const first = runner.start({ agentId: a.id, chatId: 'chat1', text: 'Loop' })
+    const second = await drain(runner.start({ agentId: a.id, chatId: 'chat1', text: 'Again' }))
+    expect(second.error.code).to.equal('ERR_BUSY')
+    const out = await drain(first)
+    expect(out.events.find((e) => e.limit).limit).to.deep.equal({ steps: 8 })
+    expect(out.done.finish).to.equal('steps')
+    expect(out.done.steps.length).to.equal(8)
+    expect((await store.chat(a.id, 'chat1')).messages.at(-1).limit).to.equal(8)
+    expect((await drain(runner.start({ agentId: a.id, chatId: 'chat2', text: '   ' }))).error.code).to.equal('ERR_BAD_REQUEST')
+    expect((await drain(runner.start({ agentId: 'nobody', chatId: 'chat2', text: 'Hi' }))).error.code).to.equal('ERR_NO_AGENT')
+  })
+})

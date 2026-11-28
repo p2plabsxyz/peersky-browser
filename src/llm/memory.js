@@ -6,6 +6,7 @@ import { getIncognitoSession } from '../session.js'
 import { isOwnPeerskyPage, isPeerskyAppPage } from '../backup/ipc-caller.js'
 import { readSealedJson, writeSealedJson } from '../backup/sealed-file.js'
 import { aiChatStore } from './chat-store-ipc.js'
+import { agentStore } from './agents/home.js'
 import { appsAsked, pickMemory, withAppEntries } from '../pages/p2p/ai-chat/memory.js'
 
 // Every chat with the AI, from AI Chat and the other apps, is in llm.json,
@@ -230,6 +231,13 @@ ipcMain.handle('llm-memory-clear', async (event, opts = {}) => {
     else if (opts.sessionId) await aiChatStore().deleteChat(String(opts.sessionId).slice(0, 64))
   } catch (e) {
     console.error('llm-memory: could not clear AI Chat\'s chats:', e.message)
+  }
+  // And what AI Chat's agents keep: their chats, saved runs and what each
+  // remembers. The agents themselves stay (src/llm/agents/store.js).
+  try {
+    if (all || opts.appId === 'ai-chat') await agentStore().clearMemory()
+  } catch (e) {
+    console.error('llm-memory: could not clear the agents\' chats:', e.message)
   }
   return { ok: true }
 })

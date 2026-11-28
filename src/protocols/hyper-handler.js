@@ -34,7 +34,7 @@ import { mayUsePrivateDrive, takeListingProof, takeNavigationStamp } from './req
 import { toHyperFetchUrl } from './hyper-fetch-url.js'
 import { deviceSyncSnapshot, startDesktopDeviceSync } from './desktop-device-sync.js'
 import { listOwnPrivateDrives, listOwnPrivateFiles } from './own-private-files.js'
-import { driveFolderOf, hasViewer, knownDriveName, listDriveFiles, listError, listFailure, viewerRedirect } from './hyperdrive-views.js'
+import { driveFolderOf, hasViewer, hyperFileUrl, knownDriveName, listDriveFiles, listError, listFailure, viewerRedirect } from './hyperdrive-views.js'
 
 import { _suspendHyper, _hyperPublishFile, _hyperFetchToFile } from '../backup/hyper-backup.js'
 
@@ -1076,6 +1076,77 @@ async function driveRecords (isPrivate) {
     return entries.map((entry) => ({ name: entry.name, id: decodeDriveId(entry.url) }))
   }
   return hyperCache.map((entry) => ({ name: entry?.name, id: decodeDriveId(`hyper://${entry?.key}/`) }))
+}
+
+// The names PeerSky's own apps keep their drives under (the P2P data page's
+// "P2P app drives"): what they hold is theirs, never a drive a person picks.
+const APP_DRIVE_NAMES = new Set(['p2p-editor-drafts', 'p2pmd-drafts', 'peerchat-rooms', 'p2p-editor', 'p2pmd', 'peerchat'])
+
+/**
+ * The drives this computer made, for the person to pick from when they say
+ * what one of AI Chat's agents knows (src/llm/agents/drives.js): uploads
+ * and named drives, private ones included, newest first. Not the drives
+ * PeerSky's own apps keep.
+ * @returns {Promise<{ name: string, host: string, private: boolean }[]>}
+ */
+export async function listOwnDrives () {
+  const out = []
+  const seen = new Set()
+  const add = (name, host, isPrivate, at) => {
+    if (typeof host !== 'string' || !/^[a-z0-9]{52,64}$/i.test(host) || seen.has(host.toLowerCase())) return
+    seen.add(host.toLowerCase())
+    const label = typeof name === 'string' && name.trim() && name !== 'Drive' ? name.trim().slice(0, 120) : ''
+    if (APP_DRIVE_NAMES.has(label)) return
+    out.push({ name: label, host: host.toLowerCase(), private: isPrivate, at: Number.isFinite(at) ? at : 0 })
+  }
+  for (const entry of hyperCache) add(entry?.name, entry?.key, false, entry?.timestamp)
+  const mine = await listPrivateHyperdrives(app.getPath('userData')).catch(() => [])
+  for (const entry of mine) {
+    let host = ''
+    try { host = new URL(entry.url).hostname } catch {}
+    add(entry.name, host, true, entry.timestamp)
+  }
+  return out.sort((a, b) => b.at - a.at).map(({ at, ...drive }) => drive)
+}
+
+/**
+ * One file of a drive, read whole for one of AI Chat's agents: its bytes,
+ * or null when it is not there. A drive opens as a tab's read of it does;
+ * the person picked it for the agent, so their own private drives open.
+ * Never more than maxBytes: a bigger file is refused, not cut.
+ * @param {string} url hyper://<drive>/<path>, each name encoded
+ * @param {{ maxBytes?: number }} [options]
+ * @returns {Promise<{ bytes: Buffer, type: string } | null>}
+ */
+export async function readHyperdriveFile (url, { maxBytes = 1024 * 1024 } = {}) {
+  const target = hyperFileUrl(url)
+  if (!target) throw listError('not-found', 'This is not a file in a hyper:// drive')
+  if (isSuspended) throw listError('unknown', 'Hyper is unavailable while a backup is in progress')
+  await initializeHyperSDK()
+  const context = await getHyperRequestContext(target)
+  if (context.private) await initializePrivateHyperSDK()
+  else await waitForDriveReady(target, LIST_WAIT_MS)
+  const resp = await context.fetch(toHyperFetchUrl(target), { method: 'GET' })
+  if (resp.status === 404) {
+    resp.body?.cancel().catch(() => {})
+    return null
+  }
+  if (!resp.ok) {
+    resp.body?.cancel().catch(() => {})
+    throw listError('unknown', `The drive answered ${resp.status}`)
+  }
+  if (Number(resp.headers.get('Content-Length')) > maxBytes) {
+    resp.body?.cancel().catch(() => {})
+    throw listError('too-large', 'The file is too big to read')
+  }
+  const chunks = []
+  let size = 0
+  for await (const chunk of resp.body) {
+    size += chunk.byteLength
+    if (size > maxBytes) throw listError('too-large', 'The file is too big to read')
+    chunks.push(Buffer.from(chunk))
+  }
+  return { bytes: Buffer.concat(chunks), type: resp.headers.get('Content-Type') || '' }
 }
 
 /**

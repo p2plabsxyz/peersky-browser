@@ -228,7 +228,11 @@ class FakeMesh extends EventEmitter {
       yield { delta: { content: 'Hi' } }
       return { finish_reason: 'stop', route }
     }
-    yield { delta: {}, route: { mode: 'delegate', executorName: 'This Mac', stages: [] } }
+    // As the SDK's Mesh does: a turn asked as an agent's, and not for the
+    // public mesh, is planned on the person's own devices, and its route
+    // says so. A chat that says 'unmarked' gets a route that does not.
+    const kept = request.agent === true && request.public === false && text !== 'unmarked'
+    yield { delta: {}, route: { mode: 'delegate', executorName: 'This Mac', stages: [], ...(kept ? { agent: true, local: true } : {}) } }
     if (text === 'fail') {
       this.engine.emit('instance', { model: 'a'.repeat(64), key: 'local', state: 'failed', error: new Error('out of memory') })
       throw new MeshError('No model to run: download one or connect a device that has one', 'ERR_NO_ROUTE')

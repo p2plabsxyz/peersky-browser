@@ -277,6 +277,11 @@ async function resetP2PData ({ resetIdentities = false } = {}) {
     const chats = await import('./llm/chat-store-ipc.js')
     chats.resetAiChatStore?.()
   } catch {}
+  // AI Chat's agents are in that folder too (llm/agents/store.js).
+  try {
+    const agents = await import('./llm/agents/home.js')
+    agents.resetAgentStore?.()
+  } catch {}
 
   if (resetIdentities) {
     await fs.rm(ipfsDir, { recursive: true, force: true }).catch(() => {})

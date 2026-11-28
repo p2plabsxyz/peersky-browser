@@ -684,6 +684,121 @@ own files go as Chromium lets go of them, by the next start at the latest.
 Backups, Link Device and the phone's sync carry none of this: chats with the
 AI stay on the computer they were had on.
 
+## Agents
+
+An agent is a helper you make yourself and come back to. You say what it is
+for, what it knows and what it may do. It keeps that, so a new chat with it
+does not start from nothing, and it can do things an answer cannot: search
+the web, read a page, read and write your P2PMD notes, read files in a
+drive, open a tab. It runs on the AI mesh like any question, on your own
+devices only, never on the public mesh.
+
+Agents are in AI Chat's list, above the chats. PeerSky comes with two,
+Researcher and Notes helper, made with the same editor as your own: change
+them or delete them. A deleted one does not come back.
+
+**Make one.** Press the plus by "Agents" (New agent) and fill in:
+
+- **Name and picture**: an emoji or one of the app icons.
+- **Instructions**: in plain words, what it is for, how it should answer,
+  what it should never do.
+- **What it knows**: P2PMD notes, files or folders in a drive of yours,
+  files you add or drop in, and links. Small ones go to the model with
+  every message; bigger ones it reads when it needs them.
+- **What it may do**: Search the web, Read web pages, Read your notes,
+  Write your notes, Open tabs. Each is off until you turn it on.
+- **Model**: Auto (the strongest model in your mesh that can use tools), a
+  model by its name, or Only this device, for an agent that should never
+  run on another device.
+- **Memory**: on, it remembers past chats with this agent. Forget clears
+  it. An agent's memory is its own: no other agent reads it, and it is not
+  part of LLM Memory.
+- **Starters**: up to four prompts shown when a chat with it starts.
+- **Answer style**: short, detailed, a table, or your own.
+
+Save, and send it a message. Every field can be changed later: the gear by
+the agent's name, or "Edit agent" in its menu.
+
+**It asks before it changes anything.** Reading runs without asking.
+Writing a note and opening a tab always ask first, in the chat, with the
+whole change: the note's name, whether it is new, added to or replaced,
+how many lines, and all of the text; for a tab, the whole address. Press
+Allow or Don't allow. Don't allow tells the agent you said no, and it
+carries on without it. Leaving the chat, closing the tab or turning AI off
+while it asks is a no. Nothing an agent read on a page, in a note or in a
+file can answer for you. With "Don't ask for notes it made", an agent adds
+to a note it made itself without asking, and the step says "Not asked"; a
+new note, any other note and replacing a note's text still ask. A page
+address the agent put together itself, not one you or a page gave it, asks
+before it is read.
+
+**Steps.** While it works, its steps show in plain words ("Reading
+example.com", "Wants to add 3 lines to Reading") and stay with its answer.
+If PeerSky closes or the device running the model goes away part way, the
+chat says it stopped, and Go on continues from the steps it had done.
+Nothing is done twice; a write that had begun asks again and says it may
+have happened already.
+
+**Notes.** An agent's notes are your P2PMD notes. A note's name is its own
+heading (`# Reading`), in any capitals; a note with no heading goes by what
+P2PMD's list calls it. A note an agent makes is a private P2PMD note with
+its name as its heading, in P2PMD's list of recent notes at once. A note
+that is open in P2PMD takes the change right there, in every tab and for
+everyone in it. When two notes have the same name, the agent reads the
+newest and will not write to either until you rename one. A note that
+lives on another device, or on several of your devices, is not written
+while it is closed: open it in P2PMD first, so the change is not lost.
+
+**Share one.** "Share" in an agent's menu gives an invite to copy. It
+carries the name, picture, instructions, what it may do, starters and
+answer style, and never memory, notes, files or chats. "Add from an
+invite" shows everything the agent will be allowed to do and its whole
+instructions before you add it, and every change it makes will ask you
+first, whatever the sender had set.
+
+**From a chat.** "Make an agent from this chat", in a chat's menu, fills
+the editor from what you asked for in that chat. Check it, then save.
+
+**Delete one.** "Delete agent" in its menu or at the end of the editor
+deletes the agent, its chats and what it remembers.
+
+Small models get tool calls wrong: with only a model under 2.5B, AI Chat
+says the agent may not work well, and with none that can use tools it says
+so. Agents need PeerSky's built-in engine, where the mesh keeps their
+turns on your own devices.
+
+### How agents are built
+
+The loop and the tools are the SDK's (`runAgent`, `agentTools`,
+[its docs](https://github.com/p2plabsxyz/peer-llm/blob/main/docs/sdk.md)).
+PeerSky's part is `src/llm/agents/`:
+
+- `run.js` runs a message in the main process, where the notes, drives,
+  tabs and the sealed store are. Only the model's turns cross to the AI
+  mesh's worker, through `aiMeshAgentChat` (`mesh.js`) and the worker's
+  `agentTurn` over the SDK's `agentChat`. Every turn is asked as an
+  agent's and never for the public mesh, and the loop ends the run when a
+  turn's route does not say it was kept on your own devices.
+- `ipc.js` is AI Chat's way in (`window.aiAgents`). Every channel answers
+  `peersky://p2p/ai-chat` alone, by the address of the frame that called,
+  checks every argument, and does nothing while AI is off, except delete.
+  An ask is answered only by the page that started the run, for that run
+  and that ask, and only Allow from a click or a key press is a yes.
+- `store.js` keeps agents in `<userData>/ai-chat/agents/`, sealed as AI
+  Chat's chats are: the agents, each one's chats with the run to go on
+  from, what each remembers, and the text of files added to them. At most
+  100 agents, 200 chats for one, 8 MB a chat.
+- `notes.js` and P2PMD's `notes-agent.js` reach your notes through P2PMD's
+  own page and code; `drives.js` reads only what the editor picked, as
+  text, up to 1 MB; the web tools use AI Chat's web fetcher, with its
+  public-address checks, and a PDF a link points to is read by AI Chat's
+  own PDF reader, in the page that asked.
+
+Clear memory in Settings deletes every agent's chats, saved runs and what
+it remembers, and keeps the agents. Reset P2P Data deletes the agents too.
+Backups, Link Device and the phone's sync carry no agents, as they carry
+no chats.
+
 ## Services an answer points to
 
 An AI Chat question whose answer may point to a service (places, ways and

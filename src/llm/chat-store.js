@@ -78,7 +78,8 @@ export class ChatStoreLockedError extends Error {
   }
 }
 
-function encrypt (key, name, plain) {
+// Also what an agent's files are sealed with (src/llm/agents/store.js).
+export function encrypt (key, name, plain) {
   const iv = crypto.randomBytes(IV_BYTES)
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv)
   cipher.setAAD(Buffer.from(name, 'utf8'))
@@ -86,7 +87,7 @@ function encrypt (key, name, plain) {
   return Buffer.concat([MAGIC, iv, cipher.getAuthTag(), body])
 }
 
-function decrypt (key, name, sealed) {
+export function decrypt (key, name, sealed) {
   if (sealed.length < MAGIC.length + IV_BYTES + TAG_BYTES || !sealed.subarray(0, MAGIC.length).equals(MAGIC)) {
     throw new Error('Not an AI Chat file')
   }

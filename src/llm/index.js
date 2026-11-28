@@ -713,7 +713,7 @@ ipcMain.handle('llm-test-connection', async (event) => {
 // A stream belongs to the page that opened it: only that page can read or
 // stop it, and it stops when that page goes away. Stopping aborts the request
 // at once, where an iterator's return() alone waited for the next token.
-function track (event, iterator, controller) {
+export function track (event, iterator, controller) {
   const id = streamId++
   const owner = event?.sender
   const entry = { iterator, controller, owner, release: () => {} }
@@ -816,6 +816,12 @@ async function webSearchFor () {
     MAX_LINK_TEXT: searchModule.MAX_LINK_TEXT,
     fetchText: searchFetch
   }
+}
+// The same fetcher for an agent's web tools (src/llm/agents/ipc.js): public
+// pages only, every redirect and the answering address checked, no cookies.
+export async function agentWeb () {
+  const { fetchText } = await webSearchFor()
+  return { fetchText }
 }
 // Site icons and maps go the same way as the search, with their own caches.
 async function webMediaFor () {

@@ -48,6 +48,7 @@ import { setupVoiceIpc } from './llm/voice/ipc.js'
 import { shutdownVoice } from './llm/voice/index.js'
 import './llm/memory.js'
 import { aiChatStore } from './llm/chat-store-ipc.js'
+import { setupAgentsIpc } from './llm/agents/ipc.js'
 import { upgradeBeforeReady, importOldChats } from './llm/ai-chat-upgrade.js'
 import { setupAutoUpdater, checkForUpdatesNow } from './auto-updater.js'
 import { urlFromArgv, queueLaunchUrl, startDeliveringLaunchUrls } from './launch-url.js'
@@ -510,7 +511,7 @@ app.whenReady().then(async () => {
   // The private drive key and the names of private files, locked with the
   // system's safe storage before anything reads them (sealed-file.js).
   // What AI remembers (llm.json) and the key to AI Chat's chats too.
-  await sealFilesAtRest(app.getPath('userData'), [PRIVATE_DRIVE_KEY_FILE, PRIVATE_HYPERDRIVE_REGISTRY_FILE, DEVICE_SYNC_FILE, 'llm.json', 'ai-chat/key.json'])
+  await sealFilesAtRest(app.getPath('userData'), [PRIVATE_DRIVE_KEY_FILE, PRIVATE_HYPERDRIVE_REGISTRY_FILE, DEVICE_SYNC_FILE, 'llm.json', 'ai-chat/key.json', 'ai-chat/agents/key.json'])
     .then((sealed) => { if (sealed.length) log.info('[startup] locked with safe storage:', sealed.join(', ')) })
     .catch((error) => log.warn('[startup] could not lock private files:', error?.message || error))
   // AI Chat's old chats, read before the app was ready, go into its store
@@ -629,6 +630,8 @@ app.whenReady().then(async () => {
   // People in a PeerChat room see a yellow dot while you are away.
   startPeerChatPresence()
   setupAiMeshIpc()
+  // AI Chat's agents, for AI Chat alone (src/llm/agents/ipc.js).
+  setupAgentsIpc()
 
   userSession.on('will-download', handleDownload({ incognito: false }))
   incognitoReady = setupIncognitoSession().catch((error) => log.error('[startup] incognito session failed:', error?.stack || error))

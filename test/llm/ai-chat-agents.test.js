@@ -1,0 +1,168 @@
+// The words AI Chat says about agents (src/pages/p2p/ai-chat/agents.js):
+// each step in plain words, what the person is asked before a change, and
+// the notes about the model. The phone says the same.
+
+import { expect } from 'chai'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DEFAULT_AGENTS, AGENT_STYLES } from '@p2plabs/peer-llm/agent'
+import {
+  STARTING, STYLES, SWITCHES, WORDS, ago, askWords, blankAgent, deniedNote, knowsLabel, linkOf, mayDo, mergeSteps, modelLabel, modelNote, saveProblem, short, stepLine
+} from '../../src/pages/p2p/ai-chat/agents.js'
+
+const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p/ai-chat')
+
+describe('AI Chat: agents in words', function () {
+  it('says each step as it goes and after: searching, reading, notes, files', function () {
+    expect(stepLine({ kind: 'search', status: 'running', query: 'tide energy' })).to.equal('Searching for tide energy')
+    expect(stepLine({ kind: 'search', status: 'done', query: 'tide energy' })).to.equal('Searched for tide energy')
+    expect(stepLine({ kind: 'page', status: 'running', host: 'example.com' })).to.equal('Reading example.com')
+    expect(stepLine({ kind: 'page', status: 'done', host: 'example.com' })).to.equal('Read example.com')
+    expect(stepLine({ kind: 'page', status: 'failed', host: 'example.com' })).to.equal('Could not read example.com')
+    expect(stepLine({ kind: 'page', status: 'asking', host: 'example.com' })).to.equal('Wants to read example.com')
+    expect(stepLine({ kind: 'notes', status: 'running' })).to.equal('Looking at your notes')
+    expect(stepLine({ kind: 'notes', status: 'done' })).to.equal('Looked at your notes')
+    expect(stepLine({ kind: 'note', status: 'running', name: 'Reading' })).to.equal('Reading the note Reading')
+    expect(stepLine({ kind: 'note', status: 'done', name: 'Reading' })).to.equal('Read the note Reading')
+    expect(stepLine({ kind: 'note', status: 'failed', name: 'Reading' })).to.equal('No note named Reading')
+    expect(stepLine({ kind: 'file', status: 'running', drive: 'Docs', path: '/specs/a.md' })).to.equal('Reading specs/a.md')
+    expect(stepLine({ kind: 'file', status: 'done', drive: 'Docs', path: '/specs/a.md' })).to.equal('Read specs/a.md')
+  })
+
+  it('says a change as what it wants first, then what it did, and a no as a no', function () {
+    expect(stepLine({ kind: 'append', status: 'asking', name: 'Reading', lines: 3, mode: 'append' })).to.equal('Wants to add 3 lines to Reading')
+    expect(stepLine({ kind: 'append', status: 'asking', name: 'Reading', lines: 1 })).to.equal('Wants to add a line to Reading')
+    expect(stepLine({ kind: 'append', status: 'done', name: 'Reading', lines: 3 })).to.equal('Added 3 lines to Reading')
+    // Adding to a note that is not there makes it.
+    expect(stepLine({ kind: 'append', status: 'asking', name: 'Reading', lines: 3, mode: 'create' })).to.equal('Wants to make the note Reading')
+    expect(stepLine({ kind: 'append', status: 'done', name: 'Reading', lines: 3, mode: 'create' })).to.equal('Made the note Reading')
+    expect(stepLine({ kind: 'write', status: 'asking', name: 'Reading', exists: false })).to.equal('Wants to make the note Reading')
+    expect(stepLine({ kind: 'write', status: 'asking', name: 'Reading', exists: true, mode: 'replace' })).to.equal('Wants to replace the note Reading')
+    expect(stepLine({ kind: 'write', status: 'done', name: 'Reading', exists: true, mode: 'replace' })).to.equal('Replaced the note Reading')
+    expect(stepLine({ kind: 'tab', status: 'asking', host: 'example.com' })).to.equal('Wants to open example.com')
+    expect(stepLine({ kind: 'tab', status: 'done', host: 'example.com' })).to.equal('Opened example.com')
+    expect(stepLine({ kind: 'append', status: 'denied', name: 'Reading', lines: 2 })).to.equal('Wants to add 2 lines to Reading · You said no')
+    // By "Don't ask for notes it made": done, and said so.
+    expect(stepLine({ kind: 'append', status: 'done', name: 'Reading', lines: 2, mode: 'append', unasked: true })).to.equal('Added 2 lines to Reading · Not asked')
+    expect(stepLine({ kind: 'write', status: 'failed', name: 'Reading' })).to.equal('Could not change the note Reading')
+    // Under an answer that had a no in it, whatever the model then said.
+    expect(deniedNote([{ status: 'done' }, { status: 'denied' }])).to.equal('What you did not allow was not done.')
+    expect(deniedNote([{ status: 'done' }])).to.equal('')
+    expect(stepLine({ kind: 'tool', status: 'refused' })).to.equal('A step could not run')
+    expect(stepLine(null)).to.equal('Working')
+  })
+
+  it('shows only plain text in a step: nothing hidden, nothing that turns the line around, never too long', function () {
+    const line = stepLine({ kind: 'note', status: 'done', name: 'Rea\u202Eding\u200B\nnow' + 'x'.repeat(200) })
+    expect([...line].some((c) => [0x202e, 0x200b, 0x0a].includes(c.codePointAt(0)))).to.equal(false)
+    expect(line.length).to.be.at.most(70)
+    expect(short('  a   b  ')).to.equal('a b')
+  })
+
+  it('asks before a change with the whole of it: the note, how many lines, all the text', function () {
+    expect(askWords({ preview: { kind: 'note', mode: 'create', name: 'Reading', lines: 2, text: 'A\nB' } })).to.deep.equal({ title: 'Make the note Reading?', detail: '', text: 'A\nB', address: '', replaces: false, again: false })
+    expect(askWords({ preview: { kind: 'note', mode: 'append', name: 'Reading', lines: 3, text: 'A\nB\nC' } }).title).to.equal('Add 3 lines to Reading?')
+    expect(askWords({ preview: { kind: 'note', mode: 'append', name: 'Reading', lines: 1, text: 'A' } }).title).to.equal('Add a line to Reading?')
+    // A replace says so, with both counts, so it is not taken for an add.
+    const replace = askWords({ preview: { kind: 'note', mode: 'replace', name: 'Reading', before: 40, after: 1, lines: 1, text: 'gone' } })
+    expect(replace).to.deep.include({ title: 'Replace the note Reading?', detail: 'It has 40 lines now and will have 1 line.', replaces: true, text: 'gone' })
+    const long = 'x'.repeat(20000)
+    expect(askWords({ preview: { kind: 'note', mode: 'append', name: 'N', lines: 1, text: long } }).text).to.equal(long)
+  })
+
+  it('asks for a tab or a page with the whole address, and says when it may have happened already', function () {
+    const url = 'https://example.com/a/very/long/path?with=everything&and=more#here'
+    expect(askWords({ preview: { kind: 'tab', url, host: 'example.com' } })).to.deep.include({ title: 'Open this in a new tab?', address: url })
+    expect(askWords({ preview: { kind: 'page', url, host: 'example.com' } })).to.deep.include({ title: 'Read this page?', detail: 'The address did not come from you or from a page it read.', address: url })
+    expect(askWords({ again: true, preview: { kind: 'note', mode: 'append', name: 'Reading', lines: 1, text: 'A' } }).again).to.equal(true)
+    expect(WORDS.again).to.equal('It may have done this already before PeerSky closed. Do it again?')
+    expect([WORDS.allow, WORDS.deny]).to.deep.equal(['Allow', 'Don\'t allow'])
+  })
+
+  it('says what an agent will be able to do, switch by switch', function () {
+    expect(SWITCHES.map(([, words]) => words)).to.deep.equal(['Search the web', 'Read web pages', 'Read your notes', 'Write your notes', 'Open tabs'])
+    expect(mayDo({ webSearch: true, writeNotes: true, openTabs: 'yes' })).to.deep.equal(['Search the web', 'Write your notes'])
+    expect(mayDo(null)).to.deep.equal([])
+  })
+
+  it('notes a small model, no model, and no model on this device', function () {
+    expect(modelNote({ ok: true, weak: false })).to.equal('')
+    expect(modelNote({ ok: true, weak: true })).to.equal('Only a small model is available. This agent may not work well.')
+    expect(modelNote({ ok: false, reason: 'no-model' })).to.equal('No model in your mesh can use tools. Add a bigger one in Settings.')
+    expect(modelNote({ ok: false, reason: 'no-model', device: true })).to.equal('This device has no model that can use tools.')
+    expect(modelNote({ ok: false, reason: 'not-builtin' })).to.include('built-in engine')
+    expect(modelNote(null)).to.equal('')
+    expect([modelLabel({ kind: 'auto' }), modelLabel({ kind: 'device' }), modelLabel({ kind: 'name', name: 'Qwen3.5 4B' })]).to.deep.equal(['Auto', 'Only this device', 'Qwen3.5 4B'])
+  })
+
+  it('has a word for every answer style and every starting agent the SDK has', function () {
+    expect(STYLES.map(([value]) => value)).to.deep.equal([...AGENT_STYLES])
+    expect(Object.keys(STARTING).sort()).to.deep.equal(DEFAULT_AGENTS.map((a) => a.id).sort())
+  })
+
+  it('says why an agent was not saved, by its field', function () {
+    expect(saveProblem({ ok: true })).to.equal(null)
+    expect(saveProblem({ ok: false, reason: 'bad', field: 'name', why: 'missing' })).to.deep.equal({ field: 'name', text: 'Give it a name.' })
+    expect(saveProblem({ ok: false, reason: 'bad', field: 'instructions', why: 'too-long', max: 8000 })).to.deep.equal({ field: 'instructions', text: 'The instructions are too long: at most 8000 characters.' })
+    expect(saveProblem({ ok: false, reason: 'bad', field: 'picture', why: 'bad-item' }).text).to.equal('The picture must be one emoji or an icon.')
+    expect(saveProblem({ ok: false, reason: 'too-many' }).text).to.include('too many')
+  })
+
+  it('takes a link only when it is a web address', function () {
+    expect(linkOf('example.com/list')).to.equal('https://example.com/list')
+    expect(linkOf(' https://example.com/a?b=c ')).to.equal('https://example.com/a?b=c')
+    for (const bad of ['', 'javascript:alert(1)', 'file:///etc/passwd', 'peersky://settings', 'just words', 'localhost']) expect(linkOf(bad), bad).to.equal('')
+  })
+
+  it('names what an agent knows, and keeps steps one each in order', function () {
+    expect(knowsLabel({ kind: 'note', name: 'Reading' }).label).to.equal('Reading')
+    expect(knowsLabel({ kind: 'link', url: 'https://www.example.com/list' }).label).to.equal('example.com/list')
+    expect(knowsLabel({ kind: 'drive', drive: 'k', name: 'Docs', path: '/specs/' }).label).to.equal('Docs/specs/')
+    expect(knowsLabel({ kind: 'file', name: 'plan.txt' }).label).to.equal('plan.txt')
+    const steps = mergeSteps(mergeSteps(mergeSteps([], { id: 'a', status: 'running' }), { id: 'b', status: 'asking' }), { id: 'a', status: 'done' })
+    expect(steps).to.deep.equal([{ id: 'a', status: 'done' }, { id: 'b', status: 'asking' }])
+    expect(ago(1000, 1000 + 5 * 60000)).to.equal('5m ago')
+    expect(blankAgent().ask).to.deep.equal({ writeNotes: 'ask' })
+  })
+
+  it('draws what a model or a page wrote as text, never as markup, and keeps none of it in the page\'s own storage', function () {
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    expect(ui).to.not.match(/innerHTML|insertAdjacentHTML|outerHTML|document\.write/)
+    // Only the ids of the agent chat on screen are kept, for a reload.
+    expect(ui.match(/(localStorage|sessionStorage)\.setItem\(.*/g)).to.deep.equal(["sessionStorage.setItem('ai-chat-agent-open', JSON.stringify(open));"])
+    expect(ui).to.not.match(/localStorage/)
+    const page = fs.readFileSync(path.join(APP, 'index.html'), 'utf8')
+    expect(page).to.include('id="agents-section"').and.to.include('id="ctx-agent"').and.to.include('./agents-ui.js')
+    expect(page).to.include('Make an agent from this chat')
+  })
+
+  it('keeps a row\'s options button reachable without a mouse: by keyboard, by touch and by a screen reader', function () {
+    const css = fs.readFileSync(path.join(APP, 'agents.css'), 'utf8').replace(/\r\n/g, '\n')
+    // In the page at all times (AI Chat's own rule hides it until hover),
+    // seen with the row's focus, and always where nothing hovers.
+    expect(css).to.include('.ag-side-agent .history-item-dots, .ag-side-chat .history-item-dots { display: flex; opacity: 0; }')
+    expect(css).to.match(/\.ag-side-agent:focus-within \.history-item-dots, \.ag-side-chat:focus-within \.history-item-dots,\n[^{]*\{ opacity: 1; \}/)
+    expect(css).to.match(/@media \(hover: none\), \(pointer: coarse\) \{\n\s*\.ag-side-agent \.history-item-dots, \.ag-side-chat \.history-item-dots \{ opacity: 1;/)
+    // Nothing of the agents' own is shown by hover alone.
+    for (const rule of css.match(/[^{}]*:hover[^{}]*\{[^}]*\}/g) || []) {
+      if (!/display|opacity|visibility/.test(rule.slice(rule.indexOf('{')))) continue
+      expect(rule, rule).to.include(':focus-within')
+    }
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    const dots = ui.slice(ui.indexOf('function dots(label, items)'), ui.indexOf('function drawSidebar()'))
+    expect(dots).to.include("button('history-item-dots', '', (e) => showMenu(e, items()), { label })")
+    expect(dots).to.include("b.setAttribute('aria-haspopup', 'menu')")
+    // Each one is named for a screen reader: the agent, or the chat.
+    expect(ui.match(/dots\(`Options for [^`]+`/g)).to.have.length(2)
+    expect(ui).to.include("menu.setAttribute('role', 'menu')").and.to.include("item.setAttribute('role', 'menuitem')")
+  })
+
+  it('draws a streaming answer as a chat does: only what changed goes into the page', function () {
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    const setText = ui.slice(ui.indexOf('setText(text, {'), ui.indexOf('setStatus(text)'))
+    expect(setText).to.match(/patchChildren\(bubble, renderMarkdown\(/)
+    // Nothing draws the answer whole again; an empty one is only cleared.
+    expect(setText.match(/bubble\.replaceChildren\([^)]*\)/g)).to.deep.equal(['bubble.replaceChildren()'])
+  })
+})

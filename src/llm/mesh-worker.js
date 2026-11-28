@@ -10,6 +10,7 @@
 
 import os from 'node:os'
 import { createNodeMesh, createHttpServer, pickProjector, projectorNeed } from '@p2plabs/peer-llm/node'
+import { agentChat, agentModel } from '@p2plabs/peer-llm/agent'
 import { ImageModels } from './image/models.js'
 import { IMAGE_MODELS } from './image/catalog.js'
 import { findSd, sdSupport } from './image/binaries.js'
@@ -19,7 +20,7 @@ import { cleanWaiting } from './waiting.js'
 const CALLS = new Set([
   'status', 'create', 'join', 'invite', 'leave', 'rename', 'rejoin', 'forget', 'setPublic', 'configure', 'setNetwork',
   'searchModels', 'modelFiles', 'recommended', 'download', 'cancelDownload', 'removeModel', 'unfinishedDownloads', 'discardDownload',
-  'importModel', 'plan', 'projector', 'addProjector', 'models', 'imageModels', 'askMemory'
+  'importModel', 'plan', 'projector', 'addProjector', 'models', 'imageModels', 'askMemory', 'agentModel'
 ])
 // How long a question to the person's other devices waits for them.
 const ASK_MEMORY_MS = 2500
@@ -285,6 +286,9 @@ async function call (method, args = []) {
   switch (method) {
     case 'status': return status()
     case 'models': return chatModels(mesh)
+    // The model one of AI Chat's agents runs on now (the SDK's agentModel):
+    // the strongest that calls tools, on the person's own devices only.
+    case 'agentModel': return agentModel(mesh, args[0])
     // The picture models on this computer and the person's other devices.
     case 'imageModels': return mesh.imageModels()
     // What the person's other devices remember, from those that share it.
@@ -465,6 +469,33 @@ async function chat (id, request) {
   }
 }
 
+// One turn of an agent's model, for the main process, which runs the loop
+// and the tools (src/llm/agents/run.js). The SDK's agentChat asks the mesh:
+// whatever came across, the turn is asked as an agent's, so it is planned
+// on the person's own devices and never on the public mesh. Every event
+// goes back as it came, the route with its mark included: the loop on the
+// other side ends the run when the mark is missing, so nothing here may
+// add one or pick fields.
+async function agentTurn (id, request) {
+  const controller = new AbortController()
+  chats.set(id, controller)
+  try {
+    const run = agentChat(node.mesh, request, { signal: controller.signal })
+    for (;;) {
+      const { value, done } = await run.next()
+      if (done) {
+        send({ type: 'end', id, final: value || null })
+        break
+      }
+      send({ type: 'chunk', id, value: value?.waiting === undefined ? value : { ...value, waiting: waitingOf(value.waiting) } })
+    }
+  } catch (err) {
+    send({ type: 'fail', id, error: errorOf(err) })
+  } finally {
+    chats.delete(id)
+  }
+}
+
 // A picture made here or on another of the person's devices: progress,
 // waiting and where it is made go out as chunks, the PNG with the end.
 async function image (id, request) {
@@ -535,6 +566,10 @@ process.on('message', async (msg) => {
     case 'image':
       if (!node) return send({ type: 'fail', id: msg.id, error: { message: 'AI is starting', code: 'ERR_AI_MESH' } })
       image(msg.id, msg.request)
+      return
+    case 'agent':
+      if (!node) return send({ type: 'fail', id: msg.id, error: { message: 'AI is starting', code: 'ERR_AI_MESH' } })
+      agentTurn(msg.id, msg.request)
       return
     case 'cancel':
       chats.get(msg.id)?.abort()

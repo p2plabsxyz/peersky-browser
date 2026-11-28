@@ -495,6 +495,49 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     })
   }
 
+  // AI Chat's agents (src/llm/agents/ipc.js): AI Chat's alone, and the main
+  // process checks the caller for each call too. Allow goes out only while
+  // the person is clicking or pressing a key, never from a script alone.
+  if (isAiChatApp) {
+    const id = (value) => typeof value === 'string' ? value.slice(0, 64) : ''
+    const pair = (agent, chat) => ({ agent: id(agent), chat: id(chat) })
+    contextBridge.exposeInMainWorld('aiAgents', {
+      list: () => ipcRenderer.invoke('ai-agents-list'),
+      save: (agent, files) => ipcRenderer.invoke('ai-agents-save', { agent: agent && typeof agent === 'object' ? agent : {}, files: Array.isArray(files) ? files : [] }),
+      remove: (agent) => ipcRenderer.invoke('ai-agents-delete', id(agent)),
+      forget: (agent) => ipcRenderer.invoke('ai-agents-forget', id(agent)),
+      chat: (agent, chat) => ipcRenderer.invoke('ai-agents-chat', pair(agent, chat)),
+      removeChat: (agent, chat) => ipcRenderer.invoke('ai-agents-chat-delete', pair(agent, chat)),
+      renameChat: (agent, chat, title) => ipcRenderer.invoke('ai-agents-chat-rename', { ...pair(agent, chat), title: typeof title === 'string' ? title.slice(0, 200) : '' }),
+      // { id, run }: id is read with next and ended with stop.
+      run: async (args) => {
+        const { id: stream, run } = await ipcRenderer.invoke('ai-agents-run', {
+          ...pair(args?.agent, args?.chat),
+          ...(args?.resume === true ? { resume: true } : { text: typeof args?.text === 'string' ? args.text.slice(0, 16000) : '' })
+        })
+        const localId = iteratorId++
+        iteratorMaps.set(localId, stream)
+        chatStreams.add(localId)
+        return { id: localId, run }
+      },
+      next: (stream) => iteratorNext(stream),
+      stop: (stream) => iteratorReturn(stream),
+      answer: (run, ask, allow) => {
+        const yes = allow === true && navigator.userActivation?.isActive === true
+        return ipcRenderer.invoke('ai-agents-answer', { run, ask: typeof ask === 'string' ? ask.slice(0, 128) : '', allow: yes })
+      },
+      // The text this page read from a PDF a run handed it, or null.
+      pdf: (run, pdf, text) => ipcRenderer.invoke('ai-agents-pdf', { run, id: typeof pdf === 'string' ? pdf.slice(0, 16) : '', text: typeof text === 'string' ? text : null }),
+      model: (agent) => ipcRenderer.invoke('ai-agents-model', agent && typeof agent === 'object' ? agent : {}),
+      invite: (agent) => ipcRenderer.invoke('ai-agents-invite', id(agent)),
+      readInvite: (text) => ipcRenderer.invoke('ai-agents-invite-read', typeof text === 'string' ? text.slice(0, 100000) : ''),
+      addInvite: (text) => ipcRenderer.invoke('ai-agents-invite-add', typeof text === 'string' ? text.slice(0, 100000) : ''),
+      draft: (chat, agent) => ipcRenderer.invoke('ai-agents-draft', { chat: id(chat), ...(agent ? { agent: id(agent) } : {}) }),
+      sources: () => ipcRenderer.invoke('ai-agents-sources'),
+      driveList: (drive, path) => ipcRenderer.invoke('ai-agents-drive-list', { drive: typeof drive === 'string' ? drive.slice(0, 64) : '', path: typeof path === 'string' ? path.slice(0, 1024) : '/' })
+    })
+  }
+
   const script = document.createElement('script')
   script.textContent = `
     (function() {
