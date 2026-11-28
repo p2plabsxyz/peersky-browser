@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import fs from 'node:fs'
-import { highlight, liveMarkdown, parseBlocks, parseInline, parseTex, renderMarkdown, safeHref, splitThink } from '../../src/pages/p2p/ai-chat/markdown.js'
+import { highlight, liveMarkdown, parseBlocks, parseInline, parseTex, patchChildren, renderMarkdown, safeHref, splitThink } from '../../src/pages/p2p/ai-chat/markdown.js'
 import { PEERSKY_PAGES, peerskyHref } from '../../src/pages/p2p/ai-chat/links.js'
 
 // Just enough of a document to build the nodes and read them back.
@@ -339,5 +339,70 @@ describe('AI Chat markdown: while an answer streams', function () {
     liveMarkdown('`'.repeat(100000))
     liveMarkdown('**'.repeat(100000) + 'x')
     expect(Date.now() - start).to.be.below(500)
+  })
+})
+
+describe('AI Chat: an answer drawn again as it streams', function () {
+  // A page's nodes can be told apart and taken out; the page counts how many
+  // it was given, as a browser lays out what is new.
+  class PageNode extends Node {
+    removeChild (child) { this.childNodes.splice(this.childNodes.indexOf(child), 1); return child }
+    isEqualNode (other) {
+      return !!other && this.tagName === other.tagName && this.nodeValue === other.nodeValue && this.className === other.className &&
+        JSON.stringify(this.attributes) === JSON.stringify(other.attributes) && this.childNodes.length === other.childNodes.length &&
+        this.childNodes.every((c, i) => c.isEqualNode(other.childNodes[i]))
+    }
+  }
+  const page = { createElement: (tag) => new PageNode(tag.toLowerCase()), createTextNode: (text) => new PageNode('#text', text), createDocumentFragment: () => new PageNode('#fragment') }
+  const draw = (bubble, text) => patchChildren(bubble, renderMarkdown(liveMarkdown(text), page))
+
+  it('keeps the blocks that did not change and puts in only the end', function () {
+    const bubble = page.createElement('div')
+    const answer = '# Title\n\nFirst paragraph.\n\n- one\n- two\n\n```js\nconst a = 1\n```\n\nLast words'
+    expect(draw(bubble, answer)).to.equal(0)
+    const before = [...bubble.childNodes]
+    expect(before.map((n) => n.tagName)).to.deep.equal(['h1', 'p', 'ul', 'div', 'p'])
+    // More of the last paragraph came: the four blocks above are the very
+    // same nodes, so the page lays out one paragraph, not the answer.
+    expect(draw(bubble, answer + ' and more')).to.equal(4)
+    expect(bubble.childNodes.slice(0, 4)).to.deep.equal(before.slice(0, 4))
+    bubble.childNodes.slice(0, 4).forEach((n, i) => expect(n).to.equal(before[i]))
+    expect(bubble.childNodes[4]).to.not.equal(before[4])
+    expect(bubble.textContent).to.include('Last words and more')
+    // A new block after it keeps all five.
+    const five = [...bubble.childNodes]
+    expect(draw(bubble, answer + ' and more\n\n## Next')).to.equal(5)
+    bubble.childNodes.slice(0, 5).forEach((n, i) => expect(n).to.equal(five[i]))
+    expect(bubble.childNodes.map((n) => n.tagName)).to.deep.equal(['h1', 'p', 'ul', 'div', 'p', 'h2'])
+  })
+
+  it('shows exactly what a whole new drawing would, whatever changed', function () {
+    const texts = ['One', 'One\n\nTwo', 'Changed\n\nTwo', 'Changed', '', '- a\n- b', '- a\n- b\n- c\n\nEnd', 'Plain']
+    const bubble = page.createElement('div')
+    bubble.appendChild(page.createTextNode('Thinking'))
+    for (const text of texts) {
+      draw(bubble, text)
+      const whole = renderMarkdown(liveMarkdown(text), page)
+      expect(bubble.childNodes.length, text).to.equal(whole.childNodes.length)
+      bubble.childNodes.forEach((n, i) => expect(n.isEqualNode(whole.childNodes[i]), text).to.equal(true))
+    }
+  })
+
+  it('is how AI Chat draws an answer: over 100 frames of a long one, the page is given a few nodes a frame', function () {
+    const source = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(source).to.include('patchChildren(bubble, drawn);')
+    expect(source).to.not.match(/bubble\.replaceChildren\(renderMarkdown/)
+    const bubble = page.createElement('div')
+    let given = 0
+    const append = bubble.appendChild.bind(bubble)
+    bubble.appendChild = (child) => { given++; return append(child) }
+    let answer = ''
+    for (let frame = 0; frame < 100; frame++) {
+      answer += `Paragraph ${frame} of the answer, with **bold** words.\n\n`
+      draw(bubble, answer)
+    }
+    expect(bubble.childNodes.length).to.equal(100)
+    // Drawn whole each frame it would be 5,050.
+    expect(given).to.be.below(250)
   })
 })
