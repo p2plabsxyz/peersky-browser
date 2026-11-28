@@ -53,6 +53,12 @@ export async function importP2pmdNotes (transfer) {
   }
 }
 
+// The views of the calls on their way. Electron frees a view nothing holds
+// at the next garbage collection, and its page with it, and a call sent to
+// that page is then never answered. The call's own wait holds its view as
+// it is written now; here it is held whatever becomes of that.
+const viewsInUse = new Set()
+
 // Runs one call on P2PMD's notes page, in the session P2PMD's tabs use, so it
 // sees their storage. A view rather than a window: plenty here takes the
 // first window it finds to be the browser's.
@@ -66,15 +72,25 @@ async function onNotesPage (call) {
       nodeIntegration: false
     }
   })
+  viewsInUse.add(view)
   const contents = view.webContents
+  // A page that goes away under the call ends it now, not when its time
+  // runs out.
+  const gone = new Promise((resolve, reject) => {
+    const lost = () => reject(new Error('P2PMD notes page closed'))
+    contents.once('destroyed', lost)
+    contents.once('render-process-gone', lost)
+  })
+  gone.catch(() => {})
   try {
-    await withTimeout(contents.loadURL(NOTES_PAGE), 'P2PMD notes page did not load')
-    return await withTimeout(contents.executeJavaScript(`(async () => {
+    await withTimeout(Promise.race([contents.loadURL(NOTES_PAGE), gone]), 'P2PMD notes page did not load')
+    return await withTimeout(Promise.race([contents.executeJavaScript(`(async () => {
       for (let i = 0; i < 50 && !window.p2pmdNotes; i++) await new Promise((resolve) => setTimeout(resolve, 100))
       if (!window.p2pmdNotes) throw new Error('P2PMD notes page is not ready')
       return ${call}
-    })()`), 'P2PMD notes page did not answer')
+    })()`), gone]), 'P2PMD notes page did not answer')
   } finally {
+    viewsInUse.delete(view)
     try { contents.close() } catch {}
   }
 }

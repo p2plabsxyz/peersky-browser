@@ -3,11 +3,14 @@ import esmock from 'esmock'
 import sinon from 'sinon'
 import os from 'os'
 import path from 'path'
+import v8 from 'v8'
+import vm from 'vm'
+import { EventEmitter } from 'events'
 import { mkdir, mkdtemp, writeFile } from 'fs/promises'
 
 // P2PMD keeps its notes in its own page's storage, so the desktop asks P2PMD's
 // own page for them, loaded out of sight in the session its tabs use.
-async function loadNotes ({ pageExists = true, answer = null, loadError = null } = {}) {
+async function loadNotes ({ pageExists = true, answer = null, loadError = null, keepViews = true } = {}) {
   const pagesPath = await mkdtemp(path.join(os.tmpdir(), 'peersky-p2pmd-pages-'))
   if (pageExists) {
     await mkdir(path.join(pagesPath, 'p2p', 'p2pmd'), { recursive: true })
@@ -15,17 +18,23 @@ async function loadNotes ({ pageExists = true, answer = null, loadError = null }
   }
 
   const views = []
+  // The pages, and each view only weakly: a test of what holds the view
+  // must not hold it itself (`keepViews: false`).
+  const pages = []
+  const weakViews = []
   class WebContentsView {
     constructor (options) {
       this.options = options
-      this.webContents = {
+      this.webContents = Object.assign(new EventEmitter(), {
         loadURL: sinon.stub().callsFake(async () => {
           if (loadError) throw loadError
         }),
-        executeJavaScript: sinon.stub().callsFake(async (code) => typeof answer === 'function' ? answer(code) : answer),
+        executeJavaScript: sinon.stub().callsFake(async (code) => typeof answer === 'function' ? answer(code, pages.at(-1)) : answer),
         close: sinon.stub()
-      }
-      views.push(this)
+      })
+      pages.push(this.webContents)
+      weakViews.push(new WeakRef(this))
+      if (keepViews) views.push(this)
     }
   }
   const session = { name: 'the tabs session' }
@@ -35,7 +44,7 @@ async function loadNotes ({ pageExists = true, answer = null, loadError = null }
     '../../src/protocols/peersky-protocol.js': { getPagesPath: () => pagesPath },
     '../../src/logger.js': { createLogger: () => ({ info () {}, warn () {}, error () {} }) }
   })
-  return { ...module, views, session }
+  return { ...module, views, pages, weakViews, session }
 }
 
 describe('P2PMD notes in a transfer', function () {
@@ -61,6 +70,48 @@ describe('P2PMD notes in a transfer', function () {
     expect(view.webContents.loadURL.calledOnceWith('peersky://p2p/p2pmd/notes-transfer.html')).to.equal(true)
     expect(view.webContents.executeJavaScript.firstCall.args[0]).to.include('return window.p2pmdNotes.export()')
     expect(view.webContents.close.calledOnce).to.equal(true)
+  })
+
+  it('keeps its page until the call is done, through a garbage collection', async function () {
+    // Electron frees a view nothing holds at the next collection, and its
+    // page with it: a call on its way is then never answered. A real
+    // collection, while the page works on its answer.
+    v8.setFlagsFromString('--expose-gc')
+    const collect = vm.runInNewContext('gc')
+    const turn = () => new Promise((resolve) => setImmediate(resolve))
+    const notes = { version: 1, name: 'Ada', notes: [] }
+    let held = null
+    const world = await loadNotes({
+      keepViews: false,
+      answer: async () => {
+        await turn()
+        collect()
+        await turn()
+        collect()
+        held = world.weakViews[0].deref() !== undefined
+        // As Electron does: no answer from a page that was freed.
+        return held ? notes : new Promise(() => {})
+      }
+    })
+    expect(await world.exportP2pmdNotes()).to.deep.equal(notes)
+    expect(held).to.equal(true)
+    expect(world.pages[0].close.calledOnce).to.equal(true)
+  })
+
+  it('ends the call at once when its page goes away, without waiting out its time', async function () {
+    // The page is destroyed under the call (its process went), and the
+    // call it was sent is never answered.
+    const world = await loadNotes({
+      answer: (code, page) => {
+        setImmediate(() => page.emit('destroyed'))
+        return new Promise(() => {})
+      }
+    })
+    const began = Date.now()
+    expect(await world.exportP2pmdNotes()).to.equal(null)
+    expect(await world.importP2pmdNotes({ version: 1, notes: [] })).to.deep.equal({ ok: false, added: 0 })
+    expect(Date.now() - began).to.be.below(2000)
+    expect(world.pages.map((page) => page.close.calledOnce)).to.deep.equal([true, true])
   })
 
   it('sends nothing when there is nothing, or when P2PMD cannot say', async function () {
