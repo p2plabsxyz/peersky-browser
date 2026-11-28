@@ -541,6 +541,63 @@ describe('AI Chat: the page', function () {
     expect(page).to.include(".filter(m => m !== answerEl && !(m.dataset.role === 'assistant' && !bubbleText(m.querySelector('.msg-bubble')).trim()));")
   })
 
+  // The device running an answer quit after 755 characters: they were
+  // replaced by a warning, with nothing to press. An answer cut as PeerSky
+  // quit came back with its chat, but the chat was not in the list.
+  it('keeps what was written when an answer breaks off, says why with Retry, and keeps the chat in the list', function () {
+    // Words had come: they stay, and why it ended goes under them.
+    expect(page).to.include('} else if (answer.trim()) {')
+    expect(page).to.include("setBubble(bubble, withSources(answer, sources), true);\n      setStopped(msgEl, 'failed', why);\n      if (needsSettings(why)) addSettingsLink(msgEl);")
+    expect(page).to.include("note.textContent = (why === 'failed' && said ? fullStop(said) : why === 'repeat' ? REPEAT_NOTE : STOPPED_NOTE) + ' ';")
+    // Kept as a stopped answer is: its question first, at one time.
+    expect(page).to.include("keptQuestions = await keepQuestions(chat, sessionId, ts).catch(() => false);\n      await saveToMemory('assistant', withSources(answer, sources), sessionId,")
+    // With no words yet, the warning alone, as before.
+    expect(page).to.include('} else { failed = true; showError(msgEl, errorText(err)); }')
+    // The engine's own log lines never show.
+    expect(page).to.include("if (/^llama\\.cpp stopped/.test(msg)) return 'The model stopped while it was writing.';")
+    // A sentence from the mesh that came without its full stop gets one.
+    expect(page).to.include("function fullStop(text) {\n  const value = String(text || '').trim();\n  return !value || /[.!?…]$/.test(value) ? value : value + '.';\n}")
+    // A chat cut as the page closed goes to memory when it is shown again.
+    expect(page).to.include('for (const m of saved) addMessage(m.role, m.content, false, m.route, m.files, m.web, m);\n    highlightActiveSession(savedSid);\n    toBottom();\n    await keepCutAnswer(savedSid);')
+    const keep = page.slice(page.indexOf('async function keepCutAnswer(sessionId) {'), page.indexOf('// The chat shown, as it is now, kept by PeerSky'))
+    expect(keep).to.include('if (!memoryEnabled || !window.llmMemory || isIncognito(sessionId)) return;')
+    expect(keep).to.include("if (!last || last.dataset.role !== 'assistant' || !last._stopped) return;")
+    expect(keep).to.include('if (!text.trim() || isNotice(text)) return;')
+    // Only what memory does not have yet: a Stop by hand kept it already.
+    expect(keep).to.include('if (!questionsToKeep(asked.map(m => ({ role: m.dataset.role, kept: !m._unkept }))).length) return;')
+    expect(keep).to.include("await keepQuestions(asked, sessionId, ts);\n  await saveToMemory('assistant', text, sessionId,")
+  })
+
+  // A chat's title ending in a full stop gave "...One sentence..pdf".
+  it('names an exported PDF after the chat, with no mark left before .pdf', function () {
+    const line = page.split('\n').find((l) => l.includes('const fileName = '))
+    expect(line).to.include(".replace(/^[\\s.]+|[\\s.]+$/g, '') || 'AI Chat') + '.pdf';")
+    const name = (title) => (title.replace(/[^\p{L}\p{N}\s._-]/gu, '').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '') || 'AI Chat') + '.pdf'
+    expect(name('What shapes, colors and text are in this picture? One sentence.')).to.equal('What shapes colors and text are in this picture One sentence.pdf')
+    expect(name('...')).to.equal('AI Chat.pdf')
+    expect(name('Is it open today?')).to.equal('Is it open today.pdf')
+  })
+
+  // The chats kept 280 pixels in a 500 pixel page, and "1m ago" never moved.
+  it('steps the chats aside on a narrow page, keeps to a column on a wide one, and tells the time again', function () {
+    expect(html).to.include('#messages, #message-form { padding-inline: max(1rem, calc((100% - 960px) / 2)); }')
+    expect(html).to.match(/@media \(max-width: 700px\) \{\s+#chats-btn \{ display: inline-flex; margin-right: auto; \}\s+#sidebar \{ display: none; \}\s+#app\.chats-open #sidebar \{/)
+    expect(html).to.include('<button type="button" id="chats-btn" class="icon-btn" aria-label="Chats" aria-expanded="false" aria-controls="sidebar" title="Chats">')
+    // The narrow rules come after the header's own, or its gap would win.
+    expect(html.indexOf('@media (max-width: 700px)')).to.be.greaterThan(html.indexOf('#chat-header {'))
+    expect(fs.existsSync(new URL('../../src/pages/p2p/ai-chat/assets/svg/list.svg', import.meta.url))).to.equal(true)
+    // They go again once a chat is picked, a new one started, or Escape.
+    expect(page).to.include("chatsBtn.addEventListener('click', () => showChats(!appEl.classList.contains('chats-open')));")
+    expect(page).to.include("if (e.target.closest('.history-item') && !e.target.closest('.history-item-dots')) showChats(false);")
+    expect(page).to.include("newChatBtn.addEventListener('click', () => showChats(false));")
+    // Times: kept with each chat, told again every half minute and as the page comes back.
+    expect(page).to.include("metaEl.dataset.ts = s.ts || '';")
+    expect(page).to.include('setInterval(refreshChatTimes, 30000);')
+    expect(page).to.include("document.addEventListener('visibilitychange', refreshChatTimes);")
+    // A search that finds no chat says so.
+    expect(page).to.include("none.textContent = 'No chats match.';")
+  })
+
   it('follows an answer down only while the person is at the bottom, with Jump to latest', function () {
     // At the bottom: it follows. New words below change nothing by themselves.
     expect(followAfterScroll(true, { top: 500, lastTop: 500, gap: 0 })).to.equal(true)
