@@ -207,12 +207,19 @@ ipcMain.handle('llm-memory-clear', async (event, opts = {}) => {
   if (_locked && !all) return { ok: false, reason: 'locked' }
   if (opts.appId) {
     data.entries = data.entries.filter(e => e.appId !== opts.appId)
+    // When this app's memory was last cleared (clearedAtFor).
+    const appId = String(opts.appId).slice(0, 64)
+    if (APP_ID.test(appId)) data.clearedApps = { ...cleanCleared(data.clearedApps), [appId]: Date.now() }
   } else if (opts.sessionId) {
     data.entries = data.entries.filter(e => e.sessionId !== opts.sessionId)
   } else {
     data.entries = []
     // Clear memory deletes what will not open too: that is what was asked.
     _locked = false
+    // When all of it was last cleared: P2PMD and PeerPad read it, and drop
+    // what Local AI kept in their own storage before then (clearedAtFor).
+    data.clearedAt = Date.now()
+    delete data.clearedApps
   }
 
   await save(data)
@@ -225,6 +232,40 @@ ipcMain.handle('llm-memory-clear', async (event, opts = {}) => {
     console.error('llm-memory: could not clear AI Chat\'s chats:', e.message)
   }
   return { ok: true }
+})
+
+// Clear memory also clears what Local AI keeps outside llm.json: P2PMD and
+// PeerPad keep stopped runs (their prompts and the words so far) and what a
+// note keeps of the memory it used in their page's own storage, which the
+// main process cannot reach. They ask when memory was last cleared, for all
+// apps or for theirs, and drop what is older as they load and when History
+// opens. 0 when it never was, or the file will not open.
+const APP_ID = /^[a-z0-9][a-z0-9-]{0,63}$/
+
+function cleanCleared (value) {
+  const out = {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out
+  for (const [id, at] of Object.entries(value).slice(0, 64)) {
+    if (APP_ID.test(id) && Number.isSafeInteger(at) && at > 0) out[id] = at
+  }
+  return out
+}
+
+export function clearedAtFor (data, appId) {
+  const all = Number.isSafeInteger(data?.clearedAt) && data.clearedAt > 0 ? data.clearedAt : 0
+  const apps = cleanCleared(data?.clearedApps)
+  // An app's own time only: "constructor" is an app id by its letters.
+  const own = typeof appId === 'string' && Object.hasOwn(apps, appId) ? apps[appId] : 0
+  return Math.max(all, own)
+}
+
+ipcMain.handle('llm-memory-cleared-at', async (event, opts) => {
+  assertOwnPage(event)
+  try {
+    return clearedAtFor(await load(), opts && typeof opts === 'object' ? opts.appId : '')
+  } catch {
+    return 0
+  }
 })
 
 ipcMain.handle('llm-memory-enabled', async (event) => {

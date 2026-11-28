@@ -57,7 +57,7 @@ async function loadMemory ({ settings = { llm: { enabled: true, memoryEnabled: t
   return call
 }
 
-const CHANNELS = ['llm-memory-add', 'llm-memory-list', 'llm-memory-list-sessions', 'llm-memory-clear', 'llm-memory-enabled', 'llm-memory-devices', 'llm-memory-devices-on']
+const CHANNELS = ['llm-memory-add', 'llm-memory-list', 'llm-memory-list-sessions', 'llm-memory-clear', 'llm-memory-cleared-at', 'llm-memory-enabled', 'llm-memory-devices', 'llm-memory-devices-on']
 
 describe('the AI memory', function () {
   beforeEach(function () { setSealerForTests(fakeSafeStorage()) })
@@ -97,6 +97,57 @@ describe('the AI memory', function () {
     await call('peersky://p2p/ai-chat/', 'llm-memory-clear', { appId: 'ai-chat' })
     await call('peersky://settings/', 'llm-memory-clear', {})
     expect(call.env.chats).to.deep.equal(['delete chat1', 'clear', 'clear'])
+  })
+
+  it('says when memory was last cleared, so P2PMD and PeerPad drop what Local AI kept in their own storage', async function () {
+    const call = await loadMemory()
+    const P2PMD = 'peersky://p2p/p2pmd/'
+    const at = (appId) => call(P2PMD, 'llm-memory-cleared-at', { appId })
+    // Never cleared.
+    expect(await at('p2pmd')).to.equal(0)
+    await call(P2PMD, 'llm-memory-add', { appId: 'p2pmd', sessionId: 's1', role: 'user', content: 'a packing list' })
+    // One item deleted in History is not a clear.
+    await call(P2PMD, 'llm-memory-clear', { sessionId: 's1' })
+    expect(await at('p2pmd')).to.equal(0)
+    // An app's own memory cleared: that app hears it, the others do not.
+    const before = Date.now()
+    await call('peersky://p2p/ai-chat/', 'llm-memory-clear', { appId: 'p2pmd' })
+    const own = await at('p2pmd')
+    expect(own).to.be.at.least(before).and.at.most(Date.now())
+    expect(await at('peerpad')).to.equal(0)
+    // Clear memory in Settings: every app hears it, and it is kept in the
+    // locked file, so a restart still says it.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await call('peersky://settings/', 'llm-memory-clear', {})
+    const all = await at('peerpad')
+    expect(all).to.be.above(own)
+    expect(await at('p2pmd')).to.equal(all)
+    expect(await at('')).to.equal(all)
+    call.memory.resetCache()
+    expect(await at('peerpad')).to.equal(all)
+    const raw = await readFile(path.join(call.env.userData, 'llm.json'), 'utf8')
+    expect(isSealedText(raw)).to.equal(true)
+    // Only what an app id may be is asked about, and a bad ask says never.
+    for (const odd of [undefined, null, 7, '__proto__', 'constructor', 'x'.repeat(65), '../p2pmd']) expect(await call(P2PMD, 'llm-memory-cleared-at', { appId: odd }), String(odd)).to.equal(all)
+    expect(await call(P2PMD, 'llm-memory-cleared-at', null)).to.equal(all)
+    expect(call.memory.clearedAtFor({ clearedAt: 'soon', clearedApps: { p2pmd: -4, peerpad: 9 } }, 'p2pmd')).to.equal(0)
+    expect(call.memory.clearedAtFor({ clearedApps: { peerpad: 9 } }, 'peerpad')).to.equal(9)
+    expect(call.memory.clearedAtFor(null, 'p2pmd')).to.equal(0)
+  })
+
+  it('is asked by P2PMD and PeerPad as they load and when History opens, and they drop what is older', async function () {
+    const preload = await readFile(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
+    expect(preload).to.include("clearedAt: (appId) => ipcRenderer.invoke('llm-memory-cleared-at', { appId: typeof appId === 'string' ? appId.slice(0, 64) : '' }),")
+    for (const app of ['p2pmd', 'peerpad']) {
+      const page = (await readFile(new URL(`../../src/pages/p2p/${app}/ai-generator.js`, import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
+      const forget = page.slice(page.indexOf('async function forgetCleared()'), page.indexOf('forgetCleared();\n'))
+      expect(forget, app).to.match(/at = Number\(await window\.llmMemory\?\.clearedAt\?\.\(APP_ID\)\) \|\| 0;/)
+      expect(forget, app).to.match(/if \(!\(at > 0\)\) return;\s+dropStoppedBefore\(storage, APP_ID, at\);\s+dropRecordsBefore\(storage, APP_ID, at\);/)
+      // As the page loads, and before History lists anything.
+      expect(page, app).to.match(/\n}\nforgetCleared\(\);\n/)
+      const history = page.slice(page.indexOf('async function renderHistory('), page.indexOf('const enabled = await memoryEnabled();', page.indexOf('async function renderHistory(')))
+      expect(history, app).to.match(/await forgetCleared\(\);\s+$/)
+    }
   })
 
   it("answers PeerSky's own pages", async function () {

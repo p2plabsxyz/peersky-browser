@@ -457,6 +457,9 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
       list: (opts) => ipcRenderer.invoke('llm-memory-list', opts || {}),
       listSessions: (opts) => ipcRenderer.invoke('llm-memory-list-sessions', opts || {}),
       clear: (opts) => ipcRenderer.invoke('llm-memory-clear', opts || {}),
+      // When memory was last cleared, for all apps or this one: P2PMD and
+      // PeerPad drop what Local AI kept in their own storage before then.
+      clearedAt: (appId) => ipcRenderer.invoke('llm-memory-cleared-at', { appId: typeof appId === 'string' ? appId.slice(0, 64) : '' }),
       isEnabled: () => ipcRenderer.invoke('llm-memory-enabled'),
       // What the person's other devices remember about a question, from
       // those that share their memory with this computer.

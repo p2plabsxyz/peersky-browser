@@ -1121,6 +1121,22 @@ await window.llmMemory.clear({ appId: 'my-app' })
 await window.llmMemory.clear({ sessionId: 'abc123' })
 ```
 
+Clearing everything, or one app's memory, also clears what that app's Local
+AI kept in its page's own storage, which the main process cannot reach:
+P2PMD and PeerPad keep stopped runs there (their prompts and the words so
+far) and what a note or page keeps of the memory it was made with. PeerSky
+keeps the time of the clear in `llm.json`, and the apps read it:
+
+```js
+const at = await window.llmMemory.clearedAt('p2pmd') // ms, 0 when never
+```
+
+As they load, and each time History opens, they drop every stopped run that
+began before then and every record whose memory is all from before then
+(`dropStoppedBefore` in `ai-job.js`, `dropRecordsBefore` in `ai-memory.js`).
+A run still going is left to end. Deleting one item in History is not a
+clear.
+
 ### Storage limits
 
 | Setting | Value |
