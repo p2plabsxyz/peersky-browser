@@ -234,6 +234,18 @@ Pin/unpin changes are persisted via the main-process settings system (`pinnedP2P
 1. **(Users)** Easily drag-and-drop any standard HTML/CSS/JS web folder directly onto the dropzone via the UI. The application gets locally wrapped and assigned a `peersky://myapps/...` protocol URL. It came from somewhere else, so it is treated like a website: it asks before it publishes or uses AI, each added app on its own, and it cannot use private drives or read the AI memory.
 2. **(Core Developers)** Add the folder for native components in `./src/pages/p2p/`, and explicitly register it into the `p2pApps` list located in `p2p-list.js`.
 
+### Export PDF in P2PMD and AI Chat
+
+P2PMD and AI Chat hand their HTML to the main process, which shows the Save dialog, prints the HTML in a window nobody sees and writes the PDF (`src/pages/p2p/p2pmd/pdf-export-ipc.js`, `window.peersky.printToPdf`).
+
+- Only PeerSky's own P2P apps get `printToPdf`, and the main process checks the calling frame too: a page under `peersky://p2p`, as the tab's own page or a frame of the same app. One Save dialog at a time per window.
+- The print window gets the HTML at an address made for that one export (`p2pmd-print://export/<32 random bytes>`), answered once, so a note with big pictures inline exports. As one `data:` address, anything over 2 MB never loaded and nothing was written. Up to 64 MB of HTML is taken.
+- The document prints sandboxed with scripts off, under a Content-Security-Policy that refuses frames, objects and embeds, and the window stays on its document. Before, a frame or object pointing at `http://127.0.0.1` was loaded and printed into the PDF, and a refresh tag took the whole window there. Pictures, styles and fonts load as before, also from a local address, as they do in the note itself. A file on this computer is never loaded.
+- A picture that has not arrived after a minute is left out, so one dead link does not stop the export, and the page says the PDF was saved without it.
+- When there is no PDF the page says why: the note or chat is too big, the PDF could not be saved in the folder chosen, or it could not be made.
+
+Tests: `test/security/pdf-export-callers.test.js`, `test/llm/ai-chat-pdf-export.test.js`, P2PMD's own `test/pdf-export.test.js`, and through real Electron `test/integration/p2pmd-pdf-export.e2e.test.js`.
+
 ## Git Submodules for Built-in P2P Apps
 
 Built-in P2P apps (peerchat, peerpad, upload, p2pmd, ai-chat, wiki, peertunes) are maintained as independent Git repositories and included as submodules. This allows each app to be developed and versioned separately.

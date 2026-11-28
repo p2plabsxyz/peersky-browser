@@ -4,7 +4,7 @@
 import path from 'path'
 import { pathToFileURL } from 'url'
 import electron from 'electron'
-import { buildPrintOptions } from '../../src/pages/p2p/p2pmd/pdf-export-ipc.js'
+import { printDocument } from '../../src/pages/p2p/p2pmd/pdf-export-ipc.js'
 
 const { app, protocol, net, BrowserWindow } = electron
 
@@ -204,14 +204,8 @@ async function run () {
 // Prints the pages as P2PMD's Export PDF does (pdf-export-ipc.js) and counts
 // the PDF's pages.
 async function printedPdfPages (html) {
-  const printWindow = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, javascript: false } })
-  try {
-    await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
-    const pdf = await printWindow.webContents.printToPDF(buildPrintOptions(html))
-    return (pdf.toString('latin1').match(/\/Type\s*\/Page(?!s)/g) || []).length
-  } finally {
-    printWindow.destroy()
-  }
+  const { pdf } = await printDocument(html)
+  return (pdf.toString('latin1').match(/\/Type\s*\/Page(?!s)/g) || []).length
 }
 
 app.whenReady()

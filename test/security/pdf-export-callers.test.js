@@ -3,11 +3,14 @@
 // hyper://, ipfs://, ipns:// and hs:// page, so such a page could put a Save
 // dialog on the screen and write a PDF of its own making. Only PeerSky's own
 // P2P apps get it now, and the main process checks the caller and what it
-// sends (src/pages/p2p/p2pmd/pdf-export-ipc.js).
+// sends (src/pages/p2p/p2pmd/pdf-export-ipc.js). The print window gets the
+// HTML at an address of its own, so a note bigger than an address exports,
+// and a page is told why when there is no PDF.
 
 import { expect } from 'chai'
 import os from 'os'
 import path from 'path'
+import { EventEmitter } from 'events'
 import { mkdtemp, readFile } from 'fs/promises'
 import esmock from 'esmock'
 
@@ -19,25 +22,55 @@ const NOTE = { html: DOC, fileName: 'note.pdf' }
 const page = (url) => ({ url, parent: null })
 const frameIn = (url, parent) => ({ url, parent })
 
-async function loadExport () {
+async function loadExport (options) {
   const out = await mkdtemp(path.join(os.tmpdir(), 'peersky-pdf-export-'))
   const env = {
     out,
     window: { name: 'window' },
     saveDialogs: [],
-    loaded: [],
+    // What each print window asked its address for, and got.
+    loads: [],
+    windows: [],
     openWindows: 0,
-    answer: async () => ({ canceled: true })
+    // The schemes the print windows' session answers.
+    schemes: new Map(),
+    answer: async () => ({ canceled: true }),
+    // A print window loads its address by asking the scheme's handler, as
+    // Chromium does, and has then arrived at the document.
+    load: async (contents, address) => {
+      const response = await env.schemes.get(address.slice(0, address.indexOf(':')))({ url: address })
+      env.loads.push({ address, status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() })
+      contents.emit('did-navigate')
+    },
+    print: async () => Buffer.from('%PDF-1.4 test')
   }
-  class PrintWindow {
-    constructor (options) {
-      env.openWindows++
-      env.printOptions = options
-      this.closed = false
-      this.webContents = { printToPDF: async () => Buffer.from('%PDF-1.4 test') }
+  const session = {
+    protocol: {
+      isProtocolHandled: (scheme) => env.schemes.has(scheme),
+      handle: (scheme, handler) => env.schemes.set(scheme, handler)
+    }
+  }
+  class PrintContents extends EventEmitter {
+    constructor () {
+      super()
+      this.session = session
+      this.stopped = false
     }
 
-    async loadURL (address) { env.loaded.push(address) }
+    setWindowOpenHandler (handler) { this.openHandler = handler }
+    loadURL (address) { return env.load(this, address) }
+    stop () { this.stopped = true }
+    printToPDF (printOptions) { return env.print(printOptions) }
+  }
+  class PrintWindow {
+    constructor (windowOptions) {
+      env.openWindows++
+      env.windows.push(this)
+      this.options = windowOptions
+      this.closed = false
+      this.webContents = new PrintContents()
+    }
+
     isDestroyed () { return this.closed }
     close () { this.closed = true; env.openWindows-- }
     static fromWebContents (contents) { return contents?.window ?? null }
@@ -48,18 +81,30 @@ async function loadExport () {
       app: { getPath: () => '/home/me/Downloads' },
       BrowserWindow: PrintWindow,
       dialog: {
-        showSaveDialog: async (parent, options) => {
-          env.saveDialogs.push({ parent, options })
-          return env.answer(options)
+        showSaveDialog: async (parent, saveOptions) => {
+          env.saveDialogs.push({ parent, options: saveOptions })
+          return env.answer(saveOptions)
         }
       },
       ipcMain: { handle (channel, fn) { handlers[channel] = fn } }
     }
   })
-  mod.setupP2pmdPdfExportIpc()
+  mod.setupP2pmdPdfExportIpc(options)
   const exportPdf = (frame, args, window = env.window) =>
     handlers['p2pmd-print-to-pdf']({ senderFrame: frame, sender: { window } }, args)
   return { ...mod, env, exportPdf }
+}
+
+// The log line of an export that failed, kept out of the test's own output.
+async function quietly (run) {
+  const error = console.error
+  const logged = []
+  console.error = (...words) => logged.push(words.join(' '))
+  try {
+    return [await run(), logged]
+  } finally {
+    console.error = error
+  }
 }
 
 async function refusal (promise) {
@@ -83,7 +128,8 @@ describe('who may export a PDF', function () {
     expect(env.saveDialogs[0].parent).to.equal(env.window)
     expect(env.saveDialogs[1].options.defaultPath).to.equal(path.join('/home/me/Downloads', 'chat.pdf'))
     // The page's HTML prints sandboxed with scripts off, and its window closes.
-    expect(env.printOptions.webPreferences).to.deep.equal({ sandbox: true, contextIsolation: true, javascript: false })
+    expect(env.windows[0].options).to.deep.equal({ show: false, webPreferences: { sandbox: true, contextIsolation: true, javascript: false } })
+    expect(env.loads.map((load) => load.body)).to.deep.equal([DOC, DOC])
     expect(env.openWindows).to.equal(0)
   })
 
@@ -112,8 +158,8 @@ describe('who may export a PDF', function () {
     }
     expect(await refusal(exportPdf(null, NOTE))).to.equal('Forbidden')
     expect(env.saveDialogs).to.have.length(0)
-    expect(env.loaded).to.have.length(0)
-    expect(env.openWindows).to.equal(0)
+    expect(env.loads).to.have.length(0)
+    expect(env.windows).to.have.length(0)
   })
 
   it('refuses a frame of another site inside a P2P app, and a P2P app framed by another page', async function () {
@@ -133,7 +179,7 @@ describe('who may export a PDF', function () {
   })
 
   it('refuses what is not a document and a name, before any dialog', async function () {
-    const { env, exportPdf, MAX_ADDRESS_LENGTH } = await loadExport()
+    const { env, exportPdf } = await loadExport()
     const bad = [
       undefined,
       null,
@@ -144,16 +190,13 @@ describe('who may export a PDF', function () {
       { html: 7, fileName: 'a.pdf' },
       { html: [DOC], fileName: 'a.pdf' },
       { html: DOC, fileName: null },
-      { html: DOC, fileName: { toString: () => 'a.pdf' } },
-      { html: 'a'.repeat(MAX_ADDRESS_LENGTH + 1), fileName: 'a.pdf' },
-      // Short enough as text, too long as the address Chromium is given.
-      { html: ' '.repeat(MAX_ADDRESS_LENGTH / 2), fileName: 'a.pdf' }
+      { html: DOC, fileName: { toString: () => 'a.pdf' } }
     ]
     for (const args of bad) {
       expect(await refusal(exportPdf(page(P2PMD), args)), String(JSON.stringify(args)).slice(0, 60)).to.equal('Invalid export')
     }
     expect(env.saveDialogs).to.have.length(0)
-    expect(env.openWindows).to.equal(0)
+    expect(env.windows).to.have.length(0)
   })
 
   it('names the file by the last part of the name given, always a PDF', async function () {
@@ -192,6 +235,118 @@ describe('who may export a PDF', function () {
     expect(env.saveDialogs).to.have.length(3)
     answers[2]({ canceled: true })
     await next
+  })
+})
+
+// The print window got the HTML as one data: address. Chromium loads none
+// over 2 MB, and with one character more the load never ended: the person
+// chose where to save and nothing was written. A frame or object in the
+// document that pointed at http://127.0.0.1 was loaded and printed too.
+describe('the window Export PDF prints in', function () {
+  const ADDRESS = /^p2pmd-print:\/\/export\/[0-9a-f]{64}$/
+
+  it('gets the HTML at an address made for that export, answered once', async function () {
+    const { env, exportPdf } = await loadExport()
+    env.answer = async () => ({ canceled: false, filePath: path.join(env.out, 'once.pdf') })
+    await exportPdf(page(P2PMD), NOTE)
+    await exportPdf(page(AI_CHAT), NOTE)
+    const [first, second] = env.loads
+    expect(first.address).to.match(ADDRESS)
+    expect(second.address).to.match(ADDRESS)
+    expect(first.address).to.not.equal(second.address)
+    expect(first.headers).to.deep.include({ 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+    // Asked again, by the print window or by any other page: gone.
+    const serve = env.schemes.get('p2pmd-print')
+    for (const address of [first.address, second.address, 'p2pmd-print://export/', `p2pmd-print://export/${'0'.repeat(64)}`]) {
+      expect((await serve({ url: address })).status, address).to.equal(404)
+    }
+  })
+
+  it('may hold no frame, object or script, and stays on its document', async function () {
+    const { env, exportPdf, PRINT_POLICY } = await loadExport()
+    env.answer = async () => ({ canceled: false, filePath: path.join(env.out, 'policy.pdf') })
+    await exportPdf(page(P2PMD), NOTE)
+    expect(env.loads[0].headers['content-security-policy']).to.equal(PRINT_POLICY)
+    expect(PRINT_POLICY.split('; ')).to.have.members(["frame-src 'none'", "child-src 'none'", "object-src 'none'", "script-src 'none'", "form-action 'none'", "base-uri 'none'"])
+    // A refresh tag took the window to another page, which was then printed.
+    const contents = env.windows[0].webContents
+    for (const leaving of ['will-navigate', 'will-redirect']) {
+      let prevented = 0
+      contents.emit(leaving, { preventDefault: () => { prevented++ } }, 'http://127.0.0.1:8080/')
+      expect(prevented, leaving).to.equal(1)
+    }
+    expect(contents.openHandler({ url: 'https://example.com/' })).to.deep.equal({ action: 'deny' })
+  })
+
+  it('takes a note far bigger than an address holds', async function () {
+    const { env, exportPdf } = await loadExport()
+    const filePath = path.join(env.out, 'big.pdf')
+    env.answer = async () => ({ canceled: false, filePath })
+    const big = `<p>${'\u0928\u094b\u091f \ud83d\ude00 note '.repeat(400000)}</p>`
+    expect(Buffer.byteLength(big)).to.be.above(5 * 1024 * 1024)
+    expect(await exportPdf(page(P2PMD), { html: big, fileName: 'big.pdf' })).to.deep.equal({ canceled: false, filePath })
+    expect(env.loads[0].body).to.equal(big)
+  })
+
+  it('goes on with what has come when a picture never arrives', async function () {
+    const { env, exportPdf } = await loadExport({ loadDeadlineMs: 30 })
+    const filePath = path.join(env.out, 'slow.pdf')
+    env.answer = async () => ({ canceled: false, filePath })
+    env.load = (contents) => { contents.emit('did-navigate'); return new Promise(() => {}) }
+    // Saved, and said to lack what had not come.
+    expect(await exportPdf(page(P2PMD), NOTE)).to.deep.equal({ canceled: false, filePath, incomplete: true })
+    expect(env.windows[0].webContents.stopped).to.equal(true)
+    expect(env.openWindows).to.equal(0)
+  })
+})
+
+// An export that made no PDF did nothing the person could see.
+describe('an export that makes no PDF', function () {
+  it('tells the page a document over the limit is too large, before any dialog', async function () {
+    const { env, exportPdf, MAX_HTML_BYTES } = await loadExport()
+    expect(MAX_HTML_BYTES).to.equal(64 * 1024 * 1024)
+    expect(await exportPdf(page(P2PMD), { html: 'a'.repeat(MAX_HTML_BYTES + 1), fileName: 'a.pdf' })).to.deep.equal({ canceled: false, error: 'too-large' })
+    // Counted as it is stored, not by its characters.
+    expect(await exportPdf(page(P2PMD), { html: '\u0928'.repeat(MAX_HTML_BYTES / 3 + 1), fileName: 'a.pdf' })).to.deep.equal({ canceled: false, error: 'too-large' })
+    expect(env.saveDialogs).to.have.length(0)
+    expect(env.windows).to.have.length(0)
+  })
+
+  it('tells the page it failed when the document does not load or print, and leaves no window', async function () {
+    const { env, exportPdf } = await loadExport({ loadDeadlineMs: 30 })
+    env.answer = async () => ({ canceled: false, filePath: path.join(env.out, 'never.pdf') })
+    const load = env.load
+    env.load = async () => { throw new Error('ERR_FAILED (-2) loading the document') }
+    const [refused, logged] = await quietly(() => exportPdf(page(P2PMD), NOTE))
+    expect(refused).to.deep.equal({ canceled: false, error: 'failed' })
+    expect(logged).to.deep.equal(['[p2pmd] PDF export failed: Error'])
+    env.load = load
+    env.print = async () => { throw new Error('printing failed') }
+    expect((await quietly(() => exportPdf(page(P2PMD), NOTE)))[0]).to.deep.equal({ canceled: false, error: 'failed' })
+    // The address it asked for is gone with it.
+    expect((await env.schemes.get('p2pmd-print')({ url: env.loads[0].address })).status).to.equal(404)
+    // The document itself never comes.
+    env.load = () => new Promise(() => {})
+    expect((await quietly(() => exportPdf(page(P2PMD), NOTE)))[0]).to.deep.equal({ canceled: false, error: 'failed' })
+    expect(env.openWindows).to.equal(0)
+  })
+
+  it('tells the page it was not saved when the PDF cannot be written there, and logs no path', async function () {
+    const { env, exportPdf } = await loadExport()
+    env.answer = async () => ({ canceled: false, filePath: path.join(env.out, 'no-such-folder', 'private-name.pdf') })
+    const [result, logged] = await quietly(() => exportPdf(page(P2PMD), NOTE))
+    expect(result).to.deep.equal({ canceled: false, error: 'not-saved' })
+    expect(logged).to.deep.equal(['[p2pmd] PDF not saved: ENOENT'])
+    expect(env.openWindows).to.equal(0)
+  })
+
+  it('is told to the person by P2PMD and by AI Chat', async function () {
+    const p2pmd = (await readFile(new URL('../../src/pages/p2p/p2pmd/p2p.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
+    const aiChat = (await readFile(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
+    expect(p2pmd).to.match(/result = await window\.peersky\.printToPdf\(html, fileName\);\s+\} catch \{\s+result = \{ error: "failed" \};/)
+    expect(p2pmd).to.match(/const problem = pdfExportProblem\(result\);\s+if \(problem\) alert\(problem\);/)
+    expect(aiChat).to.match(/result = await window\.peersky\.printToPdf\(html, fileName\);\s+\} catch \{\s+result = \{ error: 'failed' \};/)
+    expect(aiChat).to.match(/const problem = pdfExportProblem\(result\);\s+if \(problem\) say\(problem, \{ long: true \}\);/)
   })
 })
 

@@ -152,6 +152,7 @@ once, so re-introducing it fails the build.
 ### Integration Tests: `test:integration`
 - Real Electron app restart with extension persistence
 - Service worker survives restart
+- Export PDF: what its print window loads, a note bigger than an address, a picture that never arrives
 
 ## Debugging
 
