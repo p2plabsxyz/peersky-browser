@@ -149,6 +149,35 @@ describe('private files locked with safe storage', function () {
     expect(await sealFilesAtRest(dir, [PRIVATE_DRIVE_KEY_FILE])).to.deep.equal([])
   })
 
+  it('does not open a locked file at startup to see that it is locked, nor lay one out to read', async function () {
+    const calls = { decrypt: 0, encrypt: 0 }
+    const real = fakeSafeStorage()
+    setSealerForTests({ ...real, encryptString: (text) => { calls.encrypt++; return real.encryptString(text) }, decryptString: (bytes) => { calls.decrypt++; return real.decryptString(bytes) } })
+    const file = path.join(dir, 'llm.json')
+    const value = { version: 1, entries: Array.from({ length: 200 }, (_, i) => ({ role: 'user', content: `question ${i}` })) }
+    // Written out with line breaks and spaces only where it stays readable.
+    const stringify = JSON.stringify
+    let laidOut = 0
+    JSON.stringify = (v, replacer, space) => { if (space) laidOut++; return stringify(v, replacer, space) }
+    try {
+      await writeSealedJson(file, value)
+    } finally {
+      JSON.stringify = stringify
+    }
+    expect(laidOut).to.equal(0)
+    expect(calls).to.deep.equal({ decrypt: 0, encrypt: 1 })
+    // Every start looks at it: locked already, it is left as it is, unopened.
+    const before = fs.readFileSync(file, 'utf8')
+    expect(await sealFilesAtRest(dir, ['llm.json', 'missing.json'])).to.deep.equal([])
+    expect(calls).to.deep.equal({ decrypt: 0, encrypt: 1 })
+    expect(fs.readFileSync(file, 'utf8')).to.equal(before)
+    expect((await readSealedJson(file)).value).to.deep.equal(value)
+    // Not JSON at all: left alone too.
+    fs.writeFileSync(path.join(dir, 'broken.json'), '{"half":')
+    expect(await sealFilesAtRest(dir, ['broken.json'])).to.deep.equal([])
+    expect(fs.readFileSync(path.join(dir, 'broken.json'), 'utf8')).to.equal('{"half":')
+  })
+
   it('stays plain where the system has no real safe storage', async function () {
     for (const sealer of [null, fakeSafeStorage({ available: false }), fakeSafeStorage({ backend: 'basic_text' })]) {
       setSealerForTests(sealer)

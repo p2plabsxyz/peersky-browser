@@ -78,8 +78,9 @@ export function isSealedText (text) {
 
 /** The text to write for value: locked where the system can, plain JSON where it cannot. */
 export function sealJson (value) {
-  const plain = JSON.stringify(value, null, 2)
-  if (!canSeal()) return plain
+  // Laid out to read only where it stays plain: a locked file is written on
+  // every change, and what AI remembers can be megabytes.
+  if (!canSeal()) return JSON.stringify(value, null, 2)
   const data = currentSealer().encryptString(JSON.stringify(value)).toString('base64')
   return JSON.stringify({ [MARK]: 1, data })
 }
@@ -155,11 +156,12 @@ export async function sealFilesAtRest (directory, names) {
   for (const name of names) {
     const filePath = path.join(directory, name)
     try {
-      const read = await readSealedJson(filePath)
-      if (read && !read.sealed) {
-        await writeSealedJson(filePath, read.value)
-        sealed.push(name)
-      }
+      // One locked already is not opened to find that out: this runs at
+      // every start, before the first window.
+      const text = await fs.readFile(filePath, 'utf8')
+      if (isSealedText(text)) continue
+      await writeSealedJson(filePath, JSON.parse(text))
+      sealed.push(name)
     } catch {}
   }
   return sealed
