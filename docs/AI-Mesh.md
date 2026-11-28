@@ -5,10 +5,9 @@ models for the others, connected directly, and a model too big for any one
 of them can be split across several. It is under AI mesh in Settings > AI /
 LLMs (`peersky://settings/llm`), and it is off until it is turned on.
 
-It is built on [`@p2plabs/peer-llm`](https://github.com/p2plabsxyz/peer-llm),
-the prototype of the paper "A Peer-to-Peer Global AI Computer". The mesh is
-the built-in engine's: the engine, its models and the local API are in
-[LLM.md](LLM.md). With Another server as the engine, this computer's own
+It is built on [`@p2plabs/peer-llm`](https://github.com/p2plabsxyz/peer-llm).
+The mesh is the built-in engine's: the engine, its models and the local API
+are in [LLM.md](LLM.md). With Another server as the engine, this computer's own
 chats go to that server, and a mesh that is on still lends this computer to
 the person's other devices.
 
@@ -93,7 +92,7 @@ connection busy with a split's layers does not make a device look far
 away; the device list shows the average.
 
 The scheduler then looks for the smallest set of devices that can run the
-request (paper Section 4.5, Algorithm 1): one device when one can hold the
+request: one device when one can hold the
 model, several when none can. It leaves out devices that are too far away or
 not trusted enough, and takes the plan with the least cost (see Advanced).
 
@@ -286,7 +285,7 @@ Use public devices when mine can't sends this computer's requests to
 strangers' devices too, and puts models only strangers have in the Model
 list, such as "Qwen3 8B on the public mesh". The stranger's device that
 runs a request reads all of it, and nothing proves its answer was computed
-honestly, or with the model it names (paper Section 13.4). A request goes
+honestly, or with the model it names. A request goes
 to a stranger's device only when none of the person's own devices can run
 it. Min trust above 0.5 keeps out strangers who have not answered this
 computer well before, and 1 keeps out every stranger: none scores above
@@ -334,7 +333,7 @@ that mesh too.
 
 ## Advanced
 
-These follow the paper's Section 4.5. The scheduler gives each plan a cost,
+The scheduler gives each plan a cost,
 in milliseconds per generated token:
 
 ```
@@ -379,7 +378,7 @@ then drops the ones it can do without, as long as the cost does not go up.
   devices are used.
 - Public mesh name (`publicTopic`, empty for the default public mesh).
 
-The weights take 0 to 100. As the paper says, they depend on the mesh: the
+The weights take 0 to 100. They depend on the mesh: the
 person's own devices on one network can do with a small lambda and beta,
 while a mesh that leans on strangers over slow links needs both larger. A
 change applies from the next request, Context length aside.

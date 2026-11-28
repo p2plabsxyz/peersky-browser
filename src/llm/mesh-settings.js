@@ -24,7 +24,7 @@ export const AI_MESH_DEFAULTS = Object.freeze({
   // auto, delegate (one device) or pipeline (split across devices).
   mode: 'auto',
   contextLength: 8192,
-  // Scheduler weights (paper Section 4.5): communication, reliability, trust.
+  // Scheduler weights: communication, reliability, trust.
   lambda: 1,
   alpha: 0.5,
   beta: 0.5,
