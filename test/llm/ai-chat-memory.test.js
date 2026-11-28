@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MEMORY_APPS, RELEVANT_CHARS, RELEVANT_EXCHANGES, SHARED_ITEMS, appsAsked, asksRecent, memoryContext, memoryContextWith, meshEntries, pickMemory, pointsBack, questionsToKeep, wantsMemory, withAppEntries } from '../../src/pages/p2p/ai-chat/memory.js'
+import { MEMORY_APPS, RELEVANT_CHARS, RELEVANT_EXCHANGES, SHARED_ITEMS, appsAsked, asksAboutMe, asksRecent, memoryContext, memoryContextWith, meshEntries, pickMemory, pointsBack, questionsToKeep, wantsMemory, withAppEntries } from '../../src/pages/p2p/ai-chat/memory.js'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p/ai-chat')
 
@@ -78,7 +78,7 @@ describe('AI Chat: the memory that goes with a question', function () {
 
   it('is what AI Chat sends, picked from the newest entries for the question being answered', function () {
     const page = fs.readFileSync(path.join(APP, 'llm-chat.js'), 'utf8')
-    expect(page).to.include("import { appsAsked, asksRecent, meshEntries, memoryContextWith, pointsBack, questionsToKeep, wantsMemory, withAppEntries } from './memory.js';")
+    expect(page).to.include("import { appsAsked, asksAboutMe, asksRecent, meshEntries, memoryContextWith, pointsBack, questionsToKeep, wantsMemory, withAppEntries } from './memory.js';")
     expect(page).to.include("await buildMemoryContext(sessionId, info?.contextTokens, [answering ? turns.before : '', question].filter(Boolean).join('\\n'), () => setDoing({ kind: 'devices', topic: own.topic }))")
     expect(page).to.not.include("The user\\'s recent activity across PeerSky apps")
   })
@@ -164,7 +164,7 @@ describe('AI Chat: memory for the last work, and for an app by name', function (
     expect(page).to.include('window.llmMemory.list({ appId, limit: APP_LOOKBACK })')
     expect(page).to.include('return memoryContextWith(merged, question, { room, sessionId });')
     // Without PeerSky's docs on the app it names, which led the model away.
-    expect(page).to.include('const fromMemory = !!memCtx && (asksRecent(question) || pointsBack(question));')
+    expect(page).to.include('const fromMemory = !!memCtx && (asksRecent(question) || pointsBack(question) || aboutMe);')
     expect(page).to.include('if (fromMemory) args.docs = false;')
   })
 })
@@ -378,10 +378,74 @@ describe('AI Chat: recalling what the person asked, on any device', function () 
 
   it('answers a question that points back from memory, no web search, and keeps the device note beside a web note', function () {
     const page = fs.readFileSync(path.join(APP, 'llm-chat.js'), 'utf8')
-    expect(page).to.include('const fromMemory = !!memCtx && (asksRecent(question) || pointsBack(question));')
+    expect(page).to.include('const fromMemory = !!memCtx && (asksRecent(question) || pointsBack(question) || aboutMe);')
     expect(page).to.include('const webAsk = (search || auto || fileSearch) && !fromMemory && !facts;')
     // The web note took "From what Studio remembers" for its own, and the
     // end of a web search took it away.
     expect(page).to.include("let note = msgEl.querySelector('.web-note:not(.memory-note)');")
+  })
+})
+
+// Told a name, a city, an allergy and a dog's name, a new chat asked "What
+// do you know about me?" answered "I know nothing about you", and "What is
+// my dog's name?" said to look at the dog's collar: a question about the
+// person has no words that say what it is about.
+describe('AI Chat: a question about the person is answered from what they said of themselves', function () {
+  const said = [
+    ...exchange('ai-chat', 'My name is Priya and I live in Lisbon.', 'Hello Priya! How can I help you today?', 1),
+    ...exchange('ai-chat', 'I am allergic to peanuts.', 'That is important to keep in mind when eating out.', 2),
+    ...exchange('ai-chat', 'My dog is called Biscuit and she is a beagle.', 'A friendly name for a beagle!', 3),
+    ...exchange('ai-chat', 'Plan a hiking trip near Pune for two beginners.', 'Try Sinhagad fort: start early and carry water.', 4),
+    ...exchange('ai-chat', 'Can you fix my code? It says TypeError.', 'Show me the line.', 5),
+    ...exchange('ai-chat', 'What is my IP address?', 'I cannot see it from here.', 6)
+  ]
+
+  it('knows such a question, and one that only says my or I is not it', function () {
+    for (const q of ['What do you know about me?', 'What is my name?', 'Who am I?', 'Where do I live?', "What's my dog's name?", 'What am I allergic to?', 'Do you remember me?', 'Tell me about myself', 'how old am I', 'When is my birthday?', 'What’s my dog’s name?']) {
+      expect(asksAboutMe(q), q).to.equal(true)
+      expect(wantsMemory(q), q).to.equal(true)
+    }
+    for (const q of ['What is my IP address?', 'Where do I find the settings?', 'What do I need for a cake?', 'Do you know where I can buy a kettle?', 'Who is Tim Berners-Lee?', '']) {
+      expect(asksAboutMe(q), q).to.equal(false)
+    }
+  })
+
+  it('gives everything they said of themselves to "what do you know about me?", and nothing else', function () {
+    const text = memoryContext(said, 'What do you know about me?')
+    expect(text).to.match(/What the person said about themselves in earlier chats in PeerSky\. The question is about them: answer it from these lines:/)
+    expect(text).to.include('user: My name is Priya and I live in Lisbon.')
+    expect(text).to.include('user: I am allergic to peanuts.')
+    expect(text).to.include('user: My dog is called Biscuit and she is a beagle.')
+    // Their own words alone: not the answers, an ask or a question.
+    expect(text).to.not.include('assistant:')
+    expect(text).to.not.include('hiking')
+    expect(text).to.not.include('fix my code')
+    expect(text).to.not.include('IP address')
+  })
+
+  it('gives the lines that share a word with a question about one thing', function () {
+    const dog = memoryContext(said, "What is my dog's name?")
+    expect(dog).to.include('Biscuit')
+    expect(dog).to.not.include('peanuts')
+    expect(memoryContext(said, 'Where do I live?')).to.include('Lisbon')
+    expect(memoryContext(said, 'What am I allergic to?')).to.include('peanuts')
+    expect(memoryContext(said, 'What is my name?')).to.include('Priya')
+    // No line shares a word with it: all of them, for the model to look in.
+    expect(memoryContext(said, 'How old am I?')).to.include('Priya').and.to.include('peanuts')
+  })
+
+  it('keeps the newest of a thing said twice, leaves out the chat being answered, and gives none when nothing was said', function () {
+    const twice = [...said, ...exchange('ai-chat', 'I am allergic to peanuts.', 'Noted.', 7)]
+    expect(memoryContext(twice, 'What do you know about me?').match(/allergic to peanuts/g)).to.have.length(1)
+    expect(memoryContext(said, 'What is my name?', { sessionId: 's1' })).to.not.include('Priya')
+    expect(memoryContext(said.slice(6), 'What do you know about me?')).to.equal('')
+    // Another of the person's devices that asks gets them too.
+    expect(pickMemory(said, 'What is my dog called?').map((item) => item.text)).to.deep.equal(['My dog is called Biscuit and she is a beagle.'])
+  })
+
+  it('is answered from memory in the chat, with no web search', function () {
+    const page = fs.readFileSync(path.join(APP, 'llm-chat.js'), 'utf8')
+    expect(page).to.match(/const fromMemory = !!memCtx && \(asksRecent\(question\) \|\| pointsBack\(question\) \|\| aboutMe\)/)
+    expect(page).to.match(/const webAsk = \(search \|\| auto \|\| fileSearch\) && !fromMemory && !facts/)
   })
 })
