@@ -313,7 +313,7 @@ describe('AI Chat voice mode: asked to open something in PeerSky', function () {
   })
 })
 
-// The owner, 2026-11-25: he said "please end this call", the model said
+// Someone said "please end this call", the model said
 // "This conversation is now closed. Have a good day!", and voice mode went
 // on listening. Asking to end the call ends voice mode, with no answer.
 describe('AI Chat voice mode: ending the call by saying so', function () {

@@ -259,13 +259,13 @@ describe('Settings, Pictures and Voice: the closed rows', function () {
   })
 
   it('names the speech to text model and voice in use, as Small + Female 4', function () {
-    // His Mac: Whisper small and Supertonic 3, no Silero VAD.
-    const his = voiceStatus({ packs: voiceStatus().packs.map((p) => ({ ...p, installed: p.id === 'whisper-small' || p.id === 'supertonic-3' })) })
+    // A Mac with Whisper small and Supertonic 3, and no Silero VAD.
+    const mac = voiceStatus({ packs: voiceStatus().packs.map((p) => ({ ...p, installed: p.id === 'whisper-small' || p.id === 'supertonic-3' })) })
     const here = [...voices, { id: 'supertonic-3:F4', name: 'Female 4', pack: 'supertonic-3', languages: ['en'], accent: null, installed: true }]
-    expect(voiceLine(his, here, { stt: '', voice: 'supertonic-3:F4' })).to.equal('Small + Female 4')
-    expect(voiceLine(his, here)).to.equal('Small + Female 1')
+    expect(voiceLine(mac, here, { stt: '', voice: 'supertonic-3:F4' })).to.equal('Small + Female 4')
+    expect(voiceLine(mac, here)).to.equal('Small + Female 1')
     // A choice that is not here: what is used instead.
-    expect(voiceLine(his, here, { stt: 'whisper-turbo', voice: 'kokoro-en:af_heart' })).to.equal('Small + Female 1')
+    expect(voiceLine(mac, here, { stt: 'whisper-turbo', voice: 'kokoro-en:af_heart' })).to.equal('Small + Female 1')
     expect(voiceLine(voiceStatus(), here, { stt: 'whisper-base' })).to.equal('Base + Female 1')
     const noStt = voiceStatus({ packs: voiceStatus().packs.map((p) => ({ ...p, installed: p.kind === 'tts' && p.installed })) })
     expect(voiceLine(noStt, here)).to.equal('No speech to text model yet')

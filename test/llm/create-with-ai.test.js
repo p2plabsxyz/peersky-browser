@@ -15,7 +15,7 @@ import { readFile } from 'node:fs/promises'
 // Local AI in P2PMD and PeerPad. Each app has fuller tests of its own
 // (node --test test/*.test.js in its folder); these run with PeerSky's.
 describe('Local AI in P2PMD and PeerPad', function () {
-  // His run, kept to try again: the ten fastest animals from AI Chat, then a
+  // A real run, kept to try again: the ten fastest animals from AI Chat, then a
   // table of them in P2PMD, then a site made from the note.
   describe('fastest animals: table with speed and lifespan, then a site', function () {
     const prompt = 'Make a table of these animals with their speed and lifespan'
@@ -77,7 +77,7 @@ describe('Local AI in P2PMD and PeerPad', function () {
     })
   })
 
-  // He opened an old prompt in History while a run wrote a note: it went
+  // An old prompt opened in History while a run wrote a note went
   // into the note, and the run and what the note had were gone.
   describe('History during a run', function () {
     it('lists the run going on top, and puts nothing into the editor while it runs', function () {
@@ -146,7 +146,7 @@ describe('Local AI in P2PMD and PeerPad', function () {
     })
   })
 
-  // He asked for a small edit, and the whole note streamed back in.
+  // A small edit was asked for, and the whole note streamed back in.
   describe('an edit in P2PMD', function () {
     const note = '# Trip\n\n## Plan\n\nWe stay for four nigths.\n\n## Packing list\n\n- Passport\n- Umbrella\n'
 

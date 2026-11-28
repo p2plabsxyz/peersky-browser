@@ -598,7 +598,7 @@ describe('voice: voice detection ships with PeerSky', function () {
   })
 
   it('is ready with only speech to text and a voice downloaded, and listens with the bundled file', async function () {
-    // His Mac: whisper-small and supertonic-3 in the profile, no Silero VAD.
+    // A Mac with whisper-small and supertonic-3 in the profile, and no Silero VAD.
     const { voice, env, install, userData } = await loadVoice()
     await install('whisper-small')
     await install('supertonic-3')

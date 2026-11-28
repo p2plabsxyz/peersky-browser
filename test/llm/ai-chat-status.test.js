@@ -1,6 +1,6 @@
-// The line AI Chat shows while an answer works: what it does right now, as
-// Claude's does, never Thinking for everything. Each step comes from where it
-// happens (llm-chat.js runInference), and the words are the phone's too.
+// The line AI Chat shows while an answer works: what it does right now,
+// never Thinking for everything. Each step comes from where it happens
+// (llm-chat.js runInference), and the words are the phone's too.
 
 import { expect } from 'chai'
 import fs from 'node:fs'

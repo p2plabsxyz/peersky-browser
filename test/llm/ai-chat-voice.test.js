@@ -118,12 +118,12 @@ describe('AI Chat: sound for voice', function () {
 describe('AI Chat: voice mode', function () {
   const pack = (id, kind, installed = true) => ({ id, kind, installed })
   it('is ready with speech to text and a voice: voice detection ships with PeerSky', function () {
-    // His Mac: Whisper small and Supertonic 3 downloaded, no Silero VAD.
-    const his = { available: true, packs: [pack('whisper-small', 'stt'), pack('supertonic-3', 'tts'), pack('silero-vad', 'vad', false)] }
-    expect(missingForVoice(his)).to.deep.equal([])
-    expect(missingForVoice({ ...his, packs: [pack('whisper-small', 'stt'), pack('supertonic-3', 'tts', false)] })).to.deep.equal(['tts'])
+    // A Mac with Whisper small and Supertonic 3 downloaded, and no Silero VAD.
+    const mac = { available: true, packs: [pack('whisper-small', 'stt'), pack('supertonic-3', 'tts'), pack('silero-vad', 'vad', false)] }
+    expect(missingForVoice(mac)).to.deep.equal([])
+    expect(missingForVoice({ ...mac, packs: [pack('whisper-small', 'stt'), pack('supertonic-3', 'tts', false)] })).to.deep.equal(['tts'])
     expect(missingForVoice({ available: true, packs: [] })).to.deep.equal(['stt', 'tts'])
-    expect(missingForVoice({ ...his, available: false })).to.deep.equal(['engine'])
+    expect(missingForVoice({ ...mac, available: false })).to.deep.equal(['engine'])
     expect(missingForVoice(null)).to.deep.equal(['engine'])
   })
 
