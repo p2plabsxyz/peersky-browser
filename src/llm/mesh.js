@@ -19,6 +19,7 @@ import { createLogger } from '../logger.js'
 import { BUSY_WHY, cleanWaiting } from './waiting.js'
 import { sdVendorDir } from './image/binaries.js'
 import { planMessages } from './plan-request.js'
+import { MESH_WORKER_PASS, workerEnv } from './child-env.js'
 
 const log = createLogger('ai-mesh')
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -409,7 +410,8 @@ export function start () {
     const child = fork(WORKER, [], {
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       serialization: 'advanced',
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+      // Without the secrets of PeerSky's own environment (child-env.js).
+      env: await workerEnv(process.env, { pass: MESH_WORKER_PASS })
     })
     worker = child
     child.stdout.on('data', (d) => log.debug(String(d).trim()))

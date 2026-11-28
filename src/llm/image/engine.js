@@ -17,6 +17,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { ROLE_FLAGS, imageModel } from './catalog.js'
+import { engineEnv } from '../child-env.js'
 
 const MiB = 1024 * 1024
 const GiB = 1024 * MiB
@@ -245,14 +246,10 @@ function loaderError (text) {
   return /built for (macOS|mac os)|Library not loaded|Symbol not found|image not found|error while loading shared libraries|GLIBC_|STATUS_DLL_NOT_FOUND|0xc0000135/i.test(text)
 }
 
-// Electron's own settings mean nothing to sd-cli.
+// sd-cli gets PeerSky's environment less its secrets and Electron's own
+// settings (child-env.js): it reads a prompt another device may have sent.
 export function childEnv (base = process.env) {
-  const env = {}
-  for (const [key, value] of Object.entries(base)) {
-    if (value === undefined || /^ELECTRON_/i.test(key) || /^NODE_OPTIONS$/i.test(key)) continue
-    env[key] = value
-  }
-  return env
+  return engineEnv(base)
 }
 
 function pngSize (buf) {
@@ -362,12 +359,13 @@ export function createImageEngine ({ models, findCli, spawn = nodeSpawn, tmpDir 
     }
   }
 
-  function runCli ({ cli, args, cwd, signal, timeout, tell }) {
+  async function runCli ({ cli, args, cwd, signal, timeout, tell }) {
+    const env = await childEnv()
     return new Promise((resolve, reject) => {
       const parser = new ProgressParser()
       let child
       try {
-        child = spawn(cli, args, { cwd, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: false })
+        child = spawn(cli, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: false })
       } catch (err) {
         return reject(new ImageError('Making pictures is not available on this computer', 'ERR_NO_ENGINE', { cause: err }))
       }

@@ -18,6 +18,7 @@ import { createLogger } from '../../logger.js'
 import { DEFAULT_VOICE, PACKS, nativePackages, packBytes, recommendedStt, voiceById, voiceReasonText, voiceSupport } from './catalog.js'
 import { downloadPack, isInstalled, removePack } from './download.js'
 import { encodeWav } from './wav.js'
+import { workerEnv } from '../child-env.js'
 
 const log = createLogger('voice')
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -179,7 +180,8 @@ function start () {
     const child = fork(WORKER, [], {
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       serialization: 'advanced',
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+      // Without the secrets of PeerSky's own environment (child-env.js).
+      env: await workerEnv()
     })
     worker = child
     child.stdout.on('data', (d) => log.debug(String(d).trim()))

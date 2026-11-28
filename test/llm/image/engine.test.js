@@ -160,9 +160,22 @@ describe('AI pictures: the engine', function () {
       expect(() => sdArgs({ files: [{ role: 'lora', path: '/x' }], promptFile: 'p', out: 'o', width: 1, height: 1, steps: 1, seed: 1, run: SDXS.run })).to.throw()
     })
 
-    it("leaves Electron's settings out of sd-cli's environment", () => {
-      const env = childEnv({ PATH: '/bin', ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--require x', HOME: '/h' })
-      expect(env).to.deep.equal({ PATH: '/bin', HOME: '/h' })
+    it("leaves Electron's settings and every secret out of sd-cli's environment", async () => {
+      const env = await childEnv({
+        PATH: '/bin',
+        ELECTRON_RUN_AS_NODE: '1',
+        NODE_OPTIONS: '--require x',
+        HOME: '/h',
+        DRI_PRIME: '1',
+        AWS_SECRET_ACCESS_KEY: 'scratch-secret',
+        GITHUB_TOKEN: 'scratch-secret',
+        HF_TOKEN: 'scratch-secret',
+        MY_API_KEY: 'scratch-secret',
+        HTTPS_PROXY: 'http://me:scratch-secret@proxy.example.com:8080',
+        DATABASE_URL: 'postgres://me:scratch-secret@db.example.com/x'
+      })
+      expect(env).to.deep.equal({ PATH: '/bin', HOME: '/h', DRI_PRIME: '1' })
+      expect(JSON.stringify(env)).to.not.include('scratch-secret')
     })
   })
 

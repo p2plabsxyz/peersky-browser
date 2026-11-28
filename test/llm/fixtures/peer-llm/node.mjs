@@ -16,6 +16,9 @@ import { EventEmitter } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
+// The real rule for what a started program gets of the environment.
+export { cleanEnv } from '../../../../node_modules/@p2plabs/peer-llm/lib/node/system.js'
+
 export const LLAMA_BUILD = 12063
 export const ASSETS = Object.freeze(Object.fromEntries(
   ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'win32-x64', 'win32-arm64'].map((target) => [target, {}])

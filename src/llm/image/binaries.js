@@ -20,6 +20,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SD_ASSETS, SD_BASE, SD_RELEASE } from './catalog.js'
 import { downloadFile, nodeGet } from './download.js'
+import { engineEnv } from '../child-env.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
@@ -82,9 +83,11 @@ export async function findSd (dir, { platform = process.platform } = {}) {
   return null
 }
 
-function run (cmd, args) {
+async function run (cmd, args) {
+  // tar and unzip need no secret either (child-env.js).
+  const env = await engineEnv()
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
+    const child = spawn(cmd, args, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
     let err = ''
     child.stderr.on('data', (d) => { err += d })
     child.on('error', reject)
