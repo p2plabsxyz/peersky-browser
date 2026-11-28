@@ -910,6 +910,60 @@ describe('window.llm on the built-in engine', function () {
     expect(module.notLendingText([])).to.equal(module.NO_MODEL)
   })
 
+  it('never names the person\'s devices or folders to a page that is not PeerSky\'s own', async function () {
+    const mesh = fakeMesh()
+    mesh.chunks = []
+    const { handlers, module } = await loadLLM({ mesh })
+    const failed = async (url, error) => {
+      mesh.error = error
+      const page = pageEvent(url)
+      const { id } = await handlers['llm-chat-stream'](page, { messages })
+      const completion = await handlers['llm-complete-stream'](page, { prompt: 'hi' })
+      const said = [
+        (await rejection(handlers['llm-chat'](page, { messages }))).message,
+        (await rejection(handlers['llm-complete'](page, { prompt: 'hi' }))).message,
+        (await rejection(handlers['llm-iterate-next'](page, { id }))).message,
+        (await rejection(handlers['llm-iterate-next'](page, { id: completion.id }))).message
+      ]
+      expect(new Set(said).size, said.join(' | ')).to.equal(1)
+      return said[0]
+    }
+    const idle = Object.assign(new Error('Studio has a model but lends nothing now: it is on battery'), { code: 'ERR_NO_ROUTE', plan: { cause: 'not-lending', idle: [{ name: 'Studio', why: 'battery' }] } })
+    const busy = Object.assign(new Error('Studio is short of memory: close some apps there, or pick a smaller model'), { code: 'ERR_BUSY', why: 'memory' })
+    const engine = Object.assign(new Error('llama.cpp is not in /Users/ada/Library/Application Support/peersky-browser/ai-mesh/cache/llama'), { code: 'ERR_NO_ENGINE' })
+    const nameless = new Error('Studio went quiet')
+    const memory = Object.assign(new Error('The connected devices do not have the 18.2 GB this model needs'), { code: 'ERR_NO_ROUTE' })
+    for (const url of [SITE, 'peersky://myapps/notes/', 'file:///tmp/a.html', 'http://localhost:8080/']) {
+      expect(await failed(url, idle), url).to.equal(module.NOT_LENDING_NOW)
+      expect(await failed(url, busy), url).to.equal(module.DEVICES_BUSY)
+      expect(await failed(url, engine), url).to.equal(module.COULD_NOT_ANSWER)
+      expect(await failed(url, nameless), url).to.equal(module.COULD_NOT_ANSWER)
+      // A plan's own reason names no device.
+      expect(await failed(url, memory), url).to.equal(memory.message)
+      expect(await failed(url, Object.assign(new Error('No model to run: download one or connect a device that has one'), { code: 'ERR_NO_ROUTE' })), url).to.equal(module.NO_MODEL)
+      expect(await failed(url, Object.assign(new Error('AI stopped. It starts again on the next request.'), { code: 'ERR_AI_STOPPED' })), url).to.match(/^AI stopped/)
+    }
+    for (const text of [module.NOT_LENDING_NOW, module.DEVICES_BUSY, module.COULD_NOT_ANSWER]) expect(text).to.not.match(/Studio|\/Users/)
+    // PeerSky's own pages still hear which device, and what the engine said.
+    for (const url of [OWN, 'peersky://p2p/p2pmd/']) {
+      expect(await failed(url, idle), url).to.equal('Studio has a model but is not lending it now (on battery).')
+      expect(await failed(url, busy), url).to.equal(busy.message)
+      expect(await failed(url, engine), url).to.equal(engine.message)
+    }
+  })
+
+  it('does not take an app under peersky://myapps for one of PeerSky\'s own by a login in its address', async function () {
+    const { handlers } = await loadLLM({ llm: { builtinModel: 'qwen3.5-0.8b' } })
+    for (const url of ['peersky://x@myapps/notes/', 'peersky://x:y@myapps/notes/index.html', 'peersky://myapps:80/notes/']) {
+      const page = pageEvent(url)
+      expect(await handlers['llm-models'](page), url).to.deep.equal({ builtin: true, selected: '', models: [] })
+      expect(await handlers['llm-model-info'](page, { model: 'b'.repeat(64) }), url).to.deep.equal({ model: 'Qwen3.5 0.8B', vision: false })
+      const { id } = await handlers['llm-chat-stream'](page, { messages, model: 'b'.repeat(64) })
+      const values = await readAll(handlers, page, id)
+      expect(values.some((v) => 'route' in v || 'planned' in v), url).to.equal(false)
+    }
+  })
+
   it('is there whenever AI is on, and stays quiet while it is off', async function () {
     const { handlers, env, mesh } = await loadLLM()
     expect(await handlers['llm-supported'](pageEvent(SITE))).to.equal(true)

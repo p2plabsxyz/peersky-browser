@@ -10,7 +10,7 @@ import { cleanWaiting } from './waiting.js'
 import { asksAboutPeersky, withPeerskyHelp } from './help.js'
 import { askedToMake, audioKind, picturePrompt, speechText } from '@p2plabs/peer-llm/intent'
 import { smallModel } from '@p2plabs/peer-llm/web'
-import { isPeerskyAppPage, isPeerskyPage } from '../backup/ipc-caller.js'
+import { isOwnPeerskyPage, isPeerskyAppPage, isPeerskyPage } from '../backup/ipc-caller.js'
 
 let isInitialized = false
 let initializedModel = null // Track which model we initialized with
@@ -38,6 +38,11 @@ export const NO_VISION = 'None of your models can read pictures. Send the questi
 export const NO_VISION_MODEL = 'This model cannot read pictures. Choose one that can in Settings, or send the question without the picture.'
 export const DEVICE_LEFT = 'The device running this model left. Get a model on this computer in Settings > AI / LLMs, or try again when it is back.'
 export const TOO_LONG = 'This chat is more than the model can read at once. Start a new chat, or send fewer or shorter files.'
+// What a page that is not PeerSky's own hears in place of words that name
+// the person's devices or a folder on this computer.
+export const NOT_LENDING_NOW = 'One of your devices has a model but is not lending it now.'
+export const DEVICES_BUSY = 'Your devices are busy with other answers. Try again in a moment.'
+export const COULD_NOT_ANSWER = 'AI could not answer. Try again.'
 
 // Why a device lends nothing, in the words of the device list in Settings
 // (ai-mesh-settings.js NOT_LENDING).
@@ -89,9 +94,10 @@ export function isBuiltin (settings = settingsManager.settings || {}) {
 }
 
 // PeerSky's own pages, which may learn which of the person's devices answer.
+// By the parsed address, as every other check here: an app under
+// peersky://myapps opened as peersky://x@myapps/ is still that app.
 function isOwnPage (event) {
-  const url = event?.senderFrame?.url || ''
-  return url.startsWith('peersky://') && !url.startsWith('peersky://myapps')
+  return isOwnPeerskyPage(event?.senderFrame?.url)
 }
 
 // The built-in model a request runs on. PeerSky's own apps may pick one in
@@ -137,13 +143,15 @@ async function withHelpFor (event, args, settings) {
   }
 }
 
-export function friendlyMeshError (error) {
+// names: false for a page that is not PeerSky's own, which never hears the
+// names of the person's devices (pageError).
+export function friendlyMeshError (error, { names = true } = {}) {
   // Automatic found no model that reads pictures, so none was picked.
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'vision') return new Error(NO_VISION)
   // The model chosen in Settings does not read pictures.
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'no-vision') return new Error(NO_VISION_MODEL)
   // One of the person's devices has a model but lends nothing now.
-  if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'not-lending') return new Error(notLendingText(error.plan.idle))
+  if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'not-lending') return new Error(names ? notLendingText(error.plan.idle) : NOT_LENDING_NOW)
   if (error?.code === 'ERR_NO_ROUTE' && /No model to run/.test(error.message || '')) return new Error(NO_MODEL)
   // The device running the answer went away, before or after its first
   // words, and no other device has the model to carry it on. The SDK says
@@ -153,6 +161,25 @@ export function friendlyMeshError (error) {
   // llama.cpp's own words ask to raise the context, which only Settings can.
   if (error?.code === 'ERR_CONTEXT') return new Error(TOO_LONG)
   return error
+}
+
+// PeerSky's own sentences for the AI being off, stopped or starting
+// (src/llm/mesh.js), which name nothing of the person's.
+const OWN_WORDS = new Set(['ERR_AI_OFF', 'ERR_AI_STOPPED', 'ERR_AI_CRASHED', 'ERR_ABORTED'])
+
+/**
+ * A failed answer as a page that is not PeerSky's own hears it. The AI
+ * mesh's own words can name the person's devices ("Studio is short of
+ * memory") and llama.cpp's can carry a path on this computer, so only
+ * sentences known to carry neither go through: PeerSky's own, and a plan's
+ * reason, which is about memory and round trips.
+ */
+export function pageError (error) {
+  const friendly = friendlyMeshError(error, { names: false })
+  if (friendly !== error) return friendly
+  if (error?.code === 'ERR_NO_ROUTE' || OWN_WORDS.has(error?.code)) return error
+  if (error?.code === 'ERR_BUSY') return new Error(DEVICES_BUSY)
+  return new Error(COULD_NOT_ANSWER)
 }
 
 // A chat on the built-in engine as an iterator of OpenAI deltas. For
@@ -170,7 +197,9 @@ export function friendlyMeshError (error) {
 // and devices planned for this very chat, so the Thinking line names the
 // model that will answer and not the one a short question would get. The
 // answer's own route still follows with its first words.
-async function * builtinChatStream ({ messages = [], temperature, maxTokens, stop, think, model, plan = false } = {}, signal, withRoute = false) {
+// own: the page that asks is one of PeerSky's own, so a failure may name the
+// person's devices; any other page hears it without them (pageError).
+async function * builtinChatStream ({ messages = [], temperature, maxTokens, stop, think, model, plan = false } = {}, signal, withRoute = false, own = withRoute) {
   const settings = settingsManager.settings || {}
   const { aiMeshChat, aiMeshPlan } = await aiMesh()
   if (plan && withRoute) {
@@ -203,7 +232,7 @@ async function * builtinChatStream ({ messages = [], temperature, maxTokens, sto
       else yield { ...delta, ...(route && { route }), ...(recovered && { recovered }) }
     }
   } catch (error) {
-    throw friendlyMeshError(error)
+    throw own ? friendlyMeshError(error) : pageError(error)
   }
 }
 
@@ -228,10 +257,10 @@ function waitingOf (waiting) {
   return cleanWaiting(waiting)
 }
 
-async function builtinChat (args) {
+async function builtinChat (args, own = false) {
   let content = ''
   let reasoning = ''
-  for await (const delta of builtinChatStream(args)) {
+  for await (const delta of builtinChatStream(args, undefined, false, own)) {
     if (delta.content) content += delta.content
     if (delta.reasoning_content) reasoning += delta.reasoning_content
   }
@@ -456,7 +485,7 @@ ipcMain.handle('llm-chat', async (event, args) => {
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
   args = await withHelpFor(event, args, settings)
-  if (isBuiltin(settings)) return builtinChat({ ...args, model: modelFor(event, args, settings) })
+  if (isBuiltin(settings)) return builtinChat({ ...args, model: modelFor(event, args, settings) }, isOwnPage(event))
   return chat(args)
 })
 
@@ -464,7 +493,7 @@ ipcMain.handle('llm-complete', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
-  if (isBuiltin(settings)) return builtinChat({ ...args, model: modelFor(event, args, settings), messages: [{ role: 'user', content: args?.prompt ?? '' }] })
+  if (isBuiltin(settings)) return builtinChat({ ...args, model: modelFor(event, args, settings), messages: [{ role: 'user', content: args?.prompt ?? '' }] }, isOwnPage(event))
   return complete(args)
 })
 
@@ -1045,7 +1074,7 @@ ipcMain.handle('llm-complete-stream', async (event, args) => {
   const controller = new AbortController()
   const iterator = isBuiltin(settings)
     ? (async function * () {
-        for await (const delta of builtinChatStream({ ...args, model: modelFor(event, args, settings), messages: [{ role: 'user', content: args?.prompt ?? '' }] }, controller.signal)) {
+        for await (const delta of builtinChatStream({ ...args, model: modelFor(event, args, settings), messages: [{ role: 'user', content: args?.prompt ?? '' }] }, controller.signal, false, isOwnPage(event))) {
           if (delta.content) yield delta.content
         }
       })()

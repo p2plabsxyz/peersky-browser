@@ -975,7 +975,8 @@ A call rejects with a message a page can show:
   devices that lend nothing now have a model: it names them, and why when
   they all say the same (turned off, on battery, Low Power Mode, too warm,
   app not open, memory is short, no AI engine). Settings' Model row says the
-  same.
+  same. A page that is not PeerSky's own hears `One of your devices has a
+  model but is not lending it now.`: it never learns a device's name.
 - `None of your models can read pictures. Send the question without the
   picture.` when Automatic finds no model for a question with a picture.
 - `This model cannot read pictures. Choose one that can in Settings, or send
@@ -993,7 +994,12 @@ A call rejects with a message a page can show:
   send fewer or shorter files.` when the conversation is longer than the
   model's context.
 - Otherwise, on the built-in engine, the AI mesh's own message, such as why
-  no device can run the model now.
+  no device can run the model now. Those words can name a device ("Studio
+  is short of memory") or a folder on this computer, so a page that is not
+  PeerSky's own hears only a plan's reason, which names neither, and for
+  the rest `Your devices are busy with other answers. Try again in a
+  moment.` or `AI could not answer. Try again.` (`pageError` in
+  `src/llm/index.js`).
 
 PeerSky's AI apps also read `window._llmBridge.modelInfo()`: which model
 answers (`model`), whether it takes pictures (`vision`: on the built-in
