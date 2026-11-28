@@ -449,4 +449,25 @@ describe('AI Chat: files that could not be attached', function () {
     ])
     expect(problemLines([new FileProblem('a.txt', 'odd')], nameList)).to.deep.equal(['a.txt could not be attached.'])
   })
+
+  // A photo from a phone, bird.heic, got "bird.heic is not supported. AI
+  // Chat reads pictures, PDFs, text and Office files."
+  it('says a picture of a kind it cannot open is one, and what to do with it', function () {
+    const reason = (name, head) => fileKind({ name, size: head.length || 1 }, head)
+    expect(reason('photo.heic', bytes([0, 0, 0, 0x18], ascii('ftypheic')))).to.deep.equal({ kind: 'unsupported', reason: 'picture-kind' })
+    // By its first bytes whatever its name, and by its name alone.
+    expect(reason('IMG_0042', bytes([0, 0, 0, 0x18], ascii('ftypmif1')))).to.deep.equal({ kind: 'unsupported', reason: 'picture-kind' })
+    expect(reason('scan.tiff', bytes([0x49, 0x49, 0x2a, 0x00, 8, 0]))).to.deep.equal({ kind: 'unsupported', reason: 'picture-kind' })
+    expect(reason('shot.cr2', bytes([0x49, 0x49, 0x2a, 0x00, 16, 0]))).to.deep.equal({ kind: 'unsupported', reason: 'picture-kind' })
+    expect(reason('poster.psd', bytes(ascii('8BPS'), [0, 1, 0, 0, 0xfe, 0xff]))).to.deep.equal({ kind: 'unsupported', reason: 'picture-kind' })
+    // Sound, video and archives keep the general line.
+    expect(reason('clip.mp4', bytes([0, 0, 0, 0x20], ascii('ftypisom')))).to.deep.equal({ kind: 'unsupported' })
+    expect(reason('a.zip', bytes([0x50, 0x4b, 0x03, 0x04]))).to.deep.equal({ kind: 'unsupported' })
+    expect(problemLines([new FileProblem('bird.heic', 'picture-kind')], nameList)).to.deep.equal([
+      'bird.heic is a kind of picture AI Chat cannot open. Save it as JPEG or PNG and attach that.'
+    ])
+    expect(problemLines([new FileProblem('a.heic', 'picture-kind'), new FileProblem('b.tiff', 'picture-kind')], nameList)).to.deep.equal([
+      'a.heic and b.tiff are a kind of picture AI Chat cannot open. Save them as JPEG or PNG and attach those.'
+    ])
+  })
 })
