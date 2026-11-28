@@ -79,6 +79,8 @@ async function load ({ settings = {}, installed = ['sdxs-512'], engineRun = null
       ensureSd: async () => ({ cli: '/sd/sd-cli' })
     },
     '../../../src/llm/image/engine.js': {
+      // What a crash left in the temporary folder is cleared as PeerSky starts.
+      sweepImageTmp: async (dir) => { env.swept = (env.swept || []).concat(dir); return 0 },
       createImageEngine: () => (env.engines = (env.engines || 0) + 1) && ({
         busy: () => false,
         stopAll: () => {},
@@ -110,6 +112,8 @@ describe('AI pictures: IPC', function () {
     expect([...m.handlers.keys()].sort()).to.deep.equal([...CHANNELS].sort())
     m.ipc.setupAiImageIpc({})
     expect(m.handlers.size).to.equal(CHANNELS.length)
+    // Once, as it starts: the folders a picture left when PeerSky crashed.
+    expect(m.env.swept).to.deep.equal([os.tmpdir()])
     await m.call('ai-image-status', m.chat)
     expect(m.env.modelsDir).to.equal(path.join(m.userData, 'ai-mesh', 'images'))
   })

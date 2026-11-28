@@ -19,7 +19,7 @@ import { applyAiMeshSettings } from '../mesh.js'
 import { SD_RELEASE, imageModel, imageReasonText } from './catalog.js'
 import { ensureSd, findSd, sdSupport } from './binaries.js'
 import { netGet } from './download.js'
-import { createImageEngine } from './engine.js'
+import { createImageEngine, sweepImageTmp } from './engine.js'
 import { ImageModels } from './models.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -313,6 +313,9 @@ export function setupAiImageIpc ({ session = null, logIn = null } = {}) {
   network = { session, logIn }
   if (ipcSet) return
   ipcSet = true
+  // What a picture left in the temporary folder when PeerSky last crashed
+  // or was killed: what was asked for, and maybe the picture.
+  sweepImageTmp(os.tmpdir()).catch(() => {})
   ipcMain.handle('ai-image-status', async (event) => {
     if (!isAiChat(event) && !isSettings(event)) throw new Error('Forbidden')
     if (isAiChat(event) && !settings().llm?.enabled) throw new Error(AI_OFF)

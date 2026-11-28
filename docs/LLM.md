@@ -274,7 +274,13 @@ make can be made on another of the person's own devices, never a stranger's
 (`src/settings-manager.js` refuses anything else).
 
 Pictures come from [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)
-(MIT), one `sd-cli` run per picture. The models:
+(MIT), one `sd-cli` run per picture. Each run has a folder of its own in the
+system's temporary folder, readable by this user only, with what was asked
+for and then the picture; it is deleted when the picture has been read. A
+PeerSky that crashed or was killed in the middle leaves one behind, so
+PeerSky deletes those as it starts and before the next picture
+(`sweepImageTmp` in `src/llm/image/engine.js`): a folder whose PeerSky no
+longer runs, or one older than any picture may take. The models:
 
 | Model | Download | Memory | License |
 | --- | --- | --- | --- |

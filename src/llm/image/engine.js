@@ -7,7 +7,9 @@
 // The prompt goes in a file, never on the command line: it cannot turn into
 // an option, other programs on the computer cannot read it from the process
 // list, and Windows keeps every character of it. Each picture gets a private
-// temporary folder, which is deleted when the picture has been read.
+// temporary folder, which is deleted when the picture has been read. One a
+// crash left behind is deleted when PeerSky starts and before the next
+// picture (sweepImageTmp).
 
 import { spawn as nodeSpawn } from 'node:child_process'
 import { randomInt } from 'node:crypto'
@@ -28,6 +30,57 @@ export const MAX_SEED = 2 ** 31 - 1
 // Pictures waiting behind the one being made; more are refused.
 export const MAX_WAITING = 2
 const KILL_GRACE = 3000
+// A picture's own folder in the temporary folder, and the file in it that
+// says which PeerSky made it.
+const TMP_PREFIX = 'peersky-image-'
+const TMP_NAME = /^peersky-image-[A-Za-z0-9]{6}$/
+const OWNER_FILE = 'owner'
+
+function isRunning (pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return err?.code === 'EPERM'
+  }
+}
+
+/**
+ * Deletes the folders earlier pictures left in the temporary folder. A
+ * picture's folder holds what was asked for and then the picture, as plain
+ * files, and goes when the picture has been read; a PeerSky that crashed or
+ * was killed while it made one never got that far. A folder goes when the
+ * PeerSky that made it no longer runs, or when it is older than any picture
+ * may take. Only this user's own folders, never a link.
+ * @returns {Promise<number>} How many it deleted.
+ */
+export async function sweepImageTmp (dir, { now = () => Date.now(), running = isRunning, self = process.pid } = {}) {
+  let names = []
+  try {
+    names = await fs.readdir(dir)
+  } catch {
+    return 0
+  }
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null
+  let removed = 0
+  for (const name of names) {
+    if (!TMP_NAME.test(name)) continue
+    const folder = path.join(dir, name)
+    try {
+      const st = await fs.lstat(folder)
+      if (!st.isDirectory() || (uid !== null && st.uid !== uid)) continue
+      const owner = Number.parseInt(await fs.readFile(path.join(folder, OWNER_FILE), 'utf8').catch(() => ''), 10)
+      if (owner === self) continue
+      const old = now() - st.mtimeMs > MAX_TIMEOUT + 60_000
+      if (!old && Number.isSafeInteger(owner) && owner > 0 && running(owner)) continue
+      // No owner written yet, and young: another PeerSky may be making it.
+      if (!old && !(Number.isSafeInteger(owner) && owner > 0)) continue
+      await fs.rm(folder, { recursive: true, force: true })
+      removed++
+    } catch {}
+  }
+  return removed
+}
 const LOG_LINES = 80
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
@@ -277,8 +330,11 @@ export function createImageEngine ({ models, findCli, spawn = nodeSpawn, tmpDir 
       const cli = await findCli()
       if (!cli) throw new ImageError('Making pictures is not available on this computer', 'ERR_NO_ENGINE')
       if (signal?.aborted) throw new ImageError('Stopped', 'ERR_ABORTED')
-      tmp = await fs.mkdtemp(path.join(tmpDir(), 'peersky-image-'))
+      // What a PeerSky that crashed left behind goes first.
+      await sweepImageTmp(tmpDir(), { now }).catch(() => {})
+      tmp = await fs.mkdtemp(path.join(tmpDir(), TMP_PREFIX))
       await fs.chmod(tmp, 0o700).catch(() => {})
+      await fs.writeFile(path.join(tmp, OWNER_FILE), String(process.pid), { mode: 0o600 })
       const promptFile = path.join(tmp, 'prompt.txt')
       await fs.writeFile(promptFile, request.prompt, { mode: 0o600 })
       let negativeFile = null

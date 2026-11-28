@@ -5,13 +5,13 @@
 
 import { expect } from 'chai'
 import { spawn as nodeSpawn } from 'child_process'
-import { mkdtemp, readdir, readFile, rm } from 'fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { imageModel } from '../../../src/llm/image/catalog.js'
 import {
-  ProgressParser, checkRequest, childEnv, cleanText, createImageEngine, fitSize, hidePaths, sdArgs, MAX_PROMPT, MAX_SEED
+  ProgressParser, checkRequest, childEnv, cleanText, createImageEngine, fitSize, hidePaths, sdArgs, sweepImageTmp, MAX_PROMPT, MAX_SEED, MAX_TIMEOUT
 } from '../../../src/llm/image/engine.js'
 
 const FAKE = fileURLToPath(new URL('./fake-sd-cli.mjs', import.meta.url))
@@ -212,6 +212,61 @@ describe('AI pictures: the engine', function () {
       expect(events.filter((e) => e.phase === 'steps').map((e) => e.step)).to.deep.equal([1, 2])
       expect(events.at(-1).phase).to.equal('done')
       expect(await leftovers()).to.deep.equal([])
+    })
+
+    // A picture's folder as a PeerSky that crashed left it: what was asked
+    // for, the picture, and which PeerSky made it.
+    async function left (name, owner) {
+      const folder = path.join(tmp, name)
+      await mkdir(folder)
+      await writeFile(path.join(folder, 'prompt.txt'), 'a private thing to draw')
+      await writeFile(path.join(folder, 'picture.png'), 'PNG')
+      if (owner !== undefined) await writeFile(path.join(folder, 'owner'), String(owner))
+      return folder
+    }
+
+    it('deletes what a picture left behind when PeerSky crashed, and nothing else', async () => {
+      const DEAD = 4001
+      const OTHER = 4002
+      const running = (pid) => pid === OTHER
+      await left('peersky-image-dead01', DEAD)
+      await left('peersky-image-live01', OTHER)
+      await left('peersky-image-mine01', process.pid)
+      await left('peersky-image-young1')
+      await left('peersky-image-odd001', 'not a number')
+      // Not a picture's folder: another name, a file, a link to a folder.
+      await left('peersky-image-test-abc', DEAD)
+      await left('peersky-images', DEAD)
+      await writeFile(path.join(tmp, 'peersky-image-file01'), 'x')
+      const outside = await left('elsewhere', DEAD)
+      await symlink(outside, path.join(tmp, 'peersky-image-link01'))
+
+      expect(await sweepImageTmp(tmp, { running })).to.equal(1)
+      const names = (await readdir(tmp)).sort()
+      expect(names).to.not.include('peersky-image-dead01')
+      for (const kept of ['peersky-image-live01', 'peersky-image-mine01', 'peersky-image-young1', 'peersky-image-odd001', 'peersky-image-test-abc', 'peersky-images', 'peersky-image-file01', 'peersky-image-link01', 'elsewhere']) {
+        expect(names, kept).to.include(kept)
+      }
+      expect(await readFile(path.join(outside, 'prompt.txt'), 'utf8')).to.equal('a private thing to draw')
+
+      // Older than any picture may take: gone whoever made it, but never
+      // this PeerSky's own, nor what is not a picture's folder.
+      const later = () => Date.now() + MAX_TIMEOUT + 2 * 60_000
+      expect(await sweepImageTmp(tmp, { running, now: later })).to.equal(3)
+      const after = (await readdir(tmp)).sort()
+      expect(after).to.deep.equal(['elsewhere', 'peersky-image-file01', 'peersky-image-link01', 'peersky-image-mine01', 'peersky-image-test-abc', 'peersky-images'])
+      expect(await sweepImageTmp(path.join(tmp, 'no such folder'))).to.equal(0)
+    })
+
+    it('clears what a crash left before it makes the next picture', async () => {
+      // No PeerSky has this process id: one above any a system hands out.
+      await left('peersky-image-crash1', 2 ** 30)
+      const png = await engine().generate({ model: 'sdxs-512', prompt: 'a lighthouse', width: 384, height: 384, steps: 1, seed: 1 })
+      expect(png.subarray(1, 4).toString()).to.equal('PNG')
+      expect(await leftovers()).to.deep.equal([])
+      // The picture's own folder said which PeerSky made it.
+      const seen = JSON.parse(await readFile(log, 'utf8'))
+      expect(seen.prompt).to.equal('a lighthouse')
     })
 
     it('stops sd-cli when asked, and cleans up', async () => {
