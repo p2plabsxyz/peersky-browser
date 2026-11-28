@@ -170,6 +170,8 @@ export function cleanError (err) {
     .replace(/^Error invoking remote method '[^']*': /, '')
     .replace(/^[A-Za-z]*Error: /, '')
     .trim()
+  // A code with a letter wrong: the mesh's words end there, with nothing to do.
+  if (text === 'This AI mesh code has a typo') return 'This AI mesh code has a typo. Copy it again from your other device.'
   return text || 'Something went wrong.'
 }
 

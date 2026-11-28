@@ -344,6 +344,8 @@ describe('Settings, AI: words and numbers', function () {
     expect(cleanError(new Error('Not enough disk space'))).to.equal('Not enough disk space')
     expect(cleanError('plain')).to.equal('plain')
     expect(cleanError(null)).to.equal('Something went wrong.')
+    // A code with one letter wrong said only "This AI mesh code has a typo".
+    expect(cleanError(new Error("Error invoking remote method 'ai-mesh-join': Error: This AI mesh code has a typo"))).to.equal('This AI mesh code has a typo. Copy it again from your other device.')
     expect(cleanError(new Error(''))).to.equal('Something went wrong.')
   })
 
