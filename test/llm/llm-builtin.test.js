@@ -1082,10 +1082,17 @@ describe('window.llm on the built-in engine', function () {
     env.settings.llm.enabled = false
     expect(env.aiListeners).to.have.length(1)
     env.aiListeners[0](false)
+    // A stop is told to the page, not thrown: thrown, each one put "Error
+    // occurred in handler for 'llm-iterate-next': Error: Stopped" and a
+    // stack into PeerSky's log. The preload turns it into the "Stopped" the
+    // pages have always heard.
     for (const { id } of [own, site]) {
-      const error = await rejection(handlers['llm-iterate-next'](pageEvent(OWN, page), { id }))
-      expect(error.message).to.equal('Stopped')
+      expect(await handlers['llm-iterate-next'](pageEvent(OWN, page), { id })).to.deep.equal({ done: true, stopped: true })
+      // It is gone, as a stream that ended is.
+      expect((await rejection(handlers['llm-iterate-next'](pageEvent(OWN, page), { id }))).message).to.equal('Unknown Iterator')
     }
+    const preload = fs.readFileSync(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
+    expect(preload.match(/if \(result\?\.stopped\) (?:\{\s+chatStreams\.delete\(localId\)\s+)?throw new Error\('Stopped'\)/g)).to.have.length(2)
     expect((await rejection(handlers['llm-chat-stream'](pageEvent(OWN), { messages }))).message).to.equal('LLM API is disabled')
     expect(await handlers['llm-intent'](pageEvent(OWN), 'draw a cat')).to.deep.equal({ make: null, can: false })
   })

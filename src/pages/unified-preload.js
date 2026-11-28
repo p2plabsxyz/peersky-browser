@@ -379,6 +379,12 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     const id = iteratorMaps.get(localId)
     if (!id) throw new Error('Unknown iterator ID')
     const result = await ipcRenderer.invoke('llm-iterate-next', { id })
+    // Stopped, which PeerSky says without an error in its log: the page
+    // hears it as it always did.
+    if (result?.stopped) {
+      chatStreams.delete(localId)
+      throw new Error('Stopped')
+    }
     // An answer AI Chat finished while it was out of view is counted on its
     // icon in the home page's bar. The main process tells whether it was.
     if (result?.done && chatStreams.delete(localId)) {
@@ -591,7 +597,10 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     async function iteratorNext (localId) {
       const id = iteratorMaps.get(localId)
       if (!id) throw new Error('Unknown iterator ID')
-      return ipcRenderer.invoke('llm-iterate-next', { id })
+      const result = await ipcRenderer.invoke('llm-iterate-next', { id })
+      // Stopped, which PeerSky says without an error in its log.
+      if (result?.stopped) throw new Error('Stopped')
+      return result
     }
 
     async function iteratorReturn (localId) {

@@ -1133,13 +1133,34 @@ ipcMain.handle('llm-iterate-next', async (event, args) => {
   const { id } = args
   const entry = streamFor(event, id)
   if (!entry) throw new Error('Unknown Iterator')
-  const { done, value } = await entry.iterator.next()
+  let step
+  try {
+    step = await entry.iterator.next()
+  } catch (error) {
+    // A stop is not an error: Stop was pressed, or the page went away. Thrown
+    // from here, Electron wrote "Error occurred in handler for
+    // 'llm-iterate-next': Error: Stopped" with a stack into the log each
+    // time. The page is told it stopped, and hears "Stopped" as before
+    // (unified-preload.js iteratorNext).
+    if (!isStop(error)) throw error
+    inProgress.delete(id)
+    entry.release()
+    return { done: true, stopped: true }
+  }
+  const { done, value } = step
   if (done) {
     inProgress.delete(id)
     entry.release()
   }
   return { done, value }
 })
+
+// Whether a stream ended because it was stopped, in PeerSky's own word for
+// it or a fetch's. An answer PeerSky ended itself with a reason to give
+// ("Studio is short of memory...") is still an error, and says so.
+export function isStop (error) {
+  return error?.message === 'Stopped' || error?.name === 'AbortError'
+}
 
 ipcMain.handle('llm-iterate-return', async (event, args) => {
   const { id } = args
