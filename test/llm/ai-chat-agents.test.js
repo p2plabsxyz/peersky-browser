@@ -8,10 +8,19 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_AGENTS, AGENT_STYLES } from '@p2plabs/peer-llm/agent'
 import {
-  STARTING, STYLES, SWITCHES, WORDS, ago, askWords, blankAgent, deniedNote, knowsLabel, linkOf, mayDo, mergeSteps, modelLabel, modelNote, saveProblem, short, stepLine
+  STARTING, STYLES, SWITCHES, WORDS, ago, askWords, blankAgent, deniedNote, knowsLabel, linkOf, mayDo, mergeSteps, modelLabel, modelNote, saveProblem, short, sideChats, stepLine
 } from '../../src/pages/p2p/ai-chat/agents.js'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p/ai-chat')
+
+// The body of a function in agents-ui.js, from its first line to the next
+// line that starts a top-level function.
+function body (ui, start) {
+  const at = ui.indexOf(start)
+  expect(at, start).to.be.above(-1)
+  const next = ui.slice(at + start.length).search(/\n(async )?function /)
+  return ui.slice(at, next === -1 ? undefined : at + start.length + next)
+}
 
 describe('AI Chat: agents in words', function () {
   it('says each step as it goes and after: searching, reading, notes, files', function () {
@@ -156,6 +165,65 @@ describe('AI Chat: agents in words', function () {
     // Each one is named for a screen reader: the agent, or the chat.
     expect(ui.match(/dots\(`Options for [^`]+`/g)).to.have.length(2)
     expect(ui).to.include("menu.setAttribute('role', 'menu')").and.to.include("item.setAttribute('role', 'menuitem')")
+  })
+
+  it('lists a chat the moment it is sent, newest first, until PeerSky lists it itself', function () {
+    const kept = [{ id: 'a', title: 'Old', at: 100 }, { id: 'b', title: 'Older', at: 50 }]
+    expect(sideChats(kept, [{ id: 'n', title: 'Why is the sky blue?', at: 200 }]).map((c) => c.id)).to.deep.equal(['n', 'a', 'b'])
+    // Once PeerSky lists it, it is there once, as PeerSky has it.
+    const listed = sideChats([...kept, { id: 'n', title: 'Why is the sky blue?', at: 210 }], [{ id: 'n', title: 'x', at: 200 }])
+    expect(listed.map((c) => [c.id, c.title, c.at])).to.deep.equal([['n', 'Why is the sky blue?', 210], ['a', 'Old', 100], ['b', 'Older', 50]])
+    expect(sideChats(null, null)).to.deep.equal([])
+    expect(sideChats([{ id: 'a', at: 1 }, null, { title: 'no id' }], [null, { id: 3 }, { id: 'c', title: 'New' }])).to.deep.equal([{ id: 'a', at: 1 }, { id: 'c', title: 'New', at: 0 }])
+    // The list shows it from the runs on their way, not only what PeerSky listed.
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    expect(body(ui, 'function drawSidebar()')).to.include('sideChats(agent.chats, runs.map((e) => ({ id: e.chatId, title: e.title, at: e.at })))')
+  })
+
+  it('shows or hides an agent\'s chats from its row, and never changes the chat on screen', function () {
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    const side = body(ui, 'function drawSidebar()')
+    const row = side.slice(side.indexOf("const row = button('ag-side-row'"), side.indexOf('row.dataset.n'))
+    expect(row).to.include('expanded.delete(agent.id)').and.to.include('expanded.add(agent.id)')
+    expect(row).to.not.match(/enter\(|leave\(|openEditor\(/)
+    expect(side).to.include("row.setAttribute('aria-expanded', String(shown))")
+    // New chat with it is first under it, and its menu has one too.
+    expect(side).to.include("button('ag-side-chat-row', '', () => enter(agent.id), { label: `New chat with $" + '{agent.name}` })')
+    expect(side).to.include('[WORDS.newChat, () => enter(agent.id)]')
+    // A chat at work shows the dot AI Chat's own chats have, where a long
+    // title cannot cut it off, and on its agent while its chats are hidden.
+    const css = fs.readFileSync(path.join(APP, 'agents.css'), 'utf8')
+    expect(css).to.include('.ag-side-chat.generating .ag-side-chat-time::before, .ag-side-agent.generating .ag-side-row::after {')
+    expect(side).to.include("(!shown && runs.length ? ' generating' : '')")
+  })
+
+  it('never answers an ask by leaving its chat: only its own two buttons do, and it waits while another chat is shown', function () {
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    expect(ui.match(/api\.answer\(/g)).to.have.length(1)
+    expect(body(ui, 'function askCard(')).to.include('Promise.resolve(api.answer(entry.run, ask.id, allow))')
+    for (const start of ['function leave()', 'async function enter(', 'function openEditor(', 'function onEvent(']) {
+      expect(body(ui, start), start).to.not.match(/api\.answer|denyAsk/)
+    }
+    // Its chat's row says it waits, in place of its time.
+    expect(body(ui, 'function drawSidebar()')).to.include('run?.ask ? WORDS.waiting : ago(chat.at)')
+    expect(WORDS.waiting).to.equal('Waiting for you')
+    // Back in its chat, the keyboard is on Don't allow, never on Allow.
+    expect(body(ui, 'async function enter(')).to.include('waiting._no.focus({ preventScroll: true })')
+  })
+
+  it('keeps each agent chat\'s draft its own, as AI Chat\'s own chats do, a new one not sent yet included', function () {
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    expect(ui).to.include("import { store } from './store.js';")
+    expect(ui).to.include("promptBox.addEventListener('input', () => { resize(); updateSend(); keepDraft(); });")
+    expect(body(ui, 'function keepDraft()')).to.include('store.setDraft(open.chatId, promptBox.value)')
+    const enter = body(ui, 'async function enter(')
+    expect(enter).to.include('const id = chatId || fresh.get(agentId) || newChatId();')
+    expect(enter).to.include('promptBox.value = store.draft(id);')
+    expect(enter).to.not.include("promptBox.value = '';")
+    // Sent, the box of that chat is empty; refused, what was typed comes back.
+    const send = body(ui, 'async function send(')
+    expect(send).to.include("if (!resume) store.setDraft(chatId, '');")
+    expect(send).to.include('if (!store.draft(chatId)) store.setDraft(chatId, text);')
   })
 
   it('draws a streaming answer as a chat does: only what changed goes into the page', function () {

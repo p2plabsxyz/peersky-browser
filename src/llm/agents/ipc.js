@@ -10,7 +10,7 @@ import { isChatId } from '../chat-store.js'
 import { splitSources } from '../../pages/p2p/ai-chat/web.js'
 import { agentStore } from './home.js'
 import { LIMITS, isAgentId } from './store.js'
-import { RUN_LIMITS, createAgentRunner } from './run.js'
+import { RUN_LIMITS, canGoOn, createAgentRunner } from './run.js'
 import { createAgentNotes } from './notes.js'
 import { createAgentDrives, isDriveKey } from './drives.js'
 
@@ -208,14 +208,14 @@ export function setupAgentsIpc () {
     return { ok: await agentStore().forget(id) }
   })
 
-  // A chat with an agent as the page draws it. pending: a run that did not
-  // end is kept with it, to go on from.
+  // A chat with an agent as the page draws it. pending: it can go on (a run
+  // that did not end, or a question cut off before its run was kept).
   ipcMain.handle('ai-agents-chat', async (event, args) => {
     assertAiChat(event)
     if (closed(event) || !isAgentId(args?.agent) || !isChatId(args?.chat)) return null
     const chat = await agentStore().chat(args.agent, args.chat)
     if (!chat) return null
-    return { messages: chat.messages, title: chat.title, pending: !!chat.run && chat.run.done !== true, running: parts?.runner.running(args.agent, args.chat) === true }
+    return { messages: chat.messages, title: chat.title, pending: canGoOn(chat), running: parts?.runner.running(args.agent, args.chat) === true }
   })
 
   ipcMain.handle('ai-agents-chat-delete', async (event, args) => {

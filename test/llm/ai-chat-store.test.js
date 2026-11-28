@@ -558,6 +558,25 @@ describe('AI Chat\'s page', function () {
     expect(sent).to.deep.equal([['chat', 'chat1'], ['chat', 'none'], ['update', { draft: ['chat1', 'more'] }], ['save', 'chat2', 2], ['remove', 'chat1']])
   })
 
+  it('says once it has read the drafts, for a part of the page that did not ask for them', async function () {
+    let answer
+    const store = createStore({ open: () => new Promise((resolve) => { answer = resolve }) })
+    let read = false
+    store.opened.then(() => { read = true })
+    const opening = store.open()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(read).to.equal(false)
+    answer({ drafts: { chat1: 'what I typed' } })
+    await store.opened
+    // By then the drafts are there to read.
+    expect(store.draft('chat1')).to.equal('what I typed')
+    await opening
+    // With no store at all, it settles all the same.
+    const none = createStore(null)
+    await none.open()
+    await none.opened
+  })
+
   it('keeps nothing, and breaks nothing, with no store', async function () {
     const store = createStore(null)
     await store.open()

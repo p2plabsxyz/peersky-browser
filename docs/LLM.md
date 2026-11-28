@@ -695,7 +695,12 @@ devices only, never on the public mesh.
 
 Agents are in AI Chat's list, above the chats. PeerSky comes with two,
 Researcher and Notes helper, made with the same editor as your own: change
-them or delete them. A deleted one does not come back.
+them or delete them. A deleted one does not come back. Pressing an agent
+shows or hides its chats and changes nothing else; "New chat" is the first
+of them. A chat is in the list as soon as it is sent, with the dot AI
+Chat's own chats have while it works. Other chats and agents can be opened
+meanwhile: it carries on, two agents can work at once, and each chat keeps
+the draft in its message box.
 
 **Make one.** Press the plus by "Agents" (New agent) and fill in:
 
@@ -724,8 +729,9 @@ Writing a note and opening a tab always ask first, in the chat, with the
 whole change: the note's name, whether it is new, added to or replaced,
 how many lines, and all of the text; for a tab, the whole address. Press
 Allow or Don't allow. Don't allow tells the agent you said no, and it
-carries on without it. Leaving the chat, closing the tab or turning AI off
-while it asks is a no. Nothing an agent read on a page, in a note or in a
+carries on without it. Going to another chat or agent leaves the ask
+waiting, and its chat says "Waiting for you" in the list; closing the tab,
+deleting the chat or turning AI off while it asks is a no. Nothing an agent read on a page, in a note or in a
 file can answer for you. With "Don't ask for notes it made", an agent adds
 to a note it made itself without asking, and the step says "Not asked"; a
 new note, any other note and replacing a note's text still ask. A page
@@ -735,7 +741,9 @@ before it is read.
 **Steps.** While it works, its steps show in plain words ("Reading
 example.com", "Wants to add 3 lines to Reading") and stay with its answer.
 If PeerSky closes or the device running the model goes away part way, the
-chat says it stopped, and Go on continues from the steps it had done.
+chat says it stopped, and Go on continues from the steps it had done. The
+question is kept the moment it is sent, so it is there even when AI Chat
+closed before the first step; Go on then asks it again.
 Nothing is done twice; a write that had begun asks again and says it may
 have happened already.
 

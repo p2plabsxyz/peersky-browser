@@ -118,6 +118,22 @@ export function settled (messages) {
   return list
 }
 
+// A chat whose last answer was cut off before its first step was kept: its
+// question was kept as it was sent, and nothing else of the run.
+function cutAtStart (chat) {
+  const last = chat?.messages?.at(-1)
+  return !chat?.run && last?.role === 'assistant' && last.stopped === 'run' &&
+    !(Array.isArray(last.steps) && last.steps.length) && chat.messages.at(-2)?.role === 'user'
+}
+
+/**
+ * Whether a kept chat can go on (Go on): a run that did not end, or a
+ * question cut off before anything of its run was kept, which is asked again.
+ */
+export function canGoOn (chat) {
+  return (!!chat?.run && chat.run.done !== true) || cutAtStart(chat)
+}
+
 /**
  * One line of an exchange for the agent's own memory: what was asked, what
  * it did (its steps that were done, in AI Chat's words) and how it
@@ -280,9 +296,10 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
       let state = null
       let question = ''
       if (resume) {
-        if (!kept?.run || kept.run.done === true) throw fail(WORDS.noRun, 'ERR_NO_RUN')
-        state = kept.run
-        // The answer it was on is drawn again from the run's own steps.
+        if (!canGoOn(kept)) throw fail(WORDS.noRun, 'ERR_NO_RUN')
+        state = cutAtStart(kept) ? null : kept.run
+        // The answer it was on is drawn again from the run's own steps; one
+        // cut off before it had any is asked again from its question.
         if (shown.at(-1)?.role === 'assistant' && shown.at(-1).stopped) shown.pop()
         question = String([...shown].reverse().find((m) => m.role === 'user')?.content || '')
       } else {
@@ -294,6 +311,10 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
         shown.push({ role: 'user', content: question })
       }
       const title = kept?.title || cutWords(shown.find((m) => m.role === 'user')?.content || '', RUN_LIMITS.title)
+      // The question is kept at once, before what can take a while (the
+      // model, what the agent knows): AI Chat lists the chat now, and a page
+      // closed or reloaded meanwhile still shows the question, with Go on.
+      if (!state) await store.saveChat(agentId, chatId, { messages: [...shown, { role: 'assistant', steps: [], content: '', stopped: 'run' }], model: base, run: null }, { title })
 
       const picked = await pickModel(agent)
       if (!picked?.ok) {

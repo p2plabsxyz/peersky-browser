@@ -11,7 +11,7 @@ import { readLink } from '@p2plabs/peer-llm/web'
 import { DENIED } from '@p2plabs/peer-llm/agent'
 import * as sealedFile from '../../src/backup/sealed-file.js'
 import { createAgentStore } from '../../src/llm/agents/store.js'
-import { WORDS, createAgentRunner, memoryLine, settled } from '../../src/llm/agents/run.js'
+import { WORDS, canGoOn, createAgentRunner, memoryLine, settled } from '../../src/llm/agents/run.js'
 import { SITE, call, drain, fakeSafeStorage, fakeWeb, notebook, onDisk, stubMesh, tmp } from './fixtures/agents/stub.js'
 
 const { setSealerForTests } = sealedFile
@@ -297,6 +297,42 @@ describe('a message to an agent', function () {
     expect(asks.map((a) => [a.tool, a.again])).to.deep.equal([['append_note', true]])
     expect(book.notes.get('Reading')).to.equal('Dune\nHyperion')
     expect(resumed.done.content).to.equal('Added.')
+  })
+
+  it('keeps the question the moment it is sent, and asks it again with Go on when PeerSky closed before more was kept', async function () {
+    const agent = await store.save(READING)
+    // The model is still being picked (a device waking up) when PeerSky closes.
+    const first = world(['x'], { pickModel: () => new Promise(() => {}) })
+    first.runner.start({ agentId: agent.id, chatId: 'chat1', text: 'Why is the sky blue?' })
+    let kept = null
+    for (let i = 0; i < 50 && !kept; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      kept = await store.chat(agent.id, 'chat1')
+    }
+    // Listed and shown at once: the question, and an answer cut off at its start.
+    expect(kept.messages.map((m) => m.role)).to.deep.equal(['user', 'assistant'])
+    expect(kept.messages[0].content).to.equal('Why is the sky blue?')
+    expect(kept.messages[1]).to.include({ stopped: 'run', content: '' })
+    expect(kept.title).to.equal('Why is the sky blue?')
+    expect(kept.run).to.equal(null)
+    expect((await store.list()).find((a) => a.id === agent.id).chats.map((c) => c.id)).to.deep.equal(['chat1'])
+    expect(canGoOn(kept)).to.equal(true)
+    // PeerSky starts again: Go on asks the same question, once.
+    const again = createAgentStore(dir)
+    const stub = stubMesh(['Blue light scatters most.'])
+    const runner = createAgentRunner({ store: again, chat: stub.chat, pickModel: OWN_MODEL, web: fakeWeb().web, notes: notebook().api, readLink })
+    const out = await drain(runner.start({ agentId: agent.id, chatId: 'chat1', resume: true }))
+    expect(out.done.content).to.equal('Blue light scatters most.')
+    const sent = stub.requests[0].body.messages
+    expect(sent.map((m) => m.role)).to.deep.equal(['system', 'user'])
+    expect(sent[1].content).to.equal('Why is the sky blue?')
+    const chat = await again.chat(agent.id, 'chat1')
+    expect(chat.messages.map((m) => [m.role, m.content])).to.deep.equal([['user', 'Why is the sky blue?'], ['assistant', 'Blue light scatters most.']])
+    expect(canGoOn(chat)).to.equal(false)
+    // A chat that ended, or one with steps but no run, has nothing to go on from.
+    expect(canGoOn({ run: null, messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: '', stopped: 'run', steps: [{ id: 's' }] }] })).to.equal(false)
+    expect(canGoOn({ run: { done: false }, messages: [] })).to.equal(true)
+    expect(canGoOn(null)).to.equal(false)
   })
 
   it('a new message after a run that never ended does not run the call it stopped on', async function () {

@@ -153,6 +153,8 @@ An agent is a helper you make for a job you come back to, like keeping a reading
 6. Pick its model ("Auto" is fine), add starters if you like, and press "Save".
 7. Send it a message. Its chats stay under it in the list.
 
+Press an agent in the list to show or hide its chats; nothing else changes. "New chat", first under it, starts a new chat with it. A chat at work has a dot by its time, as AI Chat's own chats do, and you can open other chats or agents meanwhile: it carries on, and what you typed in each chat's message box stays there.
+
 To make one from a chat you already had: the three dots on that chat, then "Make an agent from this chat". Check what it filled in and press "Save".
 
 ## AI Chat: edit, share or delete an agent
@@ -165,7 +167,7 @@ To make one from a chat you already had: the three dots on that chat, then "Make
 
 ## AI Chat: an agent asks before it changes anything (Allow, Don't allow)
 
-When an agent wants to write a note or open a tab, it stops and asks in the chat. The card shows the whole change: the note's name, whether it makes the note, adds to it or replaces it, and all of the text, or the whole address of the tab. Press "Allow" to let it, or "Don't allow" to say no. If you say no, the agent carries on without it. Reading never asks. With "Don't ask for notes it made" on, in the editor under "Write your notes", it adds to notes it made itself without asking; anything else still asks.
+When an agent wants to write a note or open a tab, it stops and asks in the chat. The card shows the whole change: the note's name, whether it makes the note, adds to it or replaces it, and all of the text, or the whole address of the tab. Press "Allow" to let it, or "Don't allow" to say no. If you say no, the agent carries on without it. Going to another chat does not answer it: the ask waits, and that chat says "Waiting for you" in the list. Reading never asks. With "Don't ask for notes it made" on, in the editor under "Write your notes", it adds to notes it made itself without asking; anything else still asks.
 
 ## AI mesh: connect your devices
 
