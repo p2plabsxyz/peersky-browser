@@ -1100,8 +1100,8 @@ class WindowManager {
   }
 }
 
-// What a window is handed for tabs moved into it: their address, title and
-// history, nothing else, and at most a window's worth.
+// What a window is handed for tabs moved into it: their address, title,
+// history and icon, nothing else, and at most a window's worth.
 const MAX_MOVED_TABS = 100
 
 function movedTabsFrom (list) {
@@ -1112,7 +1112,9 @@ function movedTabsFrom (list) {
     .map((tab) => ({
       url: tab.url,
       title: typeof tab.title === 'string' ? tab.title : '',
-      ...(tab.navigation && typeof tab.navigation === 'object' && { navigation: tab.navigation })
+      ...(tab.navigation && typeof tab.navigation === 'object' && { navigation: tab.navigation }),
+      // Its icon's address, shown until it loads (tab-bar.js checks it).
+      ...(typeof tab.favicon === 'string' && tab.favicon.length <= 2048 && { favicon: tab.favicon })
     }))
 }
 

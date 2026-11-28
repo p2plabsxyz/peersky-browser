@@ -13,7 +13,6 @@ const { ipcRenderer } = require('electron')
 // The key that marks this browser's own error pages (see failedAddressOf).
 setErrorPageKey(ipcRenderer.sendSync('error-page-key'))
 
-const DEFAULT_PAGE = 'peersky://home'
 const isHomePage = (url) => url === 'peersky://home' || url === 'peersky://home/'
 // The address bar shows the address that failed over its error page, as in
 // Chrome, where it showed peersky://error.html/?code=...
@@ -147,10 +146,6 @@ ipcRenderer.on('add-tab-at-point', (event, tab) => {
 ipcRenderer.on('add-tabs-at-point', (event, batch) => {
   tabBar?.insertTabsAtPoint?.(batch)
 })
-
-// Get initial URL from search params
-const searchParams = new URL(window.location.href).searchParams
-const toNavigate = searchParams.has('url') ? searchParams.get('url') : DEFAULT_PAGE
 
 async function updateBookmarkIcon (currentUrl) {
   if (!currentUrl) return
@@ -719,7 +714,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     tabBar.addEventListener('zoom-changed', (e) => nav?.setZoomIndicator(e.detail.percent, { zooming: e.detail.zooming }))
     tabBar.addEventListener('tab-selected', () => tabBar.emitZoomChanged())
 
-    // Check if we need to navigate to a specific URL initially
+    // The window's url is opened by the tab bar, as a new window's first tab.
+    // It is not written over a tab that came back after a restart: it is the
+    // window's last page, and the first tab, not loaded yet, kept it.
 
     // Setup error handling
     tabBar.addEventListener('webview-created', (e) => {
@@ -729,13 +726,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     setTimeout(() => {
       tabBar.webviews?.forEach((webview) => setupWebviewErrorHandling(webview))
     }, 500)
-
-    if (toNavigate !== DEFAULT_PAGE) {
-      const firstTab = tabBar.tabs[0]
-      if (firstTab) {
-        tabBar.updateTab(firstTab.id, { url: toNavigate })
-      }
-    }
 
     // Update URL input with active tab's URL and bookmark icon
     const activeTab = tabBar.getActiveTab()

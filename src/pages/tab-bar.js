@@ -67,6 +67,56 @@ function sameAddress (a, b) {
 // in static/assets, so those tabs showed an empty slot.
 const DEFAULT_TAB_ICON = 'url(peersky://static/assets/favicon.ico)'
 
+// The tabs a window shows as it comes back: the one in front, with the other
+// half of its split. Every other tab loads the first time it is shown. Loaded
+// all at once, behind the one in front, each page was laid out in a webview
+// with no size, so a page that measures the window once drew itself for 0 by 0,
+// and they all loaded while uBlock Origin was still starting, which stopped
+// their styles, scripts and pictures and never loaded them again: Wikipedia
+// came back as plain text until reloaded.
+function tabsShownAtRestore ({ tabs, activeTabId, splitPairs } = {}) {
+  const ids = (Array.isArray(tabs) ? tabs : []).map(tab => tab?.id)
+  const front = ids.includes(activeTabId) ? activeTabId : ids[0]
+  const shown = new Set()
+  if (!front) return shown
+  shown.add(front)
+  for (const split of Array.isArray(splitPairs) ? splitPairs : []) {
+    if (split?.leftTabId === front || split?.rightTabId === front) {
+      shown.add(split.leftTabId)
+      shown.add(split.rightTabId)
+    }
+  }
+  return shown
+}
+
+// A tab's icon as kept for its next start, so a tab that has not loaded yet
+// still shows its site's icon: the address of the icon its page gave, from the
+// web or the browser's own schemes, or null.
+const SAVED_ICON_SCHEMES = new Set(['http:', 'https:', 'peersky:', 'browser:', 'hyper:', 'ipfs:', 'ipns:'])
+
+function savedIconAddress (value) {
+  if (typeof value !== 'string' || !value || value.length > 2048) return null
+  try {
+    const url = new URL(value)
+    return SAVED_ICON_SCHEMES.has(url.protocol) ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+// The icon a tab shows, read back from its style: url("...") as the browser
+// writes it, quotes and backslashes escaped.
+function shownIconAddress (backgroundImage) {
+  const quoted = /^url\("((?:[^"\\]|\\.)*)"\)$/.exec(backgroundImage || '')
+  return quoted ? savedIconAddress(quoted[1].replace(/\\(.)/g, '$1')) : null
+}
+
+// A saved icon back in a style, inside a CSS string it cannot leave.
+function iconStyle (address) {
+  const href = savedIconAddress(address)
+  return href ? `url("${href.replace(/["\\]/g, '\\$&')}")` : null
+}
+
 // Tabs closed in this window, the last one last, for Cmd+Shift+T. Chrome keeps
 // 25. Only in this window's memory, so a private window's are never written
 // down, and each window reopens its own. Both tab layouts share it. The
@@ -279,8 +329,8 @@ class TabBar extends HTMLElement {
       // Skip active tab
       if (tab.id === this.activeTabId) continue
 
-      // Skip correctly already suspended ones
-      if (tab.isSuspended) continue
+      // Skip correctly already suspended ones, and ones not loaded yet
+      if (tab.isSuspended || tab.loadWhenShown) continue
 
       // Skip pinned tabs
       if (this.pinnedTabs.has(tab.id)) continue
@@ -545,7 +595,9 @@ class TabBar extends HTMLElement {
       for (const tab of movedTabs) {
         if (!tab || typeof tab.url !== 'string') continue
         const tabId = `tab-${this.tabCounter++}`
-        this.addTabWithId(tabId, tab.url, tab.title || 'New Tab', { navigation: tab.navigation || null })
+        // The one shown loads now, the others when first shown, as after a restart.
+        this.addTabWithId(tabId, tab.url, tab.title || 'New Tab', { navigation: tab.navigation || null, loadWhenShown: first !== null })
+        this.showSavedIcon(tabId, tab.favicon)
         first = first || tabId
       }
       if (first) {
@@ -644,6 +696,7 @@ class TabBar extends HTMLElement {
             }
           }
 
+          const icon = shownIconAddress(document.getElementById(tab.id)?.querySelector('.tab-favicon')?.style.backgroundImage)
           return {
             id: tab.id,
             url: tab.url,
@@ -652,7 +705,10 @@ class TabBar extends HTMLElement {
             isPinned: this.pinnedTabs.has(tab.id),
             groupId: this.tabGroupAssignments.get(tab.id) || null,
             navigation,
-            isSuspended: tab.isSuspended === true
+            // Asleep from Memory Saver or a phone, not a tab that has only not
+            // been shown since the start.
+            isSuspended: tab.isSuspended === true,
+            ...(icon && { favicon: icon })
           }
         }),
         activeTabId: this.activeTabId,
@@ -780,9 +836,12 @@ class TabBar extends HTMLElement {
     this.splitPairs = []
   }
 
-  // Restore tabs from persisted data
+  // Restore tabs from persisted data. Only the tabs on screen load now
+  // (tabsShownAtRestore); the others, and any without a webview when the
+  // strip is rebuilt for the other tab layout, load when first shown.
   restoreTabs (persistedData) {
     this.tabCounter = persistedData.tabCounter || 0
+    const shown = tabsShownAtRestore(persistedData)
 
     // Restore tab groups first
     if (persistedData.tabGroups) {
@@ -798,7 +857,9 @@ class TabBar extends HTMLElement {
 
     // Restore each tab
     persistedData.tabs.forEach(tabData => {
-      const tabId = this.addTabWithId(tabData.id, tabData.url, tabData.title, tabData)
+      const later = !shown.has(tabData.id) && !this.webviews.has(tabData.id)
+      const tabId = this.addTabWithId(tabData.id, tabData.url, tabData.title, later ? { ...tabData, loadWhenShown: true } : tabData)
+      this.showSavedIcon(tabId, tabData.favicon)
 
       // Restore pinned state
       if (tabData.isPinned) {
@@ -879,6 +940,13 @@ class TabBar extends HTMLElement {
     setTimeout(() => this.refreshGroupStyles(), 300)
   }
 
+  // A tab that has not loaded yet shows the icon its page had.
+  showSavedIcon (tabId, address) {
+    const icon = iconStyle(address)
+    const element = icon && document.getElementById(tabId)?.querySelector('.tab-favicon')
+    if (element) element.style.backgroundImage = icon
+  }
+
   // Add tab with specific ID (for restoration)
   addTabWithId (tabId, url = 'peersky://home', title = 'Home', tabData = {}) { // Create tab UI
     const tab = document.createElement('div')
@@ -946,11 +1014,14 @@ class TabBar extends HTMLElement {
       protocol,
       lastActiveTime: Date.now(),
       isSuspended: tabData.isSuspended === true,
+      // Not loaded yet: its page loads the first time the tab is shown
+      // (wakeTab), so it is laid out at the size it is shown at.
+      loadWhenShown: tabData.loadWhenShown === true && tabData.isSuspended !== true,
       savedNavigation: tabData.navigation || null
     })
 
     // Create webview for this tab if container exists and NOT suspended
-    if (this.webviewContainer && !tabData.isSuspended) {
+    if (this.webviewContainer && !tabData.isSuspended && tabData.loadWhenShown !== true) {
       const webview = this.createWebviewForTab(tabId, url, tabData.navigation, tabData.loadToken)
       if (tabData.navigation?.entries?.length) {
         this.restoreNavigationForWebview(tabId, webview, tabData.navigation, 'new tab')
@@ -1754,6 +1825,27 @@ class TabBar extends HTMLElement {
     }
   }
 
+  // Gives a tab with no page its webview: one asleep (Memory Saver, a phone's
+  // tabs) or one not loaded since the start. Called as the tab is shown, so
+  // its page is laid out at the size it is shown at, with its history back.
+  wakeTab (tabId) {
+    const tab = this.tabs.find(t => t.id === tabId)
+    if (!tab || (!tab.isSuspended && !tab.loadWhenShown) || !this.webviewContainer || this.webviews.has(tabId)) return
+    tab.isFallbackNavigating = true
+    const woken = this.createWebviewForTab(tabId, tab.url, tab.savedNavigation)
+    if (tab.savedNavigation?.entries?.length) {
+      this.restoreNavigationForWebview(tabId, woken, tab.savedNavigation, 'sleeping tab')
+    }
+    tab.isSuspended = false
+    tab.loadWhenShown = false
+    const tabElement = document.getElementById(tabId)
+    if (tabElement) {
+      tabElement.classList.remove('sleeping')
+      tabElement.style.opacity = ''
+      tabElement.querySelector('.sleeping-indicator')?.remove()
+    }
+  }
+
   // Update the selectTab method to handle display properly
   selectTab (tabId, isNewTab = false) {
     // Picked tabs always include the one on screen.
@@ -1785,28 +1877,13 @@ class TabBar extends HTMLElement {
         }
       }
 
-      // Wake up suspended tabs before pinning/showing so the fresh webview is used.
+      // Wake up suspended tabs before pinning/showing so the fresh webview is
+      // used, and the other half of a split, which is shown beside it.
       const tab = this.tabs.find(t => t.id === tabId)
       if (tab) {
-        if (tab.isSuspended) {
-          tab.isFallbackNavigating = true
-          const wokenWebview = this.createWebviewForTab(tabId, tab.url, tab.savedNavigation)
-
-          if (tab.savedNavigation && tab.savedNavigation.entries?.length) {
-            this.restoreNavigationForWebview(tabId, wokenWebview, tab.savedNavigation, 'sleeping tab')
-          }
-
-          tab.isSuspended = false
-
-          if (newActive) {
-            newActive.classList.remove('sleeping')
-            newActive.style.opacity = ''
-            const sleepIndicator = newActive.querySelector('.sleeping-indicator')
-            if (sleepIndicator) sleepIndicator.remove()
-          }
-          console.log(`Memory Saver: Woke up tab ${tabId} (${tab.url})`)
-        }
-
+        this.wakeTab(tabId)
+        const split = this.getSplitForTab(tabId)
+        if (split) this.wakeTab(split.leftTabId === tabId ? split.rightTabId : split.leftTabId)
         tab.lastActiveTime = Date.now()
       }
 
@@ -2776,6 +2853,7 @@ class TabBar extends HTMLElement {
     // A tab still loading its first page has no page in its history yet, and
     // the other window restored that as a blank tab. It opens the address.
     if (navigation && !navigation.entries?.some(entry => entry.url && entry.url !== 'about:blank')) navigation = null
+    const favicon = shownIconAddress(document.getElementById(tabId)?.querySelector('.tab-favicon')?.style.backgroundImage)
 
     document.getElementById(tabId)?.remove()
     const tabIndex = this.tabs.findIndex(t => t.id === tabId)
@@ -2794,7 +2872,7 @@ class TabBar extends HTMLElement {
       this.selectTab(this.tabs[Math.max(0, tabIndex - 1)].id)
     }
     this.saveTabsState()
-    return { url: tab.url, title: tab.title, navigation }
+    return { url: tab.url, title: tab.title, navigation, ...(favicon && { favicon }) }
   }
 
   moveTabToNewWindow (tabId) {
@@ -2862,9 +2940,11 @@ class TabBar extends HTMLElement {
     if (!list.length) return []
     const ids = [this.insertTabAtPoint({ ...list[0], x, y })]
     let index = this.tabs.findIndex(t => t.id === ids[0])
+    // The first is shown; the others load when first shown, as after a restart.
     for (const tab of list.slice(1)) {
       const tabId = `tab-${this.tabCounter++}`
-      this.addTabWithId(tabId, tab.url, tab.title, { navigation: tab.navigation })
+      this.addTabWithId(tabId, tab.url, tab.title, { navigation: tab.navigation, loadWhenShown: true })
+      this.showSavedIcon(tabId, tab.favicon)
       this.moveTabToPosition(tabId, ++index)
       ids.push(tabId)
     }

@@ -40,7 +40,7 @@ describe('moving a tab that has not loaded yet', function () {
     const check = "if (navigation && !navigation.entries?.some(entry => entry.url && entry.url !== 'about:blank')) navigation = null"
     expect(detach).to.contain(check)
     expect(detach.indexOf(check)).to.be.above(detach.indexOf("navigation = ipcRenderer.sendSync('get-tab-navigation'"))
-    expect(detach).to.contain('return { url: tab.url, title: tab.title, navigation }')
+    expect(detach).to.contain('return { url: tab.url, title: tab.title, navigation, ...(favicon && { favicon }) }')
   })
 })
 
