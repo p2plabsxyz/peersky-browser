@@ -361,6 +361,21 @@ describe('Settings, AI: words and numbers', function () {
   })
 })
 
+// Turning AI off said "llm updated successfully!": the setting's own name
+// in the code.
+describe('Settings: the line that says a setting was saved', function () {
+  it('names what was saved in plain words, for every setting saved this way, and never by its key', function () {
+    const page = read('static/js/settings.js')
+    const saved = new Set([...page.matchAll(/saveSettingToBackend\('([A-Za-z]+)'/g)].map((m) => m[1]))
+    expect(saved.has('llm')).to.equal(true)
+    const table = page.slice(page.indexOf('const successMessages = {'), page.indexOf("const message = successMessages[key] || 'Settings updated successfully!'"))
+    expect(table).to.not.equal('')
+    for (const key of saved) expect(table, key).to.match(new RegExp(`\\b${key}: '[A-Z][^']+ updated successfully!'`))
+    expect(table).to.include("llm: 'AI settings updated successfully!'")
+    expect(page).to.not.include('{key} updated successfully!')
+  })
+})
+
 describe('Settings, AI: models', function () {
   const local = { id: 'a'.repeat(64), name: 'Qwen3-1.7B-Q4_K_M', alias: 'qwen3-1.7b:q4_k_m', bytes: 1282439264, quant: 'Q4_K_M', local: true, peers: [] }
   const second = { id: 'b'.repeat(64), name: 'gemma-4-E2B-it-Q4_0', alias: 'gemma-4-e2b-it:q4_0', bytes: 2841481184, quant: 'Q4_0', local: true, peers: [] }

@@ -1013,10 +1013,17 @@ async function saveSettingToBackend (key, value) {
       showClock: 'Clock setting updated successfully!',
       clockFormat: 'Clock format updated successfully!',
       wallpaper: 'Wallpaper updated successfully!',
-      verticalTabs: 'Vertical tabs setting updated successfully!'
+      verticalTabs: 'Vertical tabs setting updated successfully!',
+      keepTabsExpanded: 'Tabs setting updated successfully!',
+      autoUpdateEnabled: 'Automatic updates setting updated successfully!',
+      memorySaverEnabled: 'Memory saver setting updated successfully!',
+      memorySaverExclusions: 'Memory saver sites updated successfully!',
+      llm: 'AI settings updated successfully!'
     }
 
-    const message = successMessages[key] || `${key} updated successfully!`
+    // Never the setting's own name in the code: turning AI off said "llm
+    // updated successfully!".
+    const message = successMessages[key] || 'Settings updated successfully!'
     showSettingsSavedMessage(message, 'success')
     return result
   } catch (error) {
