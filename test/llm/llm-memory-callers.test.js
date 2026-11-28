@@ -176,6 +176,62 @@ describe('the AI memory', function () {
     expect(await call('peersky://p2p/ai-chat/', 'llm-memory-list', {})).to.have.length(1)
   })
 
+  // A chat with 8 messages on screen said "10 msg", and a search found it
+  // by the words of a question that had been edited away: what Retry or an
+  // edit replaced stayed in llm.json.
+  it('drops the messages a chat in AI Chat no longer has, for AI Chat alone, and nothing else', async function () {
+    const call = await loadMemory()
+    const add = (sessionId, role, content, appId = 'ai-chat') => call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId, sessionId, role, content })
+    await add('s1', 'user', 'What is the secret word?')
+    await add('s1', 'assistant', 'I cannot know that.')
+    await add('s1', 'assistant', 'I cannot know that.')
+    await add('s2', 'user', 'What is the secret word?')
+    await add('s1', 'user', 'What is the secret word?', 'p2pmd')
+    const list = async (opts = {}) => (await call('peersky://p2p/ai-chat/', 'llm-memory-list', opts)).map((e) => `${e.appId} ${e.sessionId} ${e.role}: ${e.content}`)
+
+    // The edited question as it was, and one of the two answers Retry made.
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-drop', { sessionId: 's1', entries: [{ role: 'user', content: 'What is the secret word?' }, { role: 'assistant', content: 'I cannot know that.' }] })).to.deep.equal({ ok: true, dropped: 2 })
+    expect(await list()).to.deep.equal([
+      'ai-chat s1 assistant: I cannot know that.',
+      'ai-chat s2 user: What is the secret word?',
+      'p2pmd s1 user: What is the secret word?'
+    ])
+    expect((await call('peersky://p2p/ai-chat/', 'llm-memory-list-sessions', { appId: 'ai-chat' })).find((x) => x.sessionId === 's1').messageCount).to.equal(1)
+    expect(await list({ appId: 'ai-chat', sessionId: 's1', search: 'secret word' })).to.deep.equal([])
+    // Nothing of it is on the disk in any form the next read finds.
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-drop', { sessionId: 's1', entries: [{ role: 'user', content: 'What is the secret word?' }] })).to.deep.equal({ ok: true, dropped: 0 })
+
+    // Only what is asked for exactly: a role, the whole text, that chat.
+    for (const bad of [null, {}, { sessionId: 's1' }, { sessionId: 's1', entries: [] }, { sessionId: '', entries: [{ role: 'user', content: 'x' }] }, { sessionId: 'x'.repeat(65), entries: [{ role: 'user', content: 'x' }] },
+      { sessionId: 's1', entries: [{ role: 'system', content: 'x' }] }, { sessionId: 's1', entries: [{ role: 'user', content: 5 }] }, { sessionId: 's1', entries: 'all' },
+      { sessionId: 's1', entries: Array.from({ length: 401 }, () => ({ role: 'user', content: 'x' })) }]) {
+      expect(await call('peersky://p2p/ai-chat/', 'llm-memory-drop', bad), JSON.stringify(bad)?.slice(0, 60)).to.deep.equal({ ok: false, reason: 'invalid' })
+    }
+    const { cleanDrop, DROP_LIMITS } = call.memory
+    expect(cleanDrop({ sessionId: 's1', entries: [{ role: 'user', content: 'x'.repeat(DROP_LIMITS.content + 5), extra: 1 }] }).entries[0]).to.deep.equal({ role: 'user', content: 'x'.repeat(DROP_LIMITS.content) })
+
+    // No other page may: not another of PeerSky's own, not a site.
+    for (const url of ['peersky://p2p/p2pmd/', 'peersky://settings/', 'peersky://p2p/ai-chat-2/', 'peersky://myapps/ai-chat/', 'https://site.example/', null]) {
+      let error = null
+      try { await call(url, 'llm-memory-drop', { sessionId: 's1', entries: [{ role: 'assistant', content: 'I cannot know that.' }] }) } catch (caught) { error = caught }
+      expect(error?.message, String(url)).to.equal('Forbidden')
+    }
+    expect(await list({ sessionId: 's1', appId: 'ai-chat' })).to.have.length(1)
+
+    // AI Chat asks on an edit and on Retry, with what the messages said.
+    const page = await readFile(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include('forgetMessages(msgs.slice(msgs.indexOf(div)));\n      div._unkept = true;')
+    expect(page).to.include('forgetMessages(allMsgs.slice(idx));')
+    expect(page).to.include("if (role === 'user' ? m._unkept : (!content.trim() || isNotice(content))) continue;")
+    const preload = await readFile(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
+    // Handed to AI Chat alone, in its own bridge.
+    const from = preload.indexOf("contextBridge.exposeInMainWorld('aiChatStore', {")
+    const bridge = preload.slice(from, preload.indexOf('\n    })\n', from))
+    expect(bridge).to.include("dropFromMemory: (args) => ipcRenderer.invoke('llm-memory-drop', {")
+    expect(preload.slice(from - 200, from)).to.include('if (isAiChatApp) {')
+    expect(preload.match(/llm-memory-drop/g)).to.have.length(2)
+  })
+
   it('is handed by the preload to none but PeerSky\'s own pages', async function () {
     const preload = await readFile(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
     expect(preload).to.match(/if \(pageProtocol === 'peersky:' && !isUserP2PApp\) \{\s*contextBridge\.exposeInMainWorld\('llmMemory'/)

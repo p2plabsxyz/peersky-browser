@@ -3,7 +3,7 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import settingsManager from '../settings-manager.js'
 import { getIncognitoSession } from '../session.js'
-import { isOwnPeerskyPage } from '../backup/ipc-caller.js'
+import { isOwnPeerskyPage, isPeerskyAppPage } from '../backup/ipc-caller.js'
 import { readSealedJson, writeSealedJson } from '../backup/sealed-file.js'
 import { aiChatStore } from './chat-store-ipc.js'
 import { appsAsked, pickMemory, withAppEntries } from '../pages/p2p/ai-chat/memory.js'
@@ -266,6 +266,50 @@ ipcMain.handle('llm-memory-cleared-at', async (event, opts) => {
   } catch {
     return 0
   }
+})
+
+// Messages a chat in AI Chat no longer has: one edited (as it was before)
+// and what came after it, or an answer that Retry replaced. They leave
+// llm.json for good, so the chat's count is what it shows, a search no
+// longer finds words that were edited away, and nothing of them is left to
+// remember or to share. AI Chat alone asks, for one of its own chats, by
+// what each message said: the newest entry of that chat with that role and
+// those words goes, and nothing else.
+export const DROP_LIMITS = Object.freeze({ entries: 400, content: 100_000 })
+
+export function cleanDrop (args) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return null
+  const sessionId = typeof args.sessionId === 'string' ? args.sessionId : ''
+  if (!sessionId || sessionId.length > 64) return null
+  if (!Array.isArray(args.entries) || args.entries.length === 0 || args.entries.length > DROP_LIMITS.entries) return null
+  const entries = []
+  for (const e of args.entries) {
+    if (!e || typeof e !== 'object' || (e.role !== 'user' && e.role !== 'assistant') || typeof e.content !== 'string') return null
+    entries.push({ role: e.role, content: e.content.slice(0, DROP_LIMITS.content) })
+  }
+  return { sessionId, entries }
+}
+
+ipcMain.handle('llm-memory-drop', async (event, args) => {
+  if (!isPeerskyAppPage(event?.senderFrame?.url, 'p2p', 'ai-chat')) throw new Error('Forbidden')
+  // An incognito window keeps nothing, so it has nothing to take out.
+  if (event.sender.session === getIncognitoSession()) return { ok: false, reason: 'incognito' }
+  const drop = cleanDrop(args)
+  if (!drop) return { ok: false, reason: 'invalid' }
+  const data = await load()
+  if (_locked) return { ok: false, reason: 'locked' }
+  let dropped = 0
+  for (const gone of drop.entries) {
+    for (let i = data.entries.length - 1; i >= 0; i--) {
+      const e = data.entries[i]
+      if (e.appId !== 'ai-chat' || e.sessionId !== drop.sessionId || e.role !== gone.role || e.content !== gone.content) continue
+      data.entries.splice(i, 1)
+      dropped++
+      break
+    }
+  }
+  if (dropped) await save(data)
+  return { ok: true, dropped }
 })
 
 ipcMain.handle('llm-memory-enabled', async (event) => {

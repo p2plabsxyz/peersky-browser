@@ -488,7 +488,10 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
       remove: (id) => ipcRenderer.invoke('ai-chat-store-delete', chatId(id)),
       update: (change) => ipcRenderer.invoke('ai-chat-store-update', change && typeof change === 'object' ? change : {}),
       putMedia: (args) => ipcRenderer.invoke('ai-chat-media-put', args && typeof args === 'object' ? args : {}),
-      getMedia: (id) => ipcRenderer.invoke('ai-chat-media-get', typeof id === 'string' ? id.slice(0, 40) : '')
+      getMedia: (id) => ipcRenderer.invoke('ai-chat-media-get', typeof id === 'string' ? id.slice(0, 40) : ''),
+      // Messages a chat no longer has (edited, or replaced by Retry) leave
+      // LLM memory too (src/llm/memory.js llm-memory-drop).
+      dropFromMemory: (args) => ipcRenderer.invoke('llm-memory-drop', { sessionId: chatId(args?.sessionId), entries: Array.isArray(args?.entries) ? args.entries.slice(0, 400) : [] })
     })
   }
 
