@@ -113,7 +113,8 @@ export function deviceSyncSnapshot (userDataDir, online = new Set()) {
       type: device.type,
       online: online.has(device.id),
       firstSeen: device.firstSeen,
-      lastSeen: device.lastSeen
+      lastSeen: device.lastSeen,
+      files: device.files !== false
     })),
     files: state.devices.flatMap((device) => device.drives.flatMap((driveId) => {
       const listing = state.listings[driveId]

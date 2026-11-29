@@ -8,6 +8,7 @@ import { BACKUP_VERSION, MANIFEST_NAME, createBackupZip, extractBackupZip, readM
 import { decryptFile, encryptFile } from './crypto-file.js'
 import { decodeEncryptionPublicKey, getDeviceKeys, getPublicDeviceInfo } from './device-keys.js'
 import { canonicalJson, computeIdentityId, normalizeDeviceType } from './identity-metadata.js'
+import { buildDeviceLinkExport } from './private-drive-export.js'
 
 export const IDENTITY_TRANSFER_KIND = 'peersky-identity-transfer'
 export const IDENTITY_PAYLOAD_NAME = 'identity-payload.bin'
@@ -119,7 +120,10 @@ export function decodePairingString (str) {
     encryptionPublicKey: toHex(decodeEncryptionPublicKey(encryptionPublicKey)),
     nonce: nonce.toLowerCase(),
     chat: params.get('chat') === '1',
-    notes: params.get('notes') === '1'
+    notes: params.get('notes') === '1',
+    // A phone that takes a device link, and says in its hello when it took a
+    // send (device-sync-protocol.js).
+    link: params.get('link') === '1'
   }
 }
 
@@ -204,17 +208,24 @@ export async function createIdentityTransferZip (userDataDir, outPath, options =
     const chat = pairing.chat && typeof options.exportChat === 'function'
       ? options.exportChat(targetDeviceType)
       : null
+    const includePrivate = options.includePrivate !== false
+    const toPhone = targetDeviceType === 'mobile'
+    // P2PMD notes, read by the caller beforehand, go only to a phone whose
+    // code says it takes them.
+    const notes = pairing.notes && toPhone && options.notes ? options.notes : null
+    // A phone sent no private files still meets this desktop, with a device
+    // link, when its code says it takes one.
+    const deviceLink = toPhone && !includePrivate && pairing.link
+      ? await buildDeviceLinkExport(userDataDir)
+      : null
     await createBackupZip(userDataDir, innerZip, {
       peerskyVersion: options.peerskyVersion || '',
       isIdentityTransfer: true,
       targetDeviceType,
-      includePrivate: options.includePrivate !== false,
+      includePrivate,
       chatTransfer: chat ? Buffer.from(JSON.stringify(chat)) : null,
-      // P2PMD notes, read by the caller beforehand, go only to a phone whose
-      // code says it takes them.
-      notesTransfer: pairing.notes && targetDeviceType === 'mobile' && options.notes
-        ? Buffer.from(JSON.stringify(options.notes))
-        : null
+      notesTransfer: notes ? Buffer.from(JSON.stringify(notes)) : null,
+      deviceLink
     })
 
     const contentKey = crypto.randomBytes(32)

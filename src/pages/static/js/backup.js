@@ -217,7 +217,9 @@ function showDevice (device) {
   const status = device.pairedOnly ? device.description : describeDevice(device)
   $('ld-device-details').textContent = device.pairedOnly
     ? `${status}. It has this computer's identity.`
-    : `${status}. Its private files show in Hyperdrive here, and this computer's show there.`
+    : device.files === false
+      ? `${status}. Linked without private files, so none are shared between the two.`
+      : `${status}. Its private files show in Hyperdrive here, and this computer's show there.`
   const isPhone = device.type === 'phone' && Boolean(pairedMobile)
   $('ld-device-move').hidden = !isPhone
   $('ld-device-phone-note').hidden = !isPhone

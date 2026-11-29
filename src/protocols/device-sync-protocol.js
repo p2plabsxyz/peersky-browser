@@ -10,6 +10,12 @@
 // which drives it writes. Someone else's device never computes the topic, and
 // a stranger who connects for another reason gets nothing.
 //
+// A phone a desktop sent no private files to has a device link instead of the
+// key: the topic and the key the proofs are made with, both made from the
+// private drive key and neither giving it back. It meets the others and
+// proves it is one of them, and says so, so nothing private is said to it or
+// taken from it.
+//
 // Must match backend/hyper/device-sync-protocol.mjs in PeerSky Mobile byte for
 // byte: both test the same vector.
 import { createHmac } from 'crypto'
@@ -37,38 +43,67 @@ function hexOf (value) {
   return ''
 }
 
-/** The topic a person's devices meet under, or null without a key. */
-export function deviceSyncTopic (identityKey) {
+/**
+ * The topic and the proof key made from the private drive key: what a device
+ * needs to meet the person's other devices and prove it is one of them. A
+ * desktop sends a phone this, as a device link, when it sends no private
+ * files. Null without a key.
+ */
+export function deviceSyncLink (identityKey) {
   const key = bytesOf(identityKey)
   if (!key) return null
-  return createHmac('sha256', key).update(TOPIC_LABEL).digest()
+  return {
+    topic: createHmac('sha256', key).update(TOPIC_LABEL).digest(),
+    proofKey: createHmac('sha256', key).update(PROOF_KEY_LABEL).digest()
+  }
+}
+
+/** A device link as a file keeps it, in hex, or null when anything in it is off. */
+export function readDeviceSyncLink (value) {
+  const topic = bytesOf(value?.topic)
+  const proofKey = bytesOf(value?.proofKey)
+  return topic && proofKey ? { topic, proofKey } : null
+}
+
+/** The topic a person's devices meet under, or null without a key. */
+export function deviceSyncTopic (identityKey) {
+  return deviceSyncLink(identityKey)?.topic || null
 }
 
 /**
- * This device's proof on one connection: keyed with the private drive key,
- * over the handshake hash both ends share and the sender's own network key, so
- * it cannot be replayed on another connection or bounced back at its sender.
+ * This device's proof on one connection: keyed with the proof key, over the
+ * handshake hash both ends share and the sender's own network key, so it
+ * cannot be replayed on another connection or bounced back at its sender.
  */
-export function deviceSyncProof (identityKey, handshakeHash, senderKey) {
-  const key = bytesOf(identityKey)
+export function deviceSyncLinkProof (proofKey, handshakeHash, senderKey) {
+  const key = bytesOf(proofKey)
   const handshake = hexOf(handshakeHash)
   const sender = hexOf(senderKey)
   if (!key || !HEX.test(handshake) || !HEX_32.test(sender)) return ''
-  const proofKey = createHmac('sha256', key).update(PROOF_KEY_LABEL).digest()
-  return createHmac('sha256', proofKey).update(`${PROOF_LABEL}\n${handshake}\n${sender}`).digest('hex')
+  return createHmac('sha256', key).update(`${PROOF_LABEL}\n${handshake}\n${sender}`).digest('hex')
 }
 
-export function checkDeviceSyncProof (identityKey, handshakeHash, senderKey, proof) {
+export function checkDeviceSyncLinkProof (proofKey, handshakeHash, senderKey, proof) {
   if (typeof proof !== 'string' || !HEX_32.test(proof)) return false
-  const expected = deviceSyncProof(identityKey, handshakeHash, senderKey)
+  const expected = deviceSyncLinkProof(proofKey, handshakeHash, senderKey)
   if (!expected) return false
   let diff = 0
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ proof.charCodeAt(i)
   return diff === 0
 }
 
-export function proofFrame (proof) {
-  return JSON.stringify({ t: 'proof', proof })
+/** The same proof, made straight from the private drive key. */
+export function deviceSyncProof (identityKey, handshakeHash, senderKey) {
+  return deviceSyncLinkProof(deviceSyncLink(identityKey)?.proofKey, handshakeHash, senderKey)
+}
+
+export function checkDeviceSyncProof (identityKey, handshakeHash, senderKey, proof) {
+  return checkDeviceSyncLinkProof(deviceSyncLink(identityKey)?.proofKey, handshakeHash, senderKey, proof)
+}
+
+// link: this device has a device link, not the key.
+export function proofFrame (proof, { link = false } = {}) {
+  return JSON.stringify({ t: 'proof', proof, ...(link ? { link: true } : {}) })
 }
 
 /**
@@ -106,7 +141,8 @@ export function parseDeviceSyncFrame (text) {
   if (!frame || typeof frame !== 'object' || Array.isArray(frame)) return null
 
   if (frame.t === 'proof') {
-    return typeof frame.proof === 'string' && HEX_32.test(frame.proof) ? { t: 'proof', proof: frame.proof } : null
+    if (typeof frame.proof !== 'string' || !HEX_32.test(frame.proof)) return null
+    return { t: 'proof', proof: frame.proof, ...(frame.link === true ? { link: true } : {}) }
   }
 
   if (frame.t === 'hello') {
