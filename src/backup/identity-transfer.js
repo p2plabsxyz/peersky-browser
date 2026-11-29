@@ -262,6 +262,15 @@ export async function createIdentityTransferZip (userDataDir, outPath, options =
 
     const result = await writeWrapperZip(outPath, manifest, payloadPath)
     result.verificationCode = deriveVerificationCode(transfer)
+    // What went, for Link Device to say once the other device has it.
+    result.included = {
+      chat: Boolean(chat),
+      notes: Boolean(notes),
+      privateFiles: includePrivate,
+      linked: includePrivate || Boolean(deviceLink),
+      // Says in its hello when it took this send.
+      saysTook: toPhone && pairing.link
+    }
     return result
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {})

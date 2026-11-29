@@ -18,6 +18,9 @@
       --ld-accent-soft: color-mix(in srgb, var(--ld-accent) 14%, var(--settings-card-bg));
       --ld-hover: color-mix(in srgb, var(--settings-text-primary) 5%, transparent);
       --ld-online: #22a55b;
+      --ld-done: #1f9d55;
+      /* Green text that still reads on light and dark backgrounds. */
+      --ld-done-text: color-mix(in srgb, var(--ld-done) 78%, var(--settings-text-primary));
     }
     .settings-content { max-width: 720px; }
     .ld-hero { text-align: center; padding: 8px 0 6px; }
@@ -165,19 +168,49 @@
       font-weight: 600;
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
     }
-    .ld-step { display: flex; gap: 10px; margin: 0 0 12px; font-size: 0.9rem; line-height: 1.4; }
-    .ld-step-number {
-      flex-shrink: 0;
+    /* The steps: done ones green with a check, the one to do now marked in
+       the accent with what to do under it, the rest waiting in grey. */
+    .ld-steps { list-style: none; margin: 0 0 14px; padding: 0; }
+    .ld-steps-item { position: relative; padding: 0 0 14px 34px; }
+    .ld-steps-item:not(:last-child)::before {
+      content: "";
+      position: absolute;
+      left: 10px;
+      top: 26px;
+      bottom: 2px;
+      width: 2px;
+      border-radius: 1px;
+      background: var(--settings-border);
+    }
+    .ld-steps-item[data-state="done"]:not(:last-child)::before { background: var(--ld-done); }
+    .ld-steps-head { display: flex; align-items: center; gap: 8px; min-height: 22px; flex-wrap: wrap; }
+    .ld-steps-mark {
+      position: absolute;
+      left: 0;
+      top: 0;
       width: 22px;
       height: 22px;
+      box-sizing: border-box;
       border-radius: 50%;
       display: grid;
       place-items: center;
-      background: var(--ld-accent);
-      color: #fff;
       font-size: 0.75rem;
       font-weight: 700;
+      border: 1.5px solid var(--settings-border);
+      color: var(--settings-text-secondary);
     }
+    .ld-steps-mark svg { width: 13px; height: 13px; }
+    .ld-steps-item[data-state="current"] .ld-steps-mark { border: 2px solid var(--ld-accent); background: var(--ld-accent-soft); color: var(--ld-accent); }
+    .ld-steps-item[data-state="done"] .ld-steps-mark { border-color: var(--ld-done); background: var(--ld-done); color: #fff; }
+    .ld-steps-title { font-size: 0.9rem; line-height: 1.35; color: var(--settings-text-secondary); }
+    .ld-steps-item[data-state="current"] .ld-steps-title { color: var(--settings-text-primary); font-weight: 650; }
+    .ld-steps-item[data-state="done"] .ld-steps-title { color: var(--ld-done-text); font-weight: 550; }
+    .ld-steps-aside { font-size: 0.8rem; color: var(--settings-text-secondary); display: inline-flex; gap: 6px; align-items: center; }
+    .ld-steps-body { margin-top: 8px; }
+    .ld-steps-item:not([data-state="current"]) .ld-steps-body { display: none; }
+    .ld-steps-body > .ld-note:last-child { margin-bottom: 0; }
+    .ld-done { padding: 8px 0 4px; text-align: center; }
+    .ld-dialog .ld-done-icon { display: block; margin: 4px auto 10px; color: var(--ld-done); }
     .ld-qr { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 4px 0 12px; }
     .ld-qr qr-code {
       display: block;
@@ -282,7 +315,7 @@
     .ld-scanner[hidden] { display: none; }
     .ld-scanner video { display: block; width: 100%; max-height: 300px; }
     .ld-scanner .ld-btn { position: absolute; right: 12px; bottom: 12px; }
-    .ld-working { padding: 24px 0 12px; text-align: center; }
+    .ld-working { padding: 8px 0 4px; text-align: center; }
     .ld-working-title { font-size: 0.95rem; font-weight: 600; margin-bottom: 10px; }
     .ld-working progress { width: 80%; }
     .ld-working-detail { margin-top: 8px; font-size: 0.8rem; color: var(--settings-text-secondary); }
@@ -299,6 +332,8 @@
   <symbol id="i-scan" viewBox="0 0 16 16" fill="currentColor"><path d="M0 .5A.5.5 0 0 1 .5 0h3a.5.5 0 0 1 0 1H1v2.5a.5.5 0 0 1-1 0zm12 0a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5v3a.5.5 0 0 1-1 0V1h-2.5a.5.5 0 0 1-.5-.5M.5 12a.5.5 0 0 1 .5.5V15h2.5a.5.5 0 0 1 0 1h-3a.5.5 0 0 1-.5-.5v-3a.5.5 0 0 1 .5-.5m15 0a.5.5 0 0 1 .5.5v3a.5.5 0 0 1-.5.5h-3a.5.5 0 0 1 0-1H15v-2.5a.5.5 0 0 1 .5-.5M4 4h1v1H4z"/><path d="M7 2H2v5h5zM3 3h3v3H3zm2 8H4v1h1z"/><path d="M7 9H2v5h5zm-4 1h3v3H3zm8-6h1v1h-1z"/><path d="M9 2h5v5H9zm1 1v3h3V3zM8 8v2h1v1H8v1h2v-2h1v2h1v-1h2v-1h-3V8zm2 2H9V9h1zm4 2h-1v1h-2v1h3zm-4 2v-1H8v1z"/><path d="M12 9h2V8h-2z"/></symbol>
   <symbol id="i-download" viewBox="0 0 16 16" fill="currentColor"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708z"/></symbol>
   <symbol id="i-upload" viewBox="0 0 16 16" fill="currentColor"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5"/><path d="M7.646 1.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1-.708.708L8.5 2.707V11.5a.5.5 0 0 1-1 0V2.707L5.354 4.854a.5.5 0 1 1-.708-.708z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16" fill="currentColor"><path d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 16 16" fill="currentColor"><path d="M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0m-3.97-3.03a.75.75 0 0 0-1.08.022L7.477 9.417 5.384 7.323a.75.75 0 0 0-1.06 1.06L6.97 11.03a.75.75 0 0 0 1.079-.02l3.992-4.99a.75.75 0 0 0-.01-1.05z"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" d="M4.646 1.646a.5.5 0 0 1 .708 0l6 6a.5.5 0 0 1 0 .708l-6 6a.5.5 0 0 1-.708-.708L10.293 8 4.646 2.354a.5.5 0 0 1 0-.708"/></symbol>
 </svg>
 
@@ -390,7 +425,9 @@
   </div>
 </div>
 
-<!-- Sync with another device: the phone's sheet, as a dialog. -->
+<!-- Sync with another device: the phone's sheet, as a dialog. Each way is a
+     list of steps, the same steps the phone shows: a finished one turns green
+     with a check, the one to do now is marked, and the rest wait. -->
 <dialog id="ld-sync" class="ld-dialog" aria-labelledby="ld-sync-title">
   <div class="ld-dialog-head">
     <h2 id="ld-sync-title">Sync with another device</h2>
@@ -398,107 +435,168 @@
   </div>
   <!-- Focus starts here rather than on Close, which showed a ring. -->
   <div class="ld-dialog-body" tabindex="-1" autofocus style="outline: none;">
-    <div id="ld-sync-working" class="ld-working" hidden>
-      <div id="ld-sync-working-title" class="ld-working-title">Getting your data</div>
-      <progress id="ld-sync-working-bar" max="100"></progress>
-      <div id="ld-sync-working-detail" class="ld-working-detail"></div>
+    <div class="ld-segmented" role="tablist" id="ld-sync-tabs">
+      <button type="button" role="tab" id="ld-tab-receive" aria-selected="true">Receive here</button>
+      <button type="button" role="tab" id="ld-tab-send" aria-selected="false">Send from here</button>
     </div>
 
-    <!-- What came from the other device, checked, not yet applied. -->
-    <div id="ld-sync-confirm" hidden>
-      <p class="ld-heading" id="ld-confirm-title">Does the other device show this code?</p>
-      <div class="ld-code-box" id="ld-confirm-code-box"><div class="ld-code-value" id="ld-confirm-code"></div></div>
-      <p class="ld-text" id="ld-confirm-details"></p>
-      <div class="ld-field" id="ld-confirm-passphrase-field" hidden>
-        <label for="ld-confirm-passphrase">Passphrase</label>
-        <input type="password" class="ld-input" id="ld-confirm-passphrase" autocomplete="off" placeholder="The passphrase this backup was made with">
-      </div>
+    <!-- Receive here -->
+    <div id="ld-receive">
+      <p class="ld-note" id="ld-receive-ended" hidden>The last link ran out, so it no longer works. Send from the other device again.</p>
+      <ol class="ld-steps" id="ld-receive-steps">
+        <li class="ld-steps-item" data-step="1">
+          <div class="ld-steps-head"><span class="ld-steps-mark"></span><span class="ld-steps-title">Scan this code with the other device</span></div>
+          <div class="ld-steps-body">
+            <p class="ld-note">On the device that has your data, open Link Device and choose Sync with another device, then Send from here. Scan this code with it, or paste it there.</p>
+            <div class="ld-qr">
+              <div class="ld-qr-loading" id="ld-pairing-loading">Loading...</div>
+              <qr-code id="ld-pairing-qr" data-bg="white" data-fg="black" hidden></qr-code>
+              <button type="button" class="ld-link-btn" id="ld-pairing-copy" disabled>Copy code instead</button>
+            </div>
+            <p class="ld-note center" id="ld-pairing-life"></p>
+            <p class="ld-note center" id="ld-pairing-renewed" hidden>The last code ran out, so this is a new one. If the other device has the old code, scan this one there instead.</p>
+          </div>
+        </li>
+        <li class="ld-steps-item" data-step="2">
+          <div class="ld-steps-head"><span class="ld-steps-mark"></span><span class="ld-steps-title">Scan the code it shows back</span></div>
+          <div class="ld-steps-body">
+            <p class="ld-note">It then shows a code of its own. Paste it here, or scan it.</p>
+          </div>
+        </li>
+        <li class="ld-steps-item" data-step="3">
+          <div class="ld-steps-head"><span class="ld-steps-mark"></span><span class="ld-steps-title">Get your data</span></div>
+          <div class="ld-steps-body">
+            <div class="ld-working">
+              <div id="ld-sync-working-title" class="ld-working-title">Getting your data</div>
+              <progress id="ld-sync-working-bar" max="100"></progress>
+              <div id="ld-sync-working-detail" class="ld-working-detail"></div>
+            </div>
+          </div>
+        </li>
+        <li class="ld-steps-item" data-step="4">
+          <div class="ld-steps-head"><span class="ld-steps-mark"></span><span class="ld-steps-title">Check that both show the same code</span></div>
+          <div class="ld-steps-body">
+            <!-- What came from the other device, checked, not yet applied. -->
+            <p class="ld-heading" id="ld-confirm-title">Does the other device show this code?</p>
+            <div class="ld-code-box" id="ld-confirm-code-box"><div class="ld-code-value" id="ld-confirm-code"></div></div>
+            <p class="ld-text" id="ld-confirm-details"></p>
+            <div class="ld-field" id="ld-confirm-passphrase-field" hidden>
+              <label for="ld-confirm-passphrase">Passphrase</label>
+              <input type="password" class="ld-input" id="ld-confirm-passphrase" autocomplete="off" placeholder="The passphrase this backup was made with">
+            </div>
+            <div class="ld-buttons">
+              <button type="button" class="ld-btn" id="ld-confirm-cancel">Cancel</button>
+              <button type="button" class="ld-btn primary" id="ld-confirm-apply">It matches</button>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <input type="text" class="ld-input" id="ld-receive-input" placeholder="hyper://..." aria-label="Link from the other device" autocomplete="off" spellcheck="false">
+    </div>
+
+    <!-- Send from here -->
+    <div id="ld-send" hidden>
+      <p class="ld-note" id="ld-send-ended" hidden>The last link ran out, so it no longer works. Get the other device's code again to send a new one.</p>
+      <ol class="ld-steps" id="ld-send-steps">
+        <li class="ld-steps-item" data-step="1">
+          <div class="ld-steps-head">
+            <span class="ld-steps-mark"></span><span class="ld-steps-title">Scan the other device's code</span>
+            <span class="ld-steps-aside" id="ld-send-target" hidden>
+              <span id="ld-send-target-text">A phone's code</span>
+              <button type="button" class="ld-link-btn" id="ld-send-target-clear">Change</button>
+            </span>
+          </div>
+          <div class="ld-steps-body">
+            <p class="ld-note">On the other device, open Link Device and choose Sync with another device. It shows a code under Receive here. Scan that code, or paste it here.</p>
+          </div>
+        </li>
+        <li class="ld-steps-item" data-step="2">
+          <div class="ld-steps-head"><span class="ld-steps-mark"></span><span class="ld-steps-title">Send</span></div>
+          <div class="ld-steps-body">
+            <div id="ld-send-choose">
+              <p class="ld-note" id="ld-send-what">A phone gets your open pages, bookmarks, PeerChat rooms and recent notes. Another computer gets everything on this one.</p>
+              <label class="ld-check" for="ld-send-private">
+                <input type="checkbox" id="ld-send-private" checked>
+                Include private files
+              </label>
+              <details class="ld-private" id="ld-send-private-list" hidden>
+                <summary></summary>
+                <ul data-private-list></ul>
+              </details>
+              <div class="ld-buttons">
+                <button type="button" class="ld-btn primary" id="ld-send-go">Send</button>
+              </div>
+              <p class="ld-note center" id="ld-send-file-note">
+                <button type="button" class="ld-link-btn" id="ld-send-file">Save it as a file instead</button>
+              </p>
+            </div>
+            <div class="ld-working" id="ld-send-working" hidden>
+              <div class="ld-working-title">Packing up your data</div>
+              <progress id="ld-send-working-bar" max="100"></progress>
+              <div id="ld-send-working-detail" class="ld-working-detail"></div>
+            </div>
+          </div>
+        </li>
+        <li class="ld-steps-item" data-step="3">
+          <div class="ld-steps-head"><span class="ld-steps-mark"></span><span class="ld-steps-title">Let the other device scan this</span></div>
+          <div class="ld-steps-body">
+            <p class="ld-note" id="ld-sending-text">On the other device, under Receive here, paste this link or scan it.</p>
+            <div class="ld-qr">
+              <qr-code id="ld-sending-qr" data-bg="white" data-fg="black"></qr-code>
+              <button type="button" class="ld-link-btn" id="ld-sending-copy">Copy link</button>
+            </div>
+            <div class="ld-code-box">
+              <div class="ld-code-label">Both screens show</div>
+              <div class="ld-code-value" id="ld-sending-code-early"></div>
+            </div>
+            <p class="ld-note center" id="ld-sending-progress"></p>
+            <p class="ld-note center">Keep PeerSky open on this computer until the other device has it. You can close this; the link keeps working until it runs out or you stop it.</p>
+            <p class="ld-note center" id="ld-sending-life"></p>
+            <div class="ld-buttons">
+              <button type="button" class="ld-btn" id="ld-sending-stop">Stop sending</button>
+            </div>
+          </div>
+        </li>
+        <li class="ld-steps-item" data-step="4">
+          <div class="ld-steps-head"><span class="ld-steps-mark"></span><span class="ld-steps-title">Check that both show the same code</span></div>
+          <div class="ld-steps-body">
+            <div class="ld-code-box">
+              <div class="ld-code-label">Both screens show</div>
+              <div class="ld-code-value" id="ld-sending-code"></div>
+            </div>
+            <p class="ld-note center" id="ld-sending-check">On the other device, tap It matches.</p>
+            <div class="ld-buttons">
+              <button type="button" class="ld-btn" id="ld-sending-done">Done</button>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <input type="text" class="ld-input" id="ld-send-input" placeholder="peersky-identity:..." aria-label="Code from the other device" autocomplete="off" spellcheck="false">
+    </div>
+
+    <!-- The phone said it has the send in place. -->
+    <div id="ld-sync-done" class="ld-done" hidden>
+      <svg class="ld-done-icon" width="44" height="44" aria-hidden="true"><use href="#i-check-circle"/></svg>
+      <p class="ld-heading" id="ld-done-title">Your phone is linked</p>
+      <p class="ld-text" id="ld-done-text"></p>
       <div class="ld-buttons">
-        <button type="button" class="ld-btn" id="ld-confirm-cancel">Cancel</button>
-        <button type="button" class="ld-btn primary" id="ld-confirm-apply">It matches</button>
+        <button type="button" class="ld-btn primary" id="ld-done-close">Done</button>
       </div>
     </div>
 
-    <!-- Sending: the link for the other device and the code both show. -->
-    <div id="ld-sync-sending" hidden>
-      <p class="ld-heading" id="ld-sending-title">Open this on the other device</p>
-      <p class="ld-text" id="ld-sending-text">On the other device, under Receive here, paste this link or scan it.</p>
-      <div class="ld-qr">
-        <qr-code id="ld-sending-qr" data-bg="white" data-fg="black"></qr-code>
-        <button type="button" class="ld-link-btn" id="ld-sending-copy">Copy link</button>
-      </div>
-      <div class="ld-code-box">
-        <div class="ld-code-label">Both screens show</div>
-        <div class="ld-code-value" id="ld-sending-code"></div>
-      </div>
-      <p class="ld-note center">Keep PeerSky open on this computer until the other device has it. You can close this; the link keeps working until it runs out or you stop it.</p>
-      <p class="ld-note center" id="ld-sending-life"></p>
-      <div class="ld-buttons">
-        <button type="button" class="ld-btn" id="ld-sending-stop">Stop sending</button>
-      </div>
+    <div class="ld-scanner" id="ld-scanner" hidden>
+      <video id="ld-scanner-video" playsinline></video>
+      <button type="button" class="ld-btn" id="ld-scanner-cancel">Cancel</button>
     </div>
 
-    <div id="ld-sync-choose">
-      <div class="ld-segmented" role="tablist">
-        <button type="button" role="tab" id="ld-tab-receive" aria-selected="true">Receive here</button>
-        <button type="button" role="tab" id="ld-tab-send" aria-selected="false">Send from here</button>
-      </div>
+    <p class="ld-error" id="ld-sync-error" role="alert"></p>
 
-      <div id="ld-receive">
-        <p class="ld-note" id="ld-receive-ended" hidden>The last link ran out, so it no longer works. Send from the other device again.</p>
-        <div class="ld-step"><span class="ld-step-number">1</span><span>On the device that has your data, open Link Device and choose Sync with another device, then Send from here.</span></div>
-        <div class="ld-step"><span class="ld-step-number">2</span><span>Scan this code with it, or paste it there.</span></div>
-        <div class="ld-qr">
-          <div class="ld-qr-loading" id="ld-pairing-loading">Loading...</div>
-          <qr-code id="ld-pairing-qr" data-bg="white" data-fg="black" hidden></qr-code>
-          <button type="button" class="ld-link-btn" id="ld-pairing-copy" disabled>Copy code instead</button>
-        </div>
-        <p class="ld-note center" id="ld-pairing-life"></p>
-        <p class="ld-note center" id="ld-pairing-renewed" hidden>The last code ran out, so this is a new one. If the other device has the old code, scan this one there instead.</p>
-        <div class="ld-step"><span class="ld-step-number">3</span><span>It then shows a link of its own. Paste it here, or scan it.</span></div>
-        <input type="text" class="ld-input" id="ld-receive-input" placeholder="hyper://..." aria-label="Link from the other device" autocomplete="off" spellcheck="false">
-      </div>
-
-      <div id="ld-send" hidden>
-        <p class="ld-note" id="ld-send-ended" hidden>The last link ran out, so it no longer works. Get the other device's code again to send a new one.</p>
-        <div class="ld-step"><span class="ld-step-number">1</span><span>On the other device, open Link Device and choose Sync with another device. It shows a code under Receive here.</span></div>
-        <div class="ld-step"><span class="ld-step-number">2</span><span>Scan that code, or paste it here. A phone gets your open pages, bookmarks, PeerChat rooms and recent notes. Another computer gets everything on this one.</span></div>
-        <div class="ld-target" id="ld-send-target" hidden>
-          <svg class="ld-row-icon" id="ld-send-target-icon"><use href="#i-phone"/></svg>
-          <span id="ld-send-target-text">A phone's code</span>
-          <button type="button" class="ld-link-btn" id="ld-send-target-clear">Change</button>
-        </div>
-        <input type="text" class="ld-input" id="ld-send-input" placeholder="peersky-identity:..." aria-label="Code from the other device" autocomplete="off" spellcheck="false">
-        <label class="ld-check" for="ld-send-private">
-          <input type="checkbox" id="ld-send-private" checked>
-          Include private files
-        </label>
-        <details class="ld-private" id="ld-send-private-list" hidden>
-          <summary></summary>
-          <ul data-private-list></ul>
-        </details>
-      </div>
-
-      <div class="ld-scanner" id="ld-scanner" hidden>
-        <video id="ld-scanner-video" playsinline></video>
-        <button type="button" class="ld-btn" id="ld-scanner-cancel">Cancel</button>
-      </div>
-
-      <p class="ld-error" id="ld-sync-error" role="alert"></p>
-
-      <div class="ld-buttons" id="ld-code-buttons">
-        <button type="button" class="ld-btn primary" id="ld-scan">
-          <svg width="16" height="16"><use href="#i-scan"/></svg>
-          <span>Scan code</span>
-        </button>
-        <button type="button" class="ld-btn" id="ld-paste">Paste code</button>
-      </div>
-      <div class="ld-buttons" id="ld-send-buttons" hidden>
-        <button type="button" class="ld-btn primary" id="ld-send-go">Send</button>
-      </div>
-      <p class="ld-note center" id="ld-send-file-note" hidden>
-        <button type="button" class="ld-link-btn" id="ld-send-file">Save it as a file instead</button>
-      </p>
+    <div class="ld-buttons" id="ld-code-buttons">
+      <button type="button" class="ld-btn primary" id="ld-scan">
+        <svg width="16" height="16"><use href="#i-scan"/></svg>
+        <span>Scan code</span>
+      </button>
+      <button type="button" class="ld-btn" id="ld-paste">Paste code</button>
     </div>
   </div>
 </dialog>

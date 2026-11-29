@@ -80,6 +80,10 @@ export function attachDeviceSync (runtime, {
   mirror = false,
   isMetered = () => false,
   onChange = () => {},
+  // The send this device took a moment ago, said in its hello (tookMark), and
+  // what to do when another device says it took one.
+  took = () => '',
+  onTook = () => {},
   now = () => Date.now(),
   lookAgainMs = LOOK_AGAIN_MS,
   seenEveryMs = SEEN_EVERY_MS,
@@ -137,7 +141,16 @@ export function attachDeviceSync (runtime, {
   }
 
   function sendHello (session) {
-    return send(session, helloFrame({ device, drives: session.sharesFiles ? ownDrives() : [], metered: isMetered() }))
+    let mark = ''
+    try {
+      mark = took() || ''
+    } catch {}
+    return send(session, helloFrame({
+      device,
+      drives: session.sharesFiles ? ownDrives() : [],
+      metered: isMetered(),
+      took: mark
+    }))
   }
 
   function allowFrame (session) {
@@ -215,6 +228,11 @@ export function attachDeviceSync (runtime, {
       files: session.sharesFiles,
       now: now()
     })
+    if (frame.took) {
+      try {
+        onTook(frame.took, { id: session.deviceId, type: frame.device })
+      } catch {}
+    }
     for (const drive of session.drives) {
       const key = drive.key ? Buffer.from(drive.key, 'hex') : identityKey
       try {

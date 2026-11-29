@@ -199,7 +199,7 @@ describe('identity-transfer', function () {
 
     const contents = async (payload, includePrivate) => {
       const outPath = path.join(await makeTempDir('peersky-id-link-out-'), 'identity.zip')
-      await createIdentityTransferZip(source, outPath, { targetPairingPayload: payload, includePrivate })
+      const created = await createIdentityTransferZip(source, outPath, { targetPairingPayload: payload, includePrivate })
       const extracted = await makeTempDir('peersky-id-link-wrapper-')
       await extractBackupZip(outPath, extracted)
       const innerZip = path.join(await makeTempDir('peersky-id-link-inner-'), 'inner.zip')
@@ -207,7 +207,7 @@ describe('identity-transfer', function () {
       const payloadDir = await makeTempDir('peersky-id-link-payload-')
       await extractBackupZip(innerZip, payloadDir)
       const manifest = JSON.parse(await readFile(path.join(payloadDir, 'manifest.json'), 'utf8'))
-      return { manifest, payloadDir }
+      return { created, manifest, payloadDir }
     }
     const phone = mobilePairingPayload(targetInfo.encryptionPublicKey)
 
@@ -218,15 +218,18 @@ describe('identity-transfer', function () {
     const expected = deviceSyncLink(await getPrivateDriveKey(source))
     expect(file).to.deep.include({ version: 1, topic: expected.topic.toString('hex'), proofKey: expected.proofKey.toString('hex') })
     expect(JSON.stringify(file)).not.to.include((await getPrivateDriveKey(source)).toString('hex'))
+    expect(linked.created.included).to.deep.include({ privateFiles: false, linked: true, saysTook: true })
 
     // A phone that does not say so refuses a file it does not know.
     const older = await contents(phone, false)
     expect(older.manifest.files).not.to.have.property('device-link.json')
+    expect(older.created.included).to.deep.include({ linked: false, saysTook: false })
 
     // With private files, the key goes, as before, and no link.
     const full = await contents(`${phone}&link=1`, true)
     expect(full.manifest.files).to.have.property('private-drive-key.json')
     expect(full.manifest.files).not.to.have.property('device-link.json')
+    expect(full.created.included).to.deep.include({ privateFiles: true, linked: true, saysTook: true })
   })
 
   it('stores a stable random identity id', async function () {

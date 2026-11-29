@@ -907,6 +907,7 @@ const backupAPI = {
   forgetPairedMobile: () => ipcRenderer.invoke('backup-forget-mobile'),
   uploadIdentityTransferHyper: (targetPairingPayload, includePrivate = true) => ipcRenderer.invoke('backup-identity-upload-hyper', { targetPairingPayload, includePrivate }),
   stopSending: (address) => ipcRenderer.invoke('backup-identity-stop', { address }),
+  sendStatus: (address) => ipcRenderer.invoke('backup-identity-send-status', { address }),
   listDevices: () => ipcRenderer.invoke('backup-linked-devices'),
   forgetDevice: (id) => ipcRenderer.invoke('backup-forget-device', { id }),
   readCode: () => ipcRenderer.invoke('backup-read-code'),

@@ -28,6 +28,7 @@ export const DEVICE_TYPES = Object.freeze(['phone', 'desktop'])
 const TOPIC_LABEL = 'peersky-private-sync/1 topic'
 const PROOF_KEY_LABEL = 'peersky-private-sync/1 proof key'
 const PROOF_LABEL = 'peersky-private-sync/1 proof'
+const TOOK_LABEL = 'peersky-private-sync/1 took'
 const HEX_32 = /^[0-9a-f]{64}$/
 const HEX = /^(?:[0-9a-f]{2})+$/
 
@@ -107,14 +108,25 @@ export function proofFrame (proof, { link = false } = {}) {
 }
 
 /**
+ * What a phone says in its hello for a while after it took a desktop's Link
+ * Device send, made from that send's channel, so the desktop that sent it
+ * knows the phone has it in place, and no other send is taken for it.
+ */
+export function tookMark (channel) {
+  const bytes = bytesOf(channel)
+  if (!bytes) return ''
+  return createHmac('sha256', bytes).update(TOOK_LABEL).digest('hex')
+}
+
+/**
  * What a device says once the other side has proved itself: whether it is a
  * phone or a desktop, and the private drives it writes. A drive under a key
  * other than the shared one carries its key; only devices that proved they
  * hold the shared key ever see it, over a connection that is encrypted anyway.
  * A phone says when it is on a cellular connection, so a desktop waits for
- * Wi-Fi before copying the phone's files.
+ * Wi-Fi before copying the phone's files, and which send it took (tookMark).
  */
-export function helloFrame ({ device, drives = [], metered = false }) {
+export function helloFrame ({ device, drives = [], metered = false, took = '' }) {
   if (!DEVICE_TYPES.includes(device)) throw new Error('Unknown device type')
   const listed = []
   const seen = new Set()
@@ -126,7 +138,13 @@ export function helloFrame ({ device, drives = [], metered = false }) {
     listed.push(HEX_32.test(key) ? { id, key } : { id })
     if (listed.length >= MAX_ANNOUNCED_DRIVES) break
   }
-  return JSON.stringify({ t: 'hello', device, drives: listed, ...(metered ? { metered: true } : {}) })
+  return JSON.stringify({
+    t: 'hello',
+    device,
+    drives: listed,
+    ...(metered ? { metered: true } : {}),
+    ...(typeof took === 'string' && HEX_32.test(took) ? { took } : {})
+  })
 }
 
 /** A frame from the other side, checked and trimmed, or null. */
@@ -158,7 +176,13 @@ export function parseDeviceSyncFrame (text) {
       if (drive.key !== undefined && (typeof drive.key !== 'string' || !HEX_32.test(drive.key))) return null
       drives.push(drive.key ? { id, key: drive.key } : { id })
     }
-    return { t: 'hello', device: frame.device, drives, metered: frame.metered === true }
+    return {
+      t: 'hello',
+      device: frame.device,
+      drives,
+      metered: frame.metered === true,
+      ...(typeof frame.took === 'string' && HEX_32.test(frame.took) ? { took: frame.took } : {})
+    }
   }
 
   return null

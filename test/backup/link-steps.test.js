@@ -1,0 +1,62 @@
+import { expect } from 'chai'
+import { promises as fs } from 'fs'
+
+const read = (path) => fs.readFile(new URL(`../../src/${path}`, import.meta.url), 'utf8')
+
+function titles (html, listId) {
+  const start = html.indexOf(`id="${listId}"`)
+  const list = html.slice(start, html.indexOf('</ol>', start))
+  return [...list.matchAll(/<span class="ld-steps-title">([^<]+)<\/span>/g)].map((match) => match[1].replace(/&#39;|&apos;/g, "'"))
+}
+
+// He asked for the Link Device steps to show what is done and what is next.
+// Each way has four, with the same words as on PeerSky Mobile
+// (test/platform/link-device-screen.test.mjs there pins the same list).
+describe('Link Device steps', function () {
+  it('lists the same four steps each way as the phone', async function () {
+    const html = await read('pages/backup.html')
+    expect(titles(html, 'ld-receive-steps')).to.deep.equal([
+      'Scan this code with the other device',
+      'Scan the code it shows back',
+      'Get your data',
+      'Check that both show the same code'
+    ])
+    expect(titles(html, 'ld-send-steps')).to.deep.equal([
+      "Scan the other device's code",
+      'Send',
+      'Let the other device scan this',
+      'Check that both show the same code'
+    ])
+  })
+
+  it('turns a finished step green with a check, marks the one to do now, and shows only its body', async function () {
+    const html = await read('pages/backup.html')
+    expect(html).to.contain('.ld-steps-item[data-state="done"] .ld-steps-mark { border-color: var(--ld-done); background: var(--ld-done); color: #fff; }')
+    expect(html).to.contain('.ld-steps-item[data-state="current"] .ld-steps-mark { border: 2px solid var(--ld-accent);')
+    expect(html).to.contain('.ld-steps-item:not([data-state="current"]) .ld-steps-body { display: none; }')
+    expect(html).to.contain('<symbol id="i-check"')
+
+    const page = await read('pages/static/js/backup.js')
+    const mark = page.slice(page.indexOf('function markSteps'), page.indexOf('function renderSync'))
+    expect(mark).to.contain("const state = step < current ? 'done' : step === current ? 'current' : 'waiting'")
+    expect(mark).to.contain("mark.replaceChildren(state === 'done' ? checkIcon() : document.createTextNode(String(step)))")
+    expect(mark).to.contain("item.setAttribute('aria-current', 'step')")
+  })
+
+  it('moves on by itself: the code check once the other device has all of it, done once the phone says it took it', async function () {
+    const page = await read('pages/static/js/backup.js')
+    const step = page.slice(page.indexOf('function sendStep'), page.indexOf('function checkIcon'))
+    expect(step).to.contain('if (sync.sending) return sync.sending.sent >= 1 ? 4 : 3')
+    const watch = page.slice(page.indexOf('function watchSending'), page.indexOf('function finishSending'))
+    expect(watch).to.contain('api.sendStatus(current.address)')
+    expect(watch).to.contain('if (res.took) {')
+    expect(watch).to.contain("sync.done = { title: 'Your phone is linked', text: describeSent(current) }")
+    expect(watch).to.contain('api.stopSending(current.address)')
+    // A link the other device has all of is waited on, not said to have run out.
+    expect(page).to.contain('if (sync.sending && now > sync.sending.expiresAt && sync.sending.sent < 1) {')
+    // The done screen says what went.
+    const sent = page.slice(page.indexOf('function describeSent'), page.indexOf('function showDone'))
+    expect(sent).to.contain("const parts = ['your open pages', 'bookmarks']")
+    expect(sent).to.contain("'Your private files stay on this computer.'")
+  })
+})

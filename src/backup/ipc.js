@@ -12,7 +12,8 @@ import { tabsNotOpen } from './phone-sync.js'
 import { assertCaller } from './ipc-caller.js'
 import { linkDeviceCodeFrom } from './link-device-code.js'
 import { listPrivateHyperdrives } from '../protocols/private-hyperdrive-registry.js'
-import { chatTakesTransfers, getDeviceSyncSnapshot, stopHyperPublish } from '../protocols/hyper-handler.js'
+import { chatTakesTransfers, getDeviceSyncSnapshot, hyperPublishProgress, stopHyperPublish } from '../protocols/hyper-handler.js'
+import { expectTook, tookAt } from './link-progress.js'
 import { forgetSyncedDevice } from '../protocols/device-sync-state.js'
 import { p2pmdTakesTransfers } from './p2pmd-notes.js'
 
@@ -41,6 +42,19 @@ async function openTabsBeside (event, tabs, getTabs) {
 // window's tabs, so a phone's tab already open here is not opened again.
 // Onboarding shows this computer's code and has Paste link too.
 const ONBOARDING_CHANNELS = new Set(['backup-device-info', 'backup-read-code'])
+
+// The mark each send out from here waits on, by its drive (link-progress.js).
+const sendMarks = new Map()
+const MAX_SEND_MARKS = 16
+
+function driveOf (address) {
+  try {
+    const url = new URL(String(address || '').trim())
+    return url.protocol === 'hyper:' ? url.hostname.toLowerCase() : ''
+  } catch {
+    return ''
+  }
+}
 
 export function setupBackupIpc ({ getTabs } = {}) {
   backupManager.clearLeftoverStaging().catch((error) => {
@@ -208,7 +222,20 @@ export function setupBackupIpc ({ getTabs } = {}) {
       const upload = await uploadBackup(result.filePath, 'hyper', { ephemeral: true, ttlMs })
       // Only now is the transfer out where the phone can fetch it.
       await backupManager.recordPairedMobile(result.mobileKey)
-      return { success: true, bytes: result.bytes, manifest: result.manifest, verificationCode: result.verificationCode, ...upload }
+      const mark = expectTook(result.manifest.identityTransfer.channel)
+      const drive = driveOf(upload.address)
+      if (mark && drive) {
+        sendMarks.set(drive, mark)
+        while (sendMarks.size > MAX_SEND_MARKS) sendMarks.delete(sendMarks.keys().next().value)
+      }
+      return {
+        success: true,
+        bytes: result.bytes,
+        manifest: result.manifest,
+        verificationCode: result.verificationCode,
+        included: result.included,
+        ...upload
+      }
     } catch (error) {
       log.error(`Identity transfer Hyper upload failed: ${error.message}`)
       return { success: false, error: error.message }
@@ -229,6 +256,18 @@ export function setupBackupIpc ({ getTabs } = {}) {
     } catch (error) {
       log.error(`Stopping a transfer failed: ${error.message}`)
       return { success: false, error: error.message }
+    }
+  })
+
+  // Send from here: how much of a send the other device has, and whether it
+  // said it took it, so the page moves on by itself.
+  handle('backup-identity-send-status', async (_event, payload = {}) => {
+    const drive = driveOf(payload?.address)
+    if (!drive) return { success: false, error: 'Not a Link Device send' }
+    return {
+      success: true,
+      sent: hyperPublishProgress(`hyper://${drive}/`),
+      took: tookAt(sendMarks.get(drive)) > 0
     }
   })
 

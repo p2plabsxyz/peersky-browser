@@ -37,6 +37,7 @@ import { listOwnPrivateDrives, listOwnPrivateFiles } from './own-private-files.j
 import { driveFolderOf, hasViewer, hyperFileUrl, knownDriveName, listDriveFiles, listError, listFailure, viewerRedirect } from './hyperdrive-views.js'
 
 import { _suspendHyper, _hyperPublishFile, _hyperFetchToFile } from '../backup/hyper-backup.js'
+import { noteTook } from '../backup/link-progress.js'
 
 const log = createLogger('protocols:hyper')
 
@@ -480,6 +481,8 @@ async function ensurePrivateDeviceSync () {
       // once, whether the sync or a page asked for it first.
       openPrivateDrive: (url) => privateSdk === startedOn ? privateKeyedFetch.openDrive(url) : null,
       trustHostname: trustPrivateDriveHostname,
+      // A phone that took a Link Device send from here says so.
+      onTook: (mark, device) => noteTook(mark, device),
       logger: log
     }).then((sync) => {
       if (privateSdk !== startedOn) {
@@ -667,9 +670,10 @@ export async function hyperPublishFile (filePath, fileName = 'backup.zip', optio
         await fs.rm(storage, { recursive: true, force: true }).catch(() => {})
       }
       const ttlMs = Math.max(1000, Number(options.ttlMs) || 10 * 60 * 1000)
-      publisher = { sdk: publisherSdk, storage, cleanup, key: String(result.key || '').toLowerCase(), timer: setTimeout(cleanup, ttlMs) }
+      publisher = { sdk: publisherSdk, storage, cleanup, key: String(result.key || '').toLowerCase(), timer: setTimeout(cleanup, ttlMs), blocks: 0, uploaded: new Set() }
       publisher.timer.unref()
       ephemeralPublishers.add(publisher)
+      await countUploads(publisher, publisherSdk, result.key)
       return result
     } catch (error) {
       if (publisher) await publisher.cleanup()
@@ -679,6 +683,35 @@ export async function hyperPublishFile (filePath, fileName = 'backup.zip', optio
   }
   const f = await initializeHyperSDK()
   return _hyperPublishFile(f, sdk, filePath, fileName)
+}
+
+// How much of a transfer the other device has taken: the blocks of its file
+// sent from here, each counted once, as the phone counts its own sends.
+async function countUploads (publisher, publisherSdk, key) {
+  try {
+    const drive = await publisherSdk.getDrive(`hyper://${key}/`)
+    const blobs = await drive.getBlobs()
+    if (!blobs?.core) return
+    publisher.blocks = blobs.core.length
+    blobs.core.on('upload', (index) => publisher.uploaded.add(index))
+  } catch (error) {
+    log.warn(`Could not count what a transfer sent: ${error.message}`)
+  }
+}
+
+/**
+ * How much of a Link Device send the other device has, 0 to 1, or null when
+ * nothing here is sending it (stopped, run out, or never sent from here).
+ */
+export function hyperPublishProgress (address) {
+  let key = ''
+  try { key = new URL(String(address || '').trim()).hostname.toLowerCase() } catch {}
+  if (!key) return null
+  for (const publisher of ephemeralPublishers) {
+    if (publisher.key !== key) continue
+    return publisher.blocks > 0 ? Math.min(1, publisher.uploaded.size / publisher.blocks) : 0
+  }
+  return null
 }
 
 // Stop Sending on Link Device: the transfer stops being served now rather

@@ -13,7 +13,7 @@ import NoiseSecretStream from '@hyperswarm/secret-stream'
 import Hyperdrive from 'hyperdrive'
 import z32 from 'z32'
 import { attachDeviceSync } from '../../src/protocols/device-sync.js'
-import { deviceSyncLink } from '../../src/protocols/device-sync-protocol.js'
+import { deviceSyncLink, tookMark } from '../../src/protocols/device-sync-protocol.js'
 import { newDeviceFileCount, readDeviceSyncState, resetDeviceSyncStateCache } from '../../src/protocols/device-sync-state.js'
 import { startDesktopDeviceSync } from '../../src/protocols/desktop-device-sync.js'
 import { makePrivateDriveFetcher } from '../../src/protocols/private-hyperdrive.js'
@@ -175,15 +175,18 @@ describe('private sync with a linked phone', function () {
     const report = await fetcher.openByName('report.pdf')
     await rememberPrivateHyperdrive(userDataDir, { name: 'report.pdf', url: report.url, timestamp: Date.now(), encrypted: true })
     await fetcher(`${report.url}report.pdf`, { method: 'PUT', body: Buffer.from('desktop report') })
+    const heard = []
     desktopSync = await startDesktopDeviceSync(desktopSdk, {
       userDataDir,
       openPrivateDrive: (url) => fetcher.openDrive(url),
+      onTook: (mark, device) => heard.push({ mark, type: device.type }),
       logger: { warn () {} }
     })
 
     // What the transfer carries, in hex, as device-link.json holds it.
     const made = deviceSyncLink(key)
     const link = { topic: made.topic.toString('hex'), proofKey: made.proofKey.toString('hex') }
+    const mark = tookMark('0c'.repeat(32))
     phoneSdk = await createSDK({ storage: path.join(root, 'phone'), swarmOpts: { bootstrap: testnet.bootstrap }, autoJoin: false, doReplicate: true })
     const phoneState = path.join(root, 'phone-documents')
     const openedOnPhone = []
@@ -197,6 +200,7 @@ describe('private sync with a linked phone', function () {
         openedOnPhone.push(id)
         return null
       },
+      took: () => mark,
       logger: { warn () {} }
     })
     expect(phoneSync).to.not.equal(null)
@@ -205,6 +209,8 @@ describe('private sync with a linked phone', function () {
     await until(() => phoneSync.online.size === 1, 'the phone to see the desktop online')
     await until(() => state(userDataDir).devices[0]?.type === 'phone', 'the desktop to list the phone')
     await until(() => state(phoneState).devices[0]?.type === 'desktop', 'the phone to list the desktop')
+    await until(() => heard.length > 0, 'the phone to say it took the send')
+    expect(heard[0]).to.deep.equal({ mark, type: 'phone' })
 
     const onDesktop = state(userDataDir).devices[0]
     expect(onDesktop.files).to.equal(false)
