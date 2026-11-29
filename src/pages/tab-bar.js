@@ -68,12 +68,13 @@ function sameAddress (a, b) {
 const DEFAULT_TAB_ICON = 'url(peersky://static/assets/favicon.ico)'
 
 // The tabs a window shows as it comes back: the one in front, with the other
-// half of its split. Every other tab loads the first time it is shown. Loaded
-// all at once, behind the one in front, each page was laid out in a webview
-// with no size, so a page that measures the window once drew itself for 0 by 0,
-// and they all loaded while uBlock Origin was still starting, which stopped
-// their styles, scripts and pictures and never loaded them again: Wikipedia
-// came back as plain text until reloaded.
+// half of its split. Every other web page loads the first time it is shown;
+// pages that run behind other tabs still load at once (runsBehindOtherTabs).
+// Loaded all at once, behind the one in front, each page was laid out in a
+// webview with no size, so a page that measures the window once drew itself
+// for 0 by 0, and they all loaded while uBlock Origin was still starting,
+// which stopped their styles, scripts and pictures and never loaded them
+// again: Wikipedia came back as plain text until reloaded.
 function tabsShownAtRestore ({ tabs, activeTabId, splitPairs } = {}) {
   const ids = (Array.isArray(tabs) ? tabs : []).map(tab => tab?.id)
   const front = ids.includes(activeTabId) ? activeTabId : ids[0]
@@ -87,6 +88,23 @@ function tabsShownAtRestore ({ tabs, activeTabId, splitPairs } = {}) {
     }
   }
   return shown
+}
+
+// Pages that keep something going behind other tabs load as their window
+// comes back, shown or not, as every tab did before: PeerSky's own P2P apps,
+// whose pages do work of their own (a P2PMD note this computer hosts is hosted
+// again by its page, so its guests waited for the tab to be opened), and pages
+// on the P2P schemes, whose drive or torrent this computer shares from the
+// moment the page opens it. Memory Saver leaves PeerSky's P2P apps awake too.
+const RUNS_BEHIND_SCHEMES = new Set(['hyper:', 'ipfs:', 'ipns:', 'hs:', 'bittorrent:', 'bt:', 'magnet:', 'webtorrent:'])
+
+function runsBehindOtherTabs (url) {
+  try {
+    const { protocol, host } = new URL(url)
+    return protocol === 'peersky:' ? host.toLowerCase() === 'p2p' : RUNS_BEHIND_SCHEMES.has(protocol)
+  } catch {
+    return false
+  }
 }
 
 // A tab's icon as kept for its next start, so a tab that has not loaded yet
@@ -596,7 +614,7 @@ class TabBar extends HTMLElement {
         if (!tab || typeof tab.url !== 'string') continue
         const tabId = `tab-${this.tabCounter++}`
         // The one shown loads now, the others when first shown, as after a restart.
-        this.addTabWithId(tabId, tab.url, tab.title || 'New Tab', { navigation: tab.navigation || null, loadWhenShown: first !== null })
+        this.addTabWithId(tabId, tab.url, tab.title || 'New Tab', { navigation: tab.navigation || null, loadWhenShown: first !== null && !runsBehindOtherTabs(tab.url) })
         this.showSavedIcon(tabId, tab.favicon)
         first = first || tabId
       }
@@ -837,7 +855,8 @@ class TabBar extends HTMLElement {
   }
 
   // Restore tabs from persisted data. Only the tabs on screen load now
-  // (tabsShownAtRestore); the others, and any without a webview when the
+  // (tabsShownAtRestore), with the pages that run behind other tabs
+  // (runsBehindOtherTabs); the others, and any without a webview when the
   // strip is rebuilt for the other tab layout, load when first shown.
   restoreTabs (persistedData) {
     this.tabCounter = persistedData.tabCounter || 0
@@ -857,7 +876,7 @@ class TabBar extends HTMLElement {
 
     // Restore each tab
     persistedData.tabs.forEach(tabData => {
-      const later = !shown.has(tabData.id) && !this.webviews.has(tabData.id)
+      const later = !shown.has(tabData.id) && !this.webviews.has(tabData.id) && !runsBehindOtherTabs(tabData.url)
       const tabId = this.addTabWithId(tabData.id, tabData.url, tabData.title, later ? { ...tabData, loadWhenShown: true } : tabData)
       this.showSavedIcon(tabId, tabData.favicon)
 
@@ -2943,7 +2962,7 @@ class TabBar extends HTMLElement {
     // The first is shown; the others load when first shown, as after a restart.
     for (const tab of list.slice(1)) {
       const tabId = `tab-${this.tabCounter++}`
-      this.addTabWithId(tabId, tab.url, tab.title, { navigation: tab.navigation, loadWhenShown: true })
+      this.addTabWithId(tabId, tab.url, tab.title, { navigation: tab.navigation, loadWhenShown: !runsBehindOtherTabs(tab.url) })
       this.showSavedIcon(tabId, tab.favicon)
       this.moveTabToPosition(tabId, ++index)
       ids.push(tabId)

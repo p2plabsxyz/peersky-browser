@@ -230,4 +230,4 @@ Open one from the File menu, "New Incognito Window", or with Cmd+Shift+N (Ctrl+S
 
 - Make a tab group: right-click a tab, "Add to new group", type a name, pick a color and click "Save". Right-click the group for "Edit group", "Ungroup tabs" and "Close group".
 - Vertical tabs: Settings, "Tabs", "Enable vertical tabs".
-- After a restart, each window loads only the tab in front. Every other tab, in a closed group or not, loads the first time you open it, at its full size, with its pages for Back.
+- After a restart, each window loads the tab in front and every other website the first time you open it, in a closed group or not, at its full size, with its pages for Back. PeerSky's own apps (P2PMD, PeerChat and the others) and hyper://, IPFS and torrent pages load straight away, so a note you host is up again for the people writing with you.

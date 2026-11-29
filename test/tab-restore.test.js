@@ -97,7 +97,7 @@ function makeBar () {
     require: () => ({ ipcRenderer: { invoke: async () => ({}), sendSync: () => null, send () {} } }),
     console: { log () {}, warn () {}, error () {} }
   }
-  vm.runInNewContext(`${helpers}\nclass Bar {\n${methods}\n}; this.Bar = Bar; this.tabsShownAtRestore = tabsShownAtRestore; this.iconStyle = iconStyle; this.shownIconAddress = shownIconAddress`, context)
+  vm.runInNewContext(`${helpers}\nclass Bar {\n${methods}\n}; this.Bar = Bar; this.tabsShownAtRestore = tabsShownAtRestore; this.iconStyle = iconStyle; this.shownIconAddress = shownIconAddress; this.runsBehindOtherTabs = runsBehindOtherTabs`, context)
 
   class TestBar extends context.Bar {
     constructor () {
@@ -254,6 +254,53 @@ describe('a window coming back after a restart', function () {
   })
 })
 
+// PeerSky's own P2P apps and pages on the P2P schemes do work while they are
+// behind other tabs: a P2PMD note this computer hosts is hosted again by its
+// page, and a hyper:// drive is shared from the moment its page opens it. They
+// load as their window comes back, shown or not, as every tab did before.
+describe('pages that run behind other tabs after a restart', function () {
+  const p2pWindow = {
+    tabCounter: 10,
+    activeTabId: 'tab-0',
+    tabGroups: [{ id: 'closed', name: 'Closed', color: 'red', expanded: false }],
+    tabs: [
+      { id: 'tab-0', url: 'https://example.com/front', title: 'Front' },
+      { id: 'tab-1', url: 'peersky://p2p/p2pmd/?roomKey=hs%3A%2F%2Fs000abc&hosted=true', title: 'P2PMD', groupId: 'closed', navigation: history('peersky://p2p/p2pmd/?roomKey=hs%3A%2F%2Fs000abc&hosted=true') },
+      { id: 'tab-2', url: 'peersky://p2p/peerchat/', title: 'PeerChat', groupId: 'closed' },
+      { id: 'tab-3', url: 'peersky://p2p/hyperdrive/', title: 'Hyperdrive', groupId: 'closed' },
+      { id: 'tab-4', url: 'peersky://p2p/ai-chat/', title: 'AI Chat', groupId: 'closed' },
+      { id: 'tab-5', url: 'hyper://4fd8e2a1b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e/index.html', title: 'My site', groupId: 'closed' },
+      { id: 'tab-6', url: 'ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi/', title: 'IPFS' },
+      { id: 'tab-7', url: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567', title: 'Torrent' },
+      { id: 'tab-8', url: 'peersky://settings/', title: 'Settings', groupId: 'closed' },
+      { id: 'tab-9', url: 'https://example.com/later', title: 'Later', groupId: 'closed' }
+    ]
+  }
+
+  it('load at once, in a closed group or not, while web pages and PeerSky settings wait', function () {
+    const { bar } = makeBar()
+    bar.restoreTabs(p2pWindow)
+    expect(bar.loaded.map(load => load.tabId)).to.have.members(['tab-0', 'tab-1', 'tab-2', 'tab-3', 'tab-4', 'tab-5', 'tab-6', 'tab-7'])
+    expect(bar.tabs.filter(tab => tab.loadWhenShown).map(tab => tab.id)).to.have.members(['tab-8', 'tab-9'])
+    // The P2PMD note comes back with its page's history, which holds the room.
+    expect(bar.loaded.find(load => load.tabId === 'tab-1').navigation.entries[1].url).to.contain('roomKey=')
+    // Behind the tab in front, as before.
+    expect(bar.webviews.get('tab-1').style.display).to.equal('none')
+    expect(bar.webviews.get('tab-0').style.display).to.equal('flex')
+  })
+
+  it('are told apart by scheme and by the p2p host of peersky:', function () {
+    const { context } = makeBar()
+    const runs = context.runsBehindOtherTabs
+    for (const url of ['peersky://p2p/p2pmd/', 'peersky://p2p/peertunes/#song', 'PEERSKY://P2P/wiki/', 'hyper://abc/', 'ipns://example.com/', 'hs://s000abc', 'bittorrent://0123/', 'bt://0123', 'webtorrent:https://example.com/a.torrent']) {
+      expect(runs(url), url).to.equal(true)
+    }
+    for (const url of ['https://example.com/', 'http://p2p/', 'peersky://home/', 'peersky://settings/', 'peersky://p2pfoo/', 'browser://p2p/', 'file:///p2p/', 'web3://example.eth/', 'not a url', '', null]) {
+      expect(runs(url), String(url)).to.equal(false)
+    }
+  })
+})
+
 describe("a restored tab's icon", function () {
   it('is put back only from the web and the browser schemes, inside a CSS string', function () {
     const { context } = makeBar()
@@ -282,10 +329,10 @@ describe("a restored tab's icon", function () {
 describe('tabs moved to another window', function () {
   it('load when first shown, all but the one in front', function () {
     const moved = slice('    if (isIsolated && Array.isArray(movedTabs) && movedTabs.length) {', '    if (isIsolated && (singleTabUrl || initialUrl)) {')
-    expect(moved).to.contain('{ navigation: tab.navigation || null, loadWhenShown: first !== null }')
+    expect(moved).to.contain('{ navigation: tab.navigation || null, loadWhenShown: first !== null && !runsBehindOtherTabs(tab.url) }')
     expect(moved).to.contain('this.showSavedIcon(tabId, tab.favicon)')
     const inserted = slice('  insertTabsAtPoint ({ tabs, x, y }) {', '  // Toggle pin state of a tab')
-    expect(inserted).to.contain('{ navigation: tab.navigation, loadWhenShown: true }')
+    expect(inserted).to.contain('{ navigation: tab.navigation, loadWhenShown: !runsBehindOtherTabs(tab.url) }')
     expect(inserted).to.contain('this.showSavedIcon(tabId, tab.favicon)')
     expect(slice('  detachTab (tabId', '  moveTabToNewWindow (tabId) {')).to.contain('return { url: tab.url, title: tab.title, navigation, ...(favicon && { favicon }) }')
   })
