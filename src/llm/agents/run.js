@@ -183,8 +183,12 @@ class Queue {
  * @param {(error: any) => Error} [deps.friendly] The mesh's errors in
  *   PeerSky's words (src/llm/index.js friendlyMeshError).
  * @param {() => number} [deps.contextLength]
+ * @param {object} [deps.memory] The person's own memory (src/llm/memory.js),
+ *   for an agent with "Use what PeerSky remembers about me" on:
+ *   recall({ question, chatId }) -> { lines, devices } and keep({ agentId,
+ *   chatId, question, answer, model }).
  */
-export function createAgentRunner ({ store, chat, pickModel, web = null, notes = null, drives = null, readLink = null, friendly = (e) => e, contextLength = () => 8192, timeout = undefined, now = () => Date.now() }) {
+export function createAgentRunner ({ store, chat, pickModel, web = null, notes = null, drives = null, readLink = null, friendly = (e) => e, contextLength = () => 8192, timeout = undefined, memory: personal = null, now = () => Date.now() }) {
   // Runs on their way: id -> { agentId, chatId, controller, ask }.
   const runs = new Map()
   let nextRun = 1
@@ -295,12 +299,19 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
       let base = kept?.model || []
       let state = null
       let question = ''
+      // What PeerSky remembers about the person, here and on their other
+      // devices, for an agent that may use it, and the devices it came from.
+      let told = { lines: [], devices: [] }
       if (resume) {
         if (!canGoOn(kept)) throw fail(WORDS.noRun, 'ERR_NO_RUN')
         state = cutAtStart(kept) ? null : kept.run
-        // The answer it was on is drawn again from the run's own steps; one
-        // cut off before it had any is asked again from its question.
-        if (shown.at(-1)?.role === 'assistant' && shown.at(-1).stopped) shown.pop()
+        // The answer it was on is drawn again from the run's own steps, and
+        // says whose memory it was given, as it did; one cut off before it
+        // had any is asked again from its question.
+        if (shown.at(-1)?.role === 'assistant' && shown.at(-1).stopped) {
+          const was = shown.pop()
+          if (state && Array.isArray(was.memoryFrom)) told = { lines: [], devices: was.memoryFrom.filter((d) => typeof d === 'string') }
+        }
         question = String([...shown].reverse().find((m) => m.role === 'user')?.content || '')
       } else {
         question = typeof text === 'string' ? text.trim().slice(0, RUN_LIMITS.text) : ''
@@ -358,7 +369,9 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
         const memory = agent.memory
           ? (await store.memory(agentId)).filter((l) => l.chat !== chatId).reverse().map((l) => l.text)
           : []
-        const system = agentSystem(agent, { knowledge: await knowledge(agent, fetcher?.fetchText, controller.signal), memory, date: new Date(now()) })
+        if (agent.aboutMe && personal) told = await personal.recall({ question, chatId }).catch(() => told)
+        if (told.devices?.length) push({ memory: { devices: told.devices.slice(0, 4).map((d) => String(d).slice(0, 64)) } })
+        const system = agentSystem(agent, { knowledge: await knowledge(agent, fetcher?.fetchText, controller.signal), memory, remembered: told.lines, date: new Date(now()) })
         const history = base.filter((m) => m.role !== 'system').slice(-RUN_LIMITS.history)
         // A cut never starts on a tool's turn: its call would be missing.
         while (history.length && history[0].role !== 'user') history.shift()
@@ -369,7 +382,8 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
       const steps = new Map()
       for (const s of state?.steps || []) steps.set(s.id, pageStep(s))
       let route = null
-      const record = (extra) => ({ role: 'assistant', steps: [...steps.values()], ...(route && { route }), ...extra })
+      const memoryFrom = told.devices?.length ? told.devices.slice(0, 4).map((d) => String(d).slice(0, 64)) : null
+      const record = (extra) => ({ role: 'assistant', steps: [...steps.values()], ...(route && { route }), ...(memoryFrom && { memoryFrom }), ...extra })
       // While it runs, and when it stops short: the chat as it is, the
       // model's messages as they were before this message, and the run.
       const save = (run) => store.saveChat(agentId, chatId, { messages: [...shown, record({ content: '', stopped: 'run' })], model: base, run }, { title })
@@ -390,6 +404,8 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
             await store.saveChat(agentId, chatId, { messages: [...shown, final], model: value.messages, run: null }, { title })
             const line = agent.memory && answer.trim() ? memoryLine(question, answer, new Date(now()), [...steps.values()]) : null
             if (line) await store.remember(agentId, line, chatId).catch(() => {})
+            // And in the person's own memory, as a chat in AI Chat is.
+            if (agent.aboutMe && personal && answer.trim()) await personal.keep({ agentId, chatId, question, answer, model: picked.alias || picked.name || '' }).catch(() => {})
             return { finish: value.finish_reason, content: answer, steps: [...steps.values()], title }
           }
           if (value.state) {

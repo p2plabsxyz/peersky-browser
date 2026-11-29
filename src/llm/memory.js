@@ -7,7 +7,9 @@ import { isOwnPeerskyPage, isPeerskyAppPage } from '../backup/ipc-caller.js'
 import { readSealedJson, writeSealedJson } from '../backup/sealed-file.js'
 import { aiChatStore } from './chat-store-ipc.js'
 import { agentStore } from './agents/home.js'
-import { appsAsked, pickMemory, withAppEntries } from '../pages/p2p/ai-chat/memory.js'
+import { isAgentId } from './agents/store.js'
+import { isChatId } from './chat-store.js'
+import { appsAsked, meshEntries, pickMemory, rememberedLines, wantsMemory, withAppEntries } from '../pages/p2p/ai-chat/memory.js'
 
 // Every chat with the AI, from AI Chat and the other apps, is in llm.json,
 // locked with the system's safe storage (sealed-file.js), as the private
@@ -89,6 +91,97 @@ export async function sharedMemory ({ query = '', limit } = {}) {
   // Turned off while it read: nothing.
   if (!meshMemoryOn()) return []
   return pickMemory(picked, question, { limit: Number.isInteger(limit) ? limit : undefined })
+}
+
+// ── AI Chat's agents ────────────────────────────────────────────────────
+//
+// An agent with its "Use what PeerSky remembers about me" on (the SDK's
+// aboutMe) is part of the person's memory, as a chat in AI Chat is: it is
+// given what bears on each message, from llm.json and from the person's
+// other devices in the pool, and its chats are kept here as 'ai-agent'
+// entries, marked with the agent, so AI Chat, P2PMD, PeerPad, other agents
+// and the other devices read them. Only with AI and memory on. Forget,
+// Delete agent and deleting one of its chats take its entries out
+// (src/llm/agents/ipc.js); Clear memory takes all of them.
+
+export const AGENT_APP = 'ai-agent'
+// How far back an agent's message looks, as AI Chat's questions do.
+const AGENT_LOOKBACK = 200
+const AGENT_APP_LOOKBACK = 40
+// The longest an agent's message waits for the other devices, as AI Chat.
+const AGENT_DEVICES_WAIT = 3000
+
+function aiAndMemoryOn () {
+  return settingsManager.settings?.llm?.enabled === true && isMemoryEnabled()
+}
+
+/**
+ * What an agent's message gets of the person's memory: { lines, devices }
+ * (the SDK's agentSystem `remembered`, and the other devices it came from).
+ * Its own chat is left out: its messages are in the run already. Nothing
+ * with AI or memory off.
+ * @param {{ question: string, chatId?: string, ask?: Function }} args ask:
+ *   the other devices' memory for a question (the AI mesh's askMemory).
+ */
+export async function agentMemory ({ question = '', chatId = '', ask = null } = {}) {
+  const none = { lines: [], devices: [] }
+  if (!aiAndMemoryOn()) return none
+  const text = typeof question === 'string' ? question.slice(0, 4000) : ''
+  if (!text.trim()) return none
+  const entries = (await load()).entries
+  let merged = entries.slice(-AGENT_LOOKBACK)
+  for (const appId of appsAsked(text)) merged = withAppEntries(merged, entries.filter((e) => e?.appId === appId).slice(-AGENT_APP_LOOKBACK))
+  if (meshMemoryOn() && wantsMemory(text)) {
+    let timer
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), AGENT_DEVICES_WAIT) })
+    try {
+      const asking = ask || (async (q) => (await import('./mesh.js')).aiMeshAskMemory(q))
+      const got = await Promise.race([Promise.resolve().then(() => asking(text.slice(0, 500))).catch(() => null), late])
+      const shared = meshEntries(got?.items)
+      if (shared.length) merged = withAppEntries(merged, shared)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  // Turned off while it read: nothing.
+  if (!aiAndMemoryOn()) return none
+  return rememberedLines(merged, text, { sessionId: isChatId(chatId) ? chatId : '' })
+}
+
+/**
+ * Keeps one exchange with an agent, as AI Chat keeps one of its chats: the
+ * person's message and the answer, at one time, marked with the agent.
+ * Nothing with AI or memory off, or while llm.json will not open.
+ */
+export async function keepAgentExchange ({ agentId, chatId, question, answer, model = '' } = {}) {
+  if (!aiAndMemoryOn() || !isAgentId(agentId) || !isChatId(chatId)) return false
+  if (typeof question !== 'string' || !question.trim() || typeof answer !== 'string' || !answer.trim()) return false
+  const data = await load()
+  if (_locked) return false
+  const ts = new Date().toISOString()
+  const meta = { agent: agentId }
+  for (const [role, content] of [['user', question], ['assistant', answer]]) {
+    data.entries.push({ ts, appId: AGENT_APP, sessionId: chatId, role, content: content.slice(0, 100_000), model: String(model || '').slice(0, 128), meta })
+  }
+  if (data.entries.length > MAX_ENTRIES) data.entries = data.entries.slice(data.entries.length - MAX_ENTRIES)
+  await save(data)
+  return true
+}
+
+/**
+ * Takes out what an agent added to memory: all of it (Forget, Delete
+ * agent), or one chat's (that chat deleted). Works with AI off: it only
+ * removes.
+ */
+export async function dropAgentMemory ({ agentId, chatId = null } = {}) {
+  if (!isAgentId(agentId) || (chatId !== null && !isChatId(chatId))) return 0
+  const data = await load()
+  if (_locked) return 0
+  const before = data.entries.length
+  data.entries = data.entries.filter((e) => !(e?.appId === AGENT_APP && e.meta?.agent === agentId && (chatId === null || e.sessionId === chatId)))
+  const dropped = before - data.entries.length
+  if (dropped) await save(data)
+  return dropped
 }
 
 // The memory holds every chat with the AI. The preload hands it to PeerSky's
@@ -207,7 +300,8 @@ ipcMain.handle('llm-memory-clear', async (event, opts = {}) => {
 
   if (_locked && !all) return { ok: false, reason: 'locked' }
   if (opts.appId) {
-    data.entries = data.entries.filter(e => e.appId !== opts.appId)
+    // AI Chat's own clear takes what its agents kept with it.
+    data.entries = data.entries.filter(e => e.appId !== opts.appId && !(opts.appId === 'ai-chat' && e.appId === AGENT_APP))
     // When this app's memory was last cleared (clearedAtFor).
     const appId = String(opts.appId).slice(0, 64)
     if (APP_ID.test(appId)) data.clearedApps = { ...cleanCleared(data.clearedApps), [appId]: Date.now() }

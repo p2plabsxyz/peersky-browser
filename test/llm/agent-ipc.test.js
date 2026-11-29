@@ -55,12 +55,12 @@ describe('the agents\' channels', function () {
     const store = createAgentStore(path.join(dir, 'agents'))
     const mesh = stubMesh(script, meshOptions)
     const net = fakeWeb()
-    const env = { settings, aiListeners: [], streams: new Map(), nextStream: 1, scripts: [], store, mesh, net, p2pmd }
+    const env = { settings, aiListeners: [], streams: new Map(), nextStream: 1, scripts: [], store, mesh, net, p2pmd, memory: { recalled: [], kept: [], dropped: [], lines: [] } }
     const mocks = {
       '../../src/settings-manager.js': { default: { get settings () { return env.settings }, onAiChange: (fn) => env.aiListeners.push(fn) } },
       '../../src/session.js': { getIncognitoSession: () => INCOGNITO, getBrowserSession: () => NORMAL },
       '../../src/llm/agents/home.js': { agentStore: () => store },
-      '../../src/llm/mesh.js': { aiMeshAgentChat: mesh.chat, aiMeshAgentModel: pickModel },
+      '../../src/llm/mesh.js': { aiMeshAgentChat: mesh.chat, aiMeshAgentModel: pickModel, aiMeshAskMemory: async () => ({ items: [] }) },
       '../../src/llm/index.js': {
         agentWeb: net.web,
         friendlyMeshError: (e) => e,
@@ -75,7 +75,13 @@ describe('the agents\' channels', function () {
       '../../src/protocols/hs-handler.js': { openNote: () => null },
       '../../src/protocols/hyper-handler.js': { listOwnDrives: async () => [{ name: 'Docs', host: 'd'.repeat(52), private: false }], listHyperdrive: async () => ({ entries: [{ path: '/specs/a.md' }, { path: '/b.txt' }] }), readHyperdriveFile: async () => ({ bytes: Buffer.from('file text') }) },
       '../../src/llm/agents/notes-page.js': { onAgentNotesPage: p2pmd.onPage, closeAgentNotesPage: () => { env.closedPage = true } },
-      '../../src/llm/chat-store-ipc.js': { aiChatStore: () => ({ chat: async (id) => chats[id] || null }) }
+      '../../src/llm/chat-store-ipc.js': { aiChatStore: () => ({ chat: async (id) => chats[id] || null }) },
+      // The person's own memory: what an agent is given and what it keeps.
+      '../../src/llm/memory.js': {
+        agentMemory: async (args) => { env.memory.recalled.push({ question: args.question, chatId: args.chatId, ask: typeof args.ask }); return { lines: env.memory.lines, devices: [] } },
+        keepAgentExchange: async (exchange) => { env.memory.kept.push(exchange); return true },
+        dropAgentMemory: async (args) => { env.memory.dropped.push(args); return 0 }
+      }
     }
     const ipc = await esmock.strict.p('../../src/llm/agents/ipc.js', mocks, {
       electron: {
@@ -151,11 +157,14 @@ describe('the agents\' channels', function () {
     expect(await call(AI_CHAT, 'ai-agents-sources')).to.deep.equal({ notes: [], drives: [] })
     expect(env.mesh.requests.length).to.equal(0)
     expect(env.p2pmd.calls.length).to.equal(0)
-    // What is kept can still go.
+    // What is kept can still go, and what each added to the person's
+    // memory with it.
     expect(await call(AI_CHAT, 'ai-agents-chat-delete', { agent: agent.id, chat: 'chat1' })).to.deep.equal({ ok: true })
     expect(await call(AI_CHAT, 'ai-agents-forget', agent.id)).to.deep.equal({ ok: true })
     expect(await call(AI_CHAT, 'ai-agents-delete', agent.id)).to.deep.equal({ ok: true })
     expect(await env.store.get(agent.id)).to.equal(null)
+    expect(env.memory.dropped).to.deep.equal([{ agentId: agent.id, chatId: 'chat1' }, { agentId: agent.id, chatId: null }, { agentId: agent.id, chatId: null }])
+    expect(env.memory.recalled).to.deep.equal([])
   })
 
   it('stop every run and answer no to what it asks when AI is turned off', async function () {
@@ -287,7 +296,7 @@ describe('the agents\' channels', function () {
     // Added: a new agent, every write on "Ask me first", nothing it knows.
     const added = (await call(AI_CHAT, 'ai-agents-invite-add', `  ${invite.slice(0, 30)}\n${invite.slice(30)} `)).agent
     expect(added.id).to.not.equal(mine.id)
-    expect(added).to.deep.include({ name: 'Reading list', memory: true })
+    expect(added).to.deep.include({ name: 'Reading list', memory: true, aboutMe: false })
     expect(added.ask).to.deep.equal({ writeNotes: 'ask' })
     expect(added.knows).to.deep.equal([])
     expect(added.ownNotes).to.deep.equal([])
@@ -296,6 +305,30 @@ describe('the agents\' channels', function () {
     // An invite a sender wrote by hand with "Don't ask" in it still asks.
     const forged = encodeAgentInvite({ ...READING, ask: { writeNotes: 'own' }, ownNotes: ['Reading'] })
     expect((await call(AI_CHAT, 'ai-agents-invite-add', forged)).agent.ask).to.deep.equal({ writeNotes: 'ask' })
+  })
+
+  it('give an added agent the person\'s memory only once they turn it on, and keep it as the editor sent it', async function () {
+    const { call: ipc, read, env } = await load({ script: ['Your flight is on December 3.', 'Noted.'] })
+    env.memory.lines = ['[ai-chat 2026-11-27T08:00] user: My flight to Pune is on December 3']
+    const added = (await ipc(AI_CHAT, 'ai-agents-invite-add', encodeAgentInvite({ ...READING, name: 'Theirs' }))).agent
+    expect(added.aboutMe).to.equal(false)
+    // A page that leaves the switch out of what it saves does not turn it on.
+    const { aboutMe, ...without } = added
+    expect(aboutMe).to.equal(false)
+    expect((await ipc(AI_CHAT, 'ai-agents-save', { agent: { ...without, instructions: 'Changed.' } })).agent).to.deep.include({ instructions: 'Changed.', aboutMe: false })
+    await read(await ipc(AI_CHAT, 'ai-agents-run', { agent: added.id, chat: 'chat1', text: 'When is my flight?' }))
+    expect(env.memory.recalled).to.deep.equal([])
+    expect(env.memory.kept).to.deep.equal([])
+    expect(env.mesh.requests[0].body.messages[0].content).to.not.include('Pune')
+    // Switched on in the editor: it reads the person's memory and adds to it.
+    expect((await ipc(AI_CHAT, 'ai-agents-save', { agent: { ...without, aboutMe: true } })).agent.aboutMe).to.equal(true)
+    await read(await ipc(AI_CHAT, 'ai-agents-run', { agent: added.id, chat: 'chat2', text: 'When is my flight?' }))
+    expect(env.memory.recalled).to.deep.equal([{ question: 'When is my flight?', chatId: 'chat2', ask: 'function' }])
+    expect(env.mesh.requests[1].body.messages[0].content).to.include('My flight to Pune is on December 3')
+    expect(env.memory.kept.map((k) => [k.agentId, k.chatId, k.question, k.answer])).to.deep.equal([[added.id, 'chat2', 'When is my flight?', 'Noted.']])
+    // An agent the person makes has it on, and Memory off turns it off.
+    expect((await ipc(AI_CHAT, 'ai-agents-save', { agent: { name: 'Mine' } })).agent.aboutMe).to.equal(true)
+    expect((await ipc(AI_CHAT, 'ai-agents-save', { agent: { name: 'Quiet', memory: false, aboutMe: true } })).agent.aboutMe).to.equal(false)
   })
 
   it('refuse an invite that is not one, is cut, was changed, or is too long', async function () {

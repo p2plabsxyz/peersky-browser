@@ -8,7 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_AGENTS, AGENT_STYLES } from '@p2plabs/peer-llm/agent'
 import {
-  STARTING, STYLES, SWITCHES, WORDS, ago, askWords, blankAgent, deniedNote, knowsLabel, linkOf, mayDo, mergeSteps, modelLabel, modelNote, saveProblem, short, sideChats, stepLine
+  STARTING, STYLES, SWITCHES, WORDS, ago, askWords, blankAgent, deniedNote, knowsLabel, linkOf, mayDo, memoryFromText, mergeSteps, modelLabel, modelNote, saveProblem, short, sideChats, stepLine
 } from '../../src/pages/p2p/ai-chat/agents.js'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p/ai-chat')
@@ -87,6 +87,33 @@ describe('AI Chat: agents in words', function () {
     expect(askWords({ again: true, preview: { kind: 'note', mode: 'append', name: 'Reading', lines: 1, text: 'A' } }).again).to.equal(true)
     expect(WORDS.again).to.equal('It may have done this already before PeerSky closed. Do it again?')
     expect([WORDS.allow, WORDS.deny]).to.deep.equal(['Allow', 'Don\'t allow'])
+  })
+
+  it('asks before a search takes what PeerSky remembers to the web, with the whole query and the words from memory', function () {
+    const ask = askWords({ preview: { kind: 'search', query: 'Pune airport hotels December 3', remembered: ['Pune', 'December'] } })
+    expect(ask).to.deep.equal({ title: 'Search the web for this?', detail: 'It has these words from what PeerSky remembers about you: Pune, December.', text: 'Pune airport hotels December 3', address: '', replaces: false, again: false })
+    expect(askWords({ preview: { kind: 'search', query: 'x' } }).detail).to.equal('Some words come from what PeerSky remembers about you.')
+    // A word shown is plain text, cut short.
+    expect(askWords({ preview: { kind: 'search', query: 'x', remembered: ['Pu\u202ene', 'y'.repeat(80)] } }).detail).to.equal(`It has these words from what PeerSky remembers about you: Pu ne, ${'y'.repeat(39)}….`)
+    expect(stepLine({ kind: 'search', status: 'asking', query: 'Pune hotels' })).to.equal('Wants to search for Pune hotels')
+    expect(stepLine({ kind: 'search', status: 'denied', query: 'Pune hotels' })).to.equal('Wants to search for Pune hotels · You said no')
+    // The line above an answer that used another device's memory, as AI Chat.
+    expect(memoryFromText(['Pixel'])).to.equal('From what Pixel remembers')
+    expect(memoryFromText(['Pixel', 'Studio'])).to.equal('From what Pixel and Studio remembers')
+    expect(memoryFromText([])).to.equal('')
+    expect(memoryFromText(null)).to.equal('')
+  })
+
+  it('has the switch for what PeerSky remembers: on for a new agent, under Memory, and said in an invite', function () {
+    expect(blankAgent()).to.include({ memory: true, aboutMe: true })
+    expect(WORDS.aboutMe).to.equal('Use what PeerSky remembers about me')
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    // Memory off turns it off and greys it out; an invite says it is off.
+    expect(ui).to.include('const aboutMe = check(WORDS.aboutMe, state.memory !== false && state.aboutMe !== false, (on) => { state.aboutMe = on; });')
+    expect(ui).to.match(/if \(!on\) \{ state\.aboutMe = false; aboutMe\.input\.checked = false; \}\n\s+aboutMe\.input\.disabled = !on;/)
+    expect(ui).to.include("el('p', 'ag-invite-ask', WORDS.inviteMemory)")
+    expect(ui).to.include('if (event.memory) memoryNote(msg, event.memory.devices);')
+    expect(ui).to.include('memoryNote(msg, record.memoryFrom);')
   })
 
   it('says what an agent will be able to do, switch by switch', function () {

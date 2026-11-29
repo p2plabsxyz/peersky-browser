@@ -417,6 +417,9 @@ change applies from the next request, Context length aside.
   the public mesh. A device with it off neither shares nor asks. What another
   device sends is put in a prompt as quoted notes from that device, never as
   instructions ([Memory on your other devices](LLM.md#memory-on-your-other-devices)).
+  AI Chat, its agents with "Use what PeerSky remembers about me" on, and
+  P2PMD and PeerPad's Local AI read it; an agent's web search with words
+  that came from it asks first.
 
 The local API lets programs on this computer use all of this: see
 [The local API](LLM.md#the-local-api).

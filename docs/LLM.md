@@ -716,8 +716,16 @@ the draft in its message box.
   model by its name, or Only this device, for an agent that should never
   run on another device.
 - **Memory**: on, it remembers past chats with this agent. Forget clears
-  it. An agent's memory is its own: no other agent reads it, and it is not
-  part of LLM Memory.
+  it. That memory is its own: no other agent reads it.
+- **Use what PeerSky remembers about me**: on (with LLM Memory on), each
+  message also gets what bears on it from LLM Memory, as AI Chat's
+  questions do: your chats in AI Chat, P2PMD and PeerPad and with other
+  agents, and with Share memory with my meshes on, what your other devices
+  remember. What you tell the agent goes into LLM Memory too, as an AI
+  Chat chat does, so AI Chat, P2PMD, PeerPad, other agents and your other
+  devices can use it. It is on for agents you make and for the two that
+  come with PeerSky, off for one added from an invite (someone else wrote
+  its instructions) until you turn it on, and off with Memory off.
 - **Starters**: up to four prompts shown when a chat with it starts.
 - **Answer style**: short, detailed, a table, or your own.
 
@@ -736,7 +744,10 @@ file can answer for you. With "Don't ask for notes it made", an agent adds
 to a note it made itself without asking, and the step says "Not asked"; a
 new note, any other note and replacing a note's text still ask. A page
 address the agent put together itself, not one you or a page gave it, asks
-before it is read.
+before it is read. A web search with words the agent has only from what it
+remembers, or from what PeerSky remembers about you, asks first too, with
+the whole search and those words shown ("Search the web for this?"), so
+what you said elsewhere goes to the search site only if you allow it.
 
 **Steps.** While it works, its steps show in plain words ("Reading
 example.com", "Wants to add 3 lines to Reading") and stay with its answer.
@@ -768,7 +779,9 @@ first, whatever the sender had set.
 the editor from what you asked for in that chat. Check it, then save.
 
 **Delete one.** "Delete agent" in its menu or at the end of the editor
-deletes the agent, its chats and what it remembers.
+deletes the agent, its chats and what it remembers, what it added to LLM
+Memory included. Forget takes what it added to LLM Memory out too, and
+deleting one of its chats takes that chat's.
 
 Small models get tool calls wrong: with only a model under 2.5B, AI Chat
 says the agent may not work well, and with none that can use tools it says
@@ -796,6 +809,13 @@ PeerSky's part is `src/llm/agents/`:
   Chat's chats are: the agents, each one's chats with the run to go on
   from, what each remembers, and the text of files added to them. At most
   100 agents, 200 chats for one, 8 MB a chat.
+- `src/llm/memory.js` gives an agent with "Use what PeerSky remembers
+  about me" on what bears on its message (`agentMemory`: `llm.json` and the
+  devices in the pool, picked as for AI Chat, at most 3 seconds for the
+  devices, the SDK's `remembered`), and keeps each exchange in `llm.json`
+  as `ai-agent` entries marked with the agent (`keepAgentExchange`), which
+  Forget, Delete agent and deleting a chat take out
+  (`dropAgentMemory`).
 - `notes.js` and P2PMD's `notes-agent.js` reach your notes through P2PMD's
   own page and code; `drives.js` reads only what the editor picked, as
   text, up to 1 MB; the web tools use AI Chat's web fetcher, with its
@@ -803,7 +823,8 @@ PeerSky's part is `src/llm/agents/`:
   own PDF reader, in the page that asked.
 
 Clear memory in Settings deletes every agent's chats, saved runs and what
-it remembers, and keeps the agents. Reset P2P Data deletes the agents too.
+it remembers, and what agents added to LLM Memory, and keeps the agents.
+Reset P2P Data deletes the agents too.
 Backups, Link Device and the phone's sync carry no agents, as they carry
 no chats.
 
@@ -1298,7 +1319,7 @@ clear.
 Share memory with my meshes (Settings > AI / LLMs, under Enable LLM Memory,
 off by default) puts this computer in a pool with the person's other
 devices in the AI mesh that have it on too: they can read what this
-computer remembers, and AI Chat here reads theirs. A phone can answer "what
+computer remembers, and AI Chat, its agents and Local AI here read theirs. A phone can answer "what
 did I work on in P2PMD on my Mac?", and this computer the same of the
 phone. Any device can ask, but only while its own switch is on: off, a
 device neither shares nor asks. It is the SDK's mesh memory ([sdk.md in
@@ -1338,6 +1359,12 @@ those codes can read it too.
   memory, as with any chat. Nothing is asked with AI off, memory off, the AI
   mesh off, the switch off (`mesh_memory_off`), or from an incognito window,
   and the worker is never started for it.
+- **Agents and Local AI.** An agent with "Use what PeerSky remembers about
+  me" on asks the same way for each message, and its chats are shared like
+  any other (`ai-agent` entries). P2PMD and PeerPad's Local AI ask with
+  the prompt of each run that uses memory (`askDevices` and
+  `devicesContext` in their `ai-memory.js`), quoted and marked with the
+  device in the same way, after this computer's recent entries.
 
 ### Reusable history component
 

@@ -463,17 +463,17 @@ function andList (names) {
 
 /**
  * The line under "Share memory with my meshes", both ways: which meshes'
- * devices can read what this computer remembers, and that AI Chat here reads
- * theirs, from the AI mesh status (the SDK's meshMemory.readers). It is a
+ * devices can read what this computer remembers, and that AI Chat, its
+ * agents and Local AI here read theirs, from the AI mesh status (the SDK's meshMemory.readers). It is a
  * pool: only devices that have it on too are in it. on: the switch; meshOn:
  * the AI mesh switch.
  */
 export function meshMemoryText ({ on = false, meshOn = false, status = null } = {}) {
-  if (!meshOn) return 'Turn on the AI mesh below first. Then your devices in it that have this on too can read what this computer remembers of your chats with AI, and AI Chat here reads theirs.'
+  if (!meshOn) return 'Turn on the AI mesh below first. Then your devices in it that have this on too can read what this computer remembers of your chats with AI, and AI Chat, its agents and Local AI here read theirs.'
   if (!status || status.idle || !status.running) {
     return on
-      ? 'Once the AI mesh is running, your devices in it that have this on too can read what this computer remembers, and AI Chat here reads theirs.'
-      : 'With it on, your devices in the AI mesh that have it on too can read what this computer remembers of your chats with AI, and AI Chat here reads theirs.'
+      ? 'Once the AI mesh is running, your devices in it that have this on too can read what this computer remembers, and AI Chat, its agents and Local AI here read theirs.'
+      : 'With it on, your devices in the AI mesh that have it on too can read what this computer remembers of your chats with AI, and AI Chat, its agents and Local AI here read theirs.'
   }
   const readers = status.meshMemory?.readers
   const meshes = (Array.isArray(readers?.meshes) ? readers.meshes : Array.isArray(status.meshes) ? status.meshes : []).filter((m) => m && typeof m.id === 'string')
@@ -486,8 +486,8 @@ export function meshMemoryText ({ on = false, meshOn = false, status = null } = 
     .map((d) => plainName(d.name) || 'Unnamed device')
   const now = pooled.length ? ` ${andList(pooled)} ${pooled.length === 1 ? 'has' : 'have'} it on now.` : ''
   return on
-    ? `Your devices in ${where} that have this on too can read what this computer remembers of your chats with AI, and AI Chat here reads theirs. So can any device you give one of those codes.${now}`
-    : `Off. With it on, your devices in ${where} that have it on too can read what this computer remembers of your chats with AI, and AI Chat here reads theirs.${now}`
+    ? `Your devices in ${where} that have this on too can read what this computer remembers of your chats with AI, and AI Chat, its agents and Local AI here read theirs. So can any device you give one of those codes.${now}`
+    : `Off. With it on, your devices in ${where} that have it on too can read what this computer remembers of your chats with AI, and AI Chat, its agents and Local AI here read theirs.${now}`
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

@@ -69,6 +69,15 @@ describe('Local AI in P2PMD and PeerPad', function () {
       expect(routeText({ local: false, executorName: 'Studio' }, 'Qwen3.5 9B')).to.equal('Qwen3.5 9B on Studio')
     })
 
+    it('asks the person\'s other devices with the prompt of a run that uses memory, in both apps', async function () {
+      const [p2pmd, peerpad] = await Promise.all(['p2pmd', 'peerpad'].map((app) => readFile(new URL(`../../src/pages/p2p/${app}/ai-generator.js`, import.meta.url), 'utf8')))
+      expect(p2pmd).to.include('askDevices(window.llmMemory, prompt)')
+      expect(p2pmd).to.include('memory = scope && !news ? null : await buildMemoryContext(prompt);')
+      expect(peerpad).to.include('askDevices(window.llmMemory, prompt)')
+      expect(peerpad).to.include('memory = await buildMemoryContext(description);')
+      for (const page of [p2pmd, peerpad]) expect(page).to.match(/return \{ \.\.\.context, text: context\.text \+ devicesContext\(items\) \};/)
+    })
+
     it('is the same file in both apps', async function () {
       for (const file of ['model-menu.js', 'model-menu.css', 'ai-run.js', 'ai-job.js', 'ai-memory.js', 'ai-loop.js', 'ai-history.js', 'test/ai-run.test.js', 'test/ai-job.test.js', 'test/ai-memory.test.js', 'test/ai-loop.test.js', 'test/ai-history.test.js']) {
         const [a, b] = await Promise.all(['p2pmd', 'peerpad'].map((app) => readFile(new URL(`../../src/pages/p2p/${app}/${file}`, import.meta.url), 'utf8')))

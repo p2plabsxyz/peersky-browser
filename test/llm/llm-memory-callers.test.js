@@ -304,4 +304,79 @@ describe('the AI memory', function () {
     await call('peersky://p2p/ai-chat/', 'llm-memory-clear', {})
     expect(await call.memory.sharedMemory({ query: 'P2PMD' })).to.deep.equal([])
   })
+
+  it('gives an agent what bears on its message, here and from the other devices, and keeps its chats as AI Chat\'s are', async function () {
+    const pixel = { id: 'c'.repeat(64), name: 'Pixel' }
+    const on = { llm: { enabled: true, memoryEnabled: true, meshMemory: true }, aiMesh: { enabled: true } }
+    const call = await loadMemory({ settings: on, ask: async () => ({ items: [{ text: 'My seat on the Pune flight is 14C', role: 'user', app: 'ai-agent', at: Date.parse('2026-11-27T08:00:00Z'), device: pixel }] }) })
+    const { agentMemory, keepAgentExchange, dropAgentMemory, sharedMemory, AGENT_APP } = call.memory
+    expect(AGENT_APP).to.equal('ai-agent')
+    await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 'c1', role: 'user', content: 'My flight to Pune is on December 3', ts: '2026-11-26T10:00:00.000Z' })
+    await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 'c1', role: 'assistant', content: 'Noted: Pune, December 3.', ts: '2026-11-26T10:00:00.000Z' })
+    const got = await agentMemory({ question: 'Which seat do I have on my flight to Pune?', chatId: 'chat1' })
+    expect(got.devices).to.deep.equal(['Pixel'])
+    // Oldest first, another device's quoted and marked with it.
+    expect(got.lines).to.deep.equal([
+      '[ai-chat 2026-11-26T10:00] user: My flight to Pune is on December 3',
+      '[ai-chat 2026-11-26T10:00] assistant: Noted: Pune, December 3.',
+      '[ai-agent on Pixel 2026-11-27T08:00] user: "My seat on the Pune flight is 14C"'
+    ])
+    expect(call.env.asked).to.deep.equal(['Which seat do I have on my flight to Pune?'])
+
+    // Its exchange is kept, marked with the agent, and read by AI Chat and
+    // by the other devices as any chat is.
+    expect(await keepAgentExchange({ agentId: 'researcher', chatId: 'chat1', question: 'My hotel is the Lotus Inn', answer: 'Got it.', model: 'Qwen3.5 4B' })).to.equal(true)
+    await keepAgentExchange({ agentId: 'notes-helper', chatId: 'chat9', question: 'The Lotus Inn has a pool', answer: 'Nice.' })
+    const kept = await call('peersky://p2p/ai-chat/', 'llm-memory-list', { appId: 'ai-agent' })
+    expect(kept.map((e) => [e.sessionId, e.role, e.content, e.meta.agent])).to.deep.equal([
+      ['chat1', 'user', 'My hotel is the Lotus Inn', 'researcher'], ['chat1', 'assistant', 'Got it.', 'researcher'],
+      ['chat9', 'user', 'The Lotus Inn has a pool', 'notes-helper'], ['chat9', 'assistant', 'Nice.', 'notes-helper']
+    ])
+    expect(kept[0].ts).to.equal(kept[1].ts)
+    expect((await sharedMemory({ query: 'Lotus Inn' })).map((i) => [i.app, i.text])).to.deep.include(['ai-agent', 'My hotel is the Lotus Inn'])
+    // The chat being answered is in the run already, so it is left out.
+    expect((await agentMemory({ question: 'Lotus Inn hotel', chatId: 'chat1' })).lines.join('\n')).to.not.include('My hotel is the Lotus Inn')
+    expect((await agentMemory({ question: 'Lotus Inn hotel', chatId: 'chat2' })).lines.join('\n')).to.include('My hotel is the Lotus Inn')
+
+    // Bad ids and empty text keep nothing.
+    for (const bad of [{ agentId: '../x', chatId: 'chat1' }, { agentId: 'a', chatId: 'Chat 1' }, { agentId: 'a', chatId: 'incognito-1' }]) {
+      expect(await keepAgentExchange({ ...bad, question: 'q', answer: 'a' })).to.equal(false)
+    }
+    expect(await keepAgentExchange({ agentId: 'a', chatId: 'c', question: ' ', answer: 'a' })).to.equal(false)
+
+    // One chat deleted takes its entries; Forget or Delete agent all of
+    // that agent's; another agent's and AI Chat's stay.
+    expect(await dropAgentMemory({ agentId: 'researcher', chatId: 'chat2' })).to.equal(0)
+    expect(await dropAgentMemory({ agentId: 'researcher', chatId: 'chat1' })).to.equal(2)
+    await keepAgentExchange({ agentId: 'researcher', chatId: 'chat3', question: 'Pack sunscreen', answer: 'Added.' })
+    expect(await dropAgentMemory({ agentId: 'researcher' })).to.equal(2)
+    expect((await call('peersky://p2p/ai-chat/', 'llm-memory-list', {})).map((e) => e.appId)).to.deep.equal(['ai-chat', 'ai-chat', 'ai-agent', 'ai-agent'])
+    // AI Chat's own clear takes its agents' entries too.
+    await call('peersky://p2p/ai-chat/', 'llm-memory-clear', { appId: 'ai-chat' })
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-list', {})).to.deep.equal([])
+
+    // With AI or memory off, an agent gets nothing and keeps nothing. With
+    // "Share memory with my meshes" off it gets this computer's alone.
+    await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 'c1', role: 'user', content: 'My flight to Pune is on December 3', ts: '2026-11-26T10:00:00.000Z' })
+    for (const settings of [{ ...on, llm: { ...on.llm, enabled: false } }, { ...on, llm: { ...on.llm, memoryEnabled: false } }]) {
+      call.env.settings = settings
+      expect(await agentMemory({ question: 'flight to Pune', chatId: 'chat1' })).to.deep.equal({ lines: [], devices: [] })
+      expect(await keepAgentExchange({ agentId: 'researcher', chatId: 'chat1', question: 'q', answer: 'a' })).to.equal(false)
+    }
+    call.env.settings = { ...on, llm: { ...on.llm, meshMemory: false } }
+    const asked = call.env.asked.length
+    const here = await agentMemory({ question: 'flight to Pune', chatId: 'chat1' })
+    expect(here).to.deep.equal({ lines: ['[ai-chat 2026-11-26T10:00] user: My flight to Pune is on December 3'], devices: [] })
+    expect(call.env.asked.length).to.equal(asked)
+  })
+
+  it('waits no more than a few seconds for the other devices before an agent goes on', async function () {
+    const on = { llm: { enabled: true, memoryEnabled: true, meshMemory: true }, aiMesh: { enabled: true } }
+    const call = await loadMemory({ settings: on })
+    await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 'c1', role: 'user', content: 'My flight to Pune is on December 3', ts: '2026-11-26T10:00:00.000Z' })
+    const started = Date.now()
+    const got = await call.memory.agentMemory({ question: 'flight to Pune', chatId: 'chat1', ask: () => new Promise(() => {}) })
+    expect(Date.now() - started).to.be.below(4500)
+    expect(got.lines).to.have.length(1)
+  })
 })

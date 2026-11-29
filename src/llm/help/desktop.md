@@ -161,13 +161,14 @@ To make one from a chat you already had: the three dots on that chat, then "Make
 
 - Edit: the gear next to the agent's name, or the three dots on the agent, then "Edit agent". Change anything and press "Save".
 - Forget what it remembers: in the editor, under "Memory", press "Forget".
+- What PeerSky remembers about you: in the editor, under "Memory", "Use what PeerSky remembers about me" lets the agent use what you said in other chats and on your other devices, and keeps what you tell it there too. It is on for agents you make, and off for one added from an invite until you turn it on.
 - Share: the three dots on the agent, then "Share", then "Copy invite". The invite carries its name, picture, instructions, what it may do, starters and answer style. It never carries memory, notes, files or chats.
 - Add one someone sent you: "Add from an invite" under the agents, paste the invite, read what it will be able to do, and press "Add agent". Every change it makes will ask you first.
 - Delete: the three dots on the agent, then "Delete agent". Its chats and what it remembers go with it.
 
 ## AI Chat: an agent asks before it changes anything (Allow, Don't allow)
 
-When an agent wants to write a note or open a tab, it stops and asks in the chat. The card shows the whole change: the note's name, whether it makes the note, adds to it or replaces it, and all of the text, or the whole address of the tab. Press "Allow" to let it, or "Don't allow" to say no. If you say no, the agent carries on without it. Going to another chat does not answer it: the ask waits, and that chat says "Waiting for you" in the list. Reading never asks. With "Don't ask for notes it made" on, in the editor under "Write your notes", it adds to notes it made itself without asking; anything else still asks.
+When an agent wants to write a note or open a tab, or to search the web with words it has only from what PeerSky remembers about you, it stops and asks in the chat. The card shows the whole change: the note's name, whether it makes the note, adds to it or replaces it, and all of the text, or the whole address of the tab. Press "Allow" to let it, or "Don't allow" to say no. If you say no, the agent carries on without it. Going to another chat does not answer it: the ask waits, and that chat says "Waiting for you" in the list. Reading and other searches never ask. With "Don't ask for notes it made" on, in the editor under "Write your notes", it adds to notes it made itself without asking; anything else still asks.
 
 ## AI mesh: connect your devices
 

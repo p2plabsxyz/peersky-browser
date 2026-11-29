@@ -7,6 +7,7 @@ import settingsManager from '../../settings-manager.js'
 import { getIncognitoSession } from '../../session.js'
 import { isPeerskyAppPage } from '../../backup/ipc-caller.js'
 import { isChatId } from '../chat-store.js'
+import { agentMemory, dropAgentMemory, keepAgentExchange } from '../memory.js'
 import { splitSources } from '../../pages/p2p/ai-chat/web.js'
 import { agentStore } from './home.js'
 import { LIMITS, isAgentId } from './store.js'
@@ -77,7 +78,12 @@ async function runtime () {
       const length = settingsManager.settings?.aiMesh?.contextLength
       return Number.isInteger(length) && length >= 512 ? length : 8192
     },
-    timeout: llm.REQUEST_TIMEOUT
+    timeout: llm.REQUEST_TIMEOUT,
+    // The person's own memory, for an agent that may use it (memory.js).
+    memory: {
+      recall: ({ question, chatId }) => agentMemory({ question, chatId, ask: mesh.aiMeshAskMemory }),
+      keep: (exchange) => keepAgentExchange(exchange)
+    }
   })
   // AI turned off: every run stops, and what waits for the person is a no.
   settingsManager.onAiChange?.((on) => {
@@ -110,11 +116,20 @@ async function openTab (sender, url) {
 }
 
 // An agent the page sent, for saving: checked by the SDK, and never with
-// the notes it "made itself", which only a run adds to.
+// the notes it "made itself", which only a run adds to. A page that leaves
+// out "Use what PeerSky remembers about me" keeps what the agent had, so an
+// agent from an invite is never given the person's memory by an omission.
 async function forSaving (input) {
   if (!plain(input)) throw new AgentError('An agent must be an object', 'ERR_BAD_AGENT', { field: 'agent', reason: 'type' })
   const existing = isAgentId(input.id) ? await agentStore().get(input.id) : null
-  return normalizeAgent({ ...input, id: existing ? input.id : undefined, ownNotes: existing ? existing.ownNotes : [] })
+  const aboutMe = typeof input.aboutMe === 'boolean' ? input.aboutMe : existing ? existing.aboutMe : undefined
+  return normalizeAgent({ ...input, aboutMe, id: existing ? input.id : undefined, ownNotes: existing ? existing.ownNotes : [] })
+}
+
+// What an agent added to the person's memory goes with it. Failing to
+// read llm.json does not stop the agent's own delete.
+async function dropMemory (agentId, chatId = null) {
+  await dropAgentMemory({ agentId, chatId }).catch((error) => console.error('ai-agents: could not take an agent\'s chats out of memory:', error?.message))
 }
 
 function badAgent (error) {
@@ -198,14 +213,18 @@ export function setupAgentsIpc () {
     if (incognito(event)) return { ok: false, reason: 'incognito' }
     if (!isAgentId(id)) return { ok: false, reason: 'invalid' }
     parts?.runner.stop(id)
-    return { ok: await agentStore().remove(id) }
+    const ok = await agentStore().remove(id)
+    await dropMemory(id)
+    return { ok }
   })
 
   ipcMain.handle('ai-agents-forget', async (event, id) => {
     assertAiChat(event)
     if (incognito(event)) return { ok: false, reason: 'incognito' }
     if (!isAgentId(id)) return { ok: false, reason: 'invalid' }
-    return { ok: await agentStore().forget(id) }
+    const ok = await agentStore().forget(id)
+    await dropMemory(id)
+    return { ok }
   })
 
   // A chat with an agent as the page draws it. pending: it can go on (a run
@@ -223,7 +242,9 @@ export function setupAgentsIpc () {
     if (incognito(event)) return { ok: false, reason: 'incognito' }
     if (!isAgentId(args?.agent) || !isChatId(args?.chat)) return { ok: false, reason: 'invalid' }
     parts?.runner.stop(args.agent, args.chat)
-    return { ok: await agentStore().deleteChat(args.agent, args.chat) }
+    const ok = await agentStore().deleteChat(args.agent, args.chat)
+    await dropMemory(args.agent, args.chat)
+    return { ok }
   })
 
   ipcMain.handle('ai-agents-chat-rename', async (event, args) => {
