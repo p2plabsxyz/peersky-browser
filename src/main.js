@@ -50,6 +50,7 @@ import './llm/memory.js'
 import { aiChatStore } from './llm/chat-store-ipc.js'
 import { setupAgentsIpc } from './llm/agents/ipc.js'
 import { setupFolderIpc } from './llm/folder/ipc.js'
+import { setupSiteIpc } from './llm/site-server.js'
 import { upgradeBeforeReady, importOldChats } from './llm/ai-chat-upgrade.js'
 import { setupAutoUpdater, checkForUpdatesNow } from './auto-updater.js'
 import { urlFromArgv, queueLaunchUrl, startDeliveringLaunchUrls } from './launch-url.js'
@@ -635,6 +636,8 @@ app.whenReady().then(async () => {
   setupAgentsIpc()
   // A folder AI Chat may work in, for one chat (src/llm/folder/ipc.js).
   setupFolderIpc()
+  // Open in new window for a site AI Chat made, in a window like the chat's.
+  setupSiteIpc({ openWindow: (url, owner) => windowManager?.open({ url, newWindow: true, incognito: isIncognitoContents(owner) }) })
 
   userSession.on('will-download', handleDownload({ incognito: false }))
   incognitoReady = setupIncognitoSession().catch((error) => log.error('[startup] incognito session failed:', error?.stack || error))

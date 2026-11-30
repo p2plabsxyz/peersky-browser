@@ -651,6 +651,36 @@ PeerSky's own words (the statuses' `message`, as `why` in the intent):
 needs macOS 15 or later. Update macOS to use it.", and the microphone, read
 aloud and voice mode say the same.
 
+### Sites in answers
+
+An answer that holds a whole page (a doctype, `<html>` or `<body>`) in an
+`html` code block is a site, with the CSS and JavaScript files it names in
+blocks of their own (`site.js`). AI Chat shows it under the answer
+(`site-card.js`):
+
+- a live preview, in a frame sandboxed without `allow-same-origin`, as
+  PeerPad's is: an origin of its own, no PeerSky APIs, no way to the chat or
+  memory. It loads nothing from anywhere (a Content-Security-Policy of
+  `default-src 'none'` plus its own inline scripts and styles), and PeerSky
+  keeps any frame in AI Chat from going to another address
+  (`src/llm/site-server.js` `guardPreviews`).
+- Open in new window: PeerSky serves the site's files read-only at
+  `http://<random>.localhost:<port>/`, on 127.0.0.1 alone, GET and HEAD
+  only, a server per site (IPC `ai-chat-site-open`, AI Chat only, AI on).
+  The random name keeps the site from the local API and Ollama, which let
+  pages at `localhost` and `127.0.0.1` in, and from `window.llm`, which
+  PeerSky offers `localhost`. The servers close when AI Chat's page goes.
+- Publish: to Hyper with a title, as PeerPad asks for one, into a folder
+  named by it in the drive `ai-chat-sites`, or to IPFS, through PeerPad's
+  `share.js`, the same PUT to the hyper:// and ipfs:// handlers PeerPad and
+  the Hyperdrive app use. Nothing is published without a click.
+
+A site is at most 20 files and 512 KB, with plain paths inside it of a few
+kinds of text. It is read from the answer each time, so a chat kept and
+opened again shows it as it was; the chat keeps the links it was published
+to. A question that asks for a site tells the model to write it in one
+`index.html` (`SITE_RULES`) and lets the answer run to 4,096 tokens.
+
 ### Where AI Chat keeps chats
 
 PeerSky keeps AI Chat's chats for it, in `<userData>/ai-chat/`

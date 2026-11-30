@@ -139,6 +139,13 @@ PeerTunes (peersky://p2p/peertunes/) is a music player for your own music, with 
 - The ghost button ("Incognito chat") at the top of a new chat starts a chat that is not saved.
 - The paperclip ("Attach files") adds pictures, PDFs, text and Office files. "Export PDF" saves the chat.
 
+## AI Chat: make a site (a web page)
+
+1. Ask AI Chat for one, like "make a simple site with a daily quote".
+2. Under the answer, the site shows with a live preview.
+3. "Open in new window" opens it from this computer, at an address under localhost.
+4. "Publish" puts it on Hyper (give it a title) or IPFS, and gives the link to share.
+
 ## AI Chat: agents, what they are
 
 An agent is a helper you make for a job you come back to, like keeping a reading list or looking things up. It keeps its instructions, reads the notes, files and links you give it, and can search the web, read pages, read and write your P2PMD notes and open tabs. It asks before it changes anything. Agents are in AI Chat's list, under "Agents", above the chats. Researcher and Notes helper are there to start with. Agents run on your own devices and never use the public mesh.

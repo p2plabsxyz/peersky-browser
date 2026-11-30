@@ -162,6 +162,8 @@ describe('AI Chat: which files fit', function () {
     // Two questions sent before an answer both go.
     const two = [...chat, { role: 'user', text: 'and make it blue' }]
     expect(firstKept(two, { last, contextTokens: 8192 })).to.be.at.most(last)
+    // A site's longer answer takes its room from the chat.
+    expect(firstKept(chat, { last, contextTokens: 8192, usedTokens: 200, answerTokens: 4096 })).to.be.above(from)
     // The search's pages keep their least.
     const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
     expect(page).to.include('usedTokens: textTokens(system) + 8 + (search ? MIN_PAGES_TOKENS : 0)')
@@ -431,7 +433,7 @@ describe('AI Chat: what the note under a question says about its files', functio
     expect(build).to.include('if (request.fits || !fresh.some(m => m._files?.length)) return withRoomNote(request, fresh);')
     expect(page).to.include('const fits = fresh.every(m => !(notes.get(m)?.left.length));')
     // And the memory goes only for files that need its room.
-    expect(page).to.include("await buildRequest(systemWith(memCtx), info, msgEl, linked ? true : webAsk && fileSearch ? 'files' : webAsk, chat, { lean: memCtx ? systemWith('') : null })")
+    expect(page).to.include("await buildRequest(systemWith(memCtx), info, msgEl, linked ? true : webAsk && fileSearch ? 'files' : webAsk, chat, { lean: memCtx ? systemWith('') : null, answerTokens: site ? SITE_MAX_TOKENS : 0 })")
   })
 
   // A question with files keeps less room for web pages, which it may not

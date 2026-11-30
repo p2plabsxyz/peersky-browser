@@ -432,6 +432,9 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
       stopImage: (job) => ipcRenderer.invoke('ai-image-cancel', job),
       onImageProgress: (callback) => createEventListener('ai-image-progress', callback),
       meshImage,
+      // A site from an answer, served on this computer in a window of its
+      // own (src/llm/site-server.js), which checks it again.
+      openSite: (site) => ipcRenderer.invoke('ai-chat-site-open', site && typeof site === 'object' ? { entry: site.entry, files: Array.isArray(site.files) ? site.files.slice(0, 20).map((f) => ({ path: f?.path, text: f?.text })) : [] } : null),
       voice: {
         status: () => ipcRenderer.invoke('voice-status'),
         voices: () => ipcRenderer.invoke('voice-voices'),

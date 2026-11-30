@@ -208,7 +208,7 @@ describe('AI Chat: voice mode', function () {
     expect(page).to.include('msgEl._voice = voice === true;')
     expect(page).to.include("const spoken = [...chat].reverse().find(m => m.dataset.role === 'user')?._voice === true;")
     expect(page).to.include('const search  = web && searchAvailable() && !fresh && !askFirst && !spoken && !folder;')
-    expect(page).to.include("SYSTEM_PROMPT + services + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + memory")
+    expect(page).to.include("SYSTEM_PROMPT + services + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + site + memory")
     expect(page).to.include('if (spoken) args.maxTokens = VOICE_MAX_TOKENS;')
   })
 

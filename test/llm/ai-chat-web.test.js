@@ -482,7 +482,7 @@ describe('AI Chat: the services an answer points to', function () {
     const src = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
     // In the system prompt of an ask that may get a service, web searches included.
     expect(src).to.include("const services = !made && !facts && servicesAsked(question) ? ' ' + SERVICES : '';")
-    expect(src).to.include("const systemWith = (memory) => SYSTEM_PROMPT + services + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + memory")
+    expect(src).to.include("const systemWith = (memory) => SYSTEM_PROMPT + services + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + site + memory")
   })
 
   // In every prompt, it sent 2 of 18 answers to everyday asks to PeerSky's apps.
