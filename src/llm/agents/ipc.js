@@ -56,10 +56,20 @@ function closed (event) {
 }
 
 let parts = null
+let making = null
 // The things a run reaches, made on first use: none of them loads while
-// agents are not used.
-async function runtime () {
-  if (parts) return parts
+// agents are not used. Made once, however many ask at the same time, so a
+// run is never answered through another runner.
+function runtime () {
+  if (parts) return Promise.resolve(parts)
+  making ||= makeRuntime().then((made) => (parts = made), (err) => {
+    making = null
+    throw err
+  })
+  return making
+}
+
+async function makeRuntime () {
   const [mesh, llm, hs, hyper, notesPage] = await Promise.all([
     import('../mesh.js'), import('../index.js'), import('../../protocols/hs-handler.js'), import('../../protocols/hyper-handler.js'), import('./notes-page.js')
   ])
@@ -91,8 +101,7 @@ async function runtime () {
     runner.stopAll()
     notesPage.closeAgentNotesPage()
   })
-  parts = { mesh, llm, notes, drives, runner }
-  return parts
+  return { mesh, llm, notes, drives, runner }
 }
 
 // The runs each page started: only that page answers what its run asks.

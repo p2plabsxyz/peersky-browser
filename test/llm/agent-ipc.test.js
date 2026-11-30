@@ -139,6 +139,13 @@ describe('the agents\' channels', function () {
     expect((await call('peersky://p2p/ai-chat/index.html?x=1#y', 'ai-agents-list')).agents.length).to.equal(3)
   })
 
+  it('make what a run reaches once, however many ask for it at the same time', async function () {
+    const { call, env } = await load()
+    const before = env.aiListeners.length
+    await Promise.all([call(AI_CHAT, 'ai-agents-sources'), call(AI_CHAT, 'ai-agents-drive-list', { drive: 'd'.repeat(52), path: '/' }), call(AI_CHAT, 'ai-agents-sources')])
+    expect(env.aiListeners.length).to.equal(before + 1)
+  })
+
   it('do nothing while AI is off, except delete what is kept', async function () {
     const { call, env } = await load({ settings: { llm: { enabled: false, provider: 'builtin' } } })
     const agent = await env.store.save(READING)
