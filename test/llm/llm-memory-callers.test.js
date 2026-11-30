@@ -243,6 +243,19 @@ describe('the AI memory', function () {
     expect(preload.match(/exposeInMainWorld\('llmMemory'/g)).to.have.length(1)
   })
 
+  it('reads nothing of what is kept to an incognito window, as it keeps nothing from one', async function () {
+    const call = await loadMemory()
+    await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 's1', role: 'user', content: 'my locker word is tangerinewhistle' })
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 's2', role: 'user', content: 'from incognito' }, INCOGNITO)).to.deep.equal({ ok: false, reason: 'incognito' })
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-list', {}, INCOGNITO)).to.deep.equal([])
+    expect(await call('peersky://p2p/p2pmd/', 'llm-memory-list-sessions', {}, INCOGNITO)).to.deep.equal([])
+    expect(await call('peersky://p2p/p2pmd/', 'llm-memory-enabled', undefined, INCOGNITO)).to.equal(false)
+    // A normal window reads it as before.
+    expect((await call('peersky://p2p/ai-chat/', 'llm-memory-list', {})).map((e) => e.content)).to.deep.equal(['my locker word is tangerinewhistle'])
+    expect((await call('peersky://p2p/ai-chat/', 'llm-memory-list-sessions', {})).map((s) => s.sessionId)).to.deep.equal(['s1'])
+    expect(await call('peersky://p2p/ai-chat/', 'llm-memory-enabled')).to.equal(true)
+  })
+
   it('asks the other devices for PeerSky\'s own pages only, never with AI, memory, the AI mesh or its own switch off, nor from incognito', async function () {
     const studio = { id: 'b'.repeat(64), name: 'Studio' }
     const on = { llm: { enabled: true, memoryEnabled: true, meshMemory: true }, aiMesh: { enabled: true } }

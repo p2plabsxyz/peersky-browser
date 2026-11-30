@@ -190,6 +190,12 @@ function assertOwnPage (event) {
   if (!isOwnPeerskyPage(event?.senderFrame?.url)) throw new Error('Forbidden')
 }
 
+// An incognito window keeps nothing and reads nothing of what is kept, as
+// AI Chat's own store does.
+function incognito (event) {
+  return event.sender.session === getIncognitoSession()
+}
+
 // ── IPC Handlers ────────────────────────────────────────────────────────────
 
 ipcMain.handle('llm-memory-add', async (event, entry) => {
@@ -197,8 +203,7 @@ ipcMain.handle('llm-memory-add', async (event, entry) => {
   // Nothing new to keep while AI is off; what is kept stays.
   if (settingsManager.settings?.llm?.enabled !== true) return { ok: false, reason: 'ai_off' }
   if (!isMemoryEnabled()) return { ok: false, reason: 'memory_disabled' }
-  // An incognito window keeps nothing, chats with the AI included.
-  if (event.sender.session === getIncognitoSession()) return { ok: false, reason: 'incognito' }
+  if (incognito(event)) return { ok: false, reason: 'incognito' }
 
   if (!entry || typeof entry !== 'object') return { ok: false, reason: 'invalid_entry' }
 
@@ -227,7 +232,7 @@ ipcMain.handle('llm-memory-add', async (event, entry) => {
 
 ipcMain.handle('llm-memory-list', async (event, opts = {}) => {
   assertOwnPage(event)
-  if (!isMemoryEnabled()) return []
+  if (!isMemoryEnabled() || incognito(event)) return []
 
   const data = await load()
   let entries = data.entries
@@ -251,7 +256,7 @@ ipcMain.handle('llm-memory-list', async (event, opts = {}) => {
 
 ipcMain.handle('llm-memory-list-sessions', async (event, opts = {}) => {
   assertOwnPage(event)
-  if (!isMemoryEnabled()) return []
+  if (!isMemoryEnabled() || incognito(event)) return []
 
   const data = await load()
   let entries = data.entries
@@ -394,8 +399,7 @@ export function cleanDrop (args) {
 
 ipcMain.handle('llm-memory-drop', async (event, args) => {
   if (!isPeerskyAppPage(event?.senderFrame?.url, 'p2p', 'ai-chat')) throw new Error('Forbidden')
-  // An incognito window keeps nothing, so it has nothing to take out.
-  if (event.sender.session === getIncognitoSession()) return { ok: false, reason: 'incognito' }
+  if (incognito(event)) return { ok: false, reason: 'incognito' }
   const drop = cleanDrop(args)
   if (!drop) return { ok: false, reason: 'invalid' }
   const data = await load()
@@ -416,7 +420,7 @@ ipcMain.handle('llm-memory-drop', async (event, args) => {
 
 ipcMain.handle('llm-memory-enabled', async (event) => {
   assertOwnPage(event)
-  return isMemoryEnabled()
+  return isMemoryEnabled() && !incognito(event)
 })
 
 // What the person's other devices in the AI mesh remember about a question,
@@ -450,7 +454,7 @@ function devicesOff (event) {
   const all = settingsManager.settings || {}
   if (all.llm?.enabled !== true) return 'ai_off'
   if (!isMemoryEnabled()) return 'memory_disabled'
-  if (event.sender.session === getIncognitoSession()) return 'incognito'
+  if (incognito(event)) return 'incognito'
   if (all.aiMesh?.enabled !== true) return 'mesh_off'
   if (all.llm?.meshMemory !== true) return 'mesh_memory_off'
   return ''

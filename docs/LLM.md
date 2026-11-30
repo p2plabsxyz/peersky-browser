@@ -1218,7 +1218,8 @@ for new profiles, and Enable LLM Memory in Settings > AI / LLMs turns it off: th
 nothing is saved and nothing is listed, and `clear` still works. The file
 stays on this computer, though a conversation an app picks up again goes
 with its next prompt, wherever that runs (see Where prompts go). An
-incognito window keeps nothing in it, and Reset P2P Data deletes it.
+incognito window keeps nothing in it and is shown nothing of it, and Reset
+P2P Data deletes it.
 
 AI Chat gives a question only the past prompts and answers that bear on
 it: an exchange that shares two words that say what it is about with the

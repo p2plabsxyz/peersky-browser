@@ -239,7 +239,7 @@ site panel by the address bar.
 AI memory is on from the start: PeerSky's AI apps keep your chats with AI on
 your computer, so you can come back to them. Turned off in Settings, AI /
 LLMs, it keeps no more, and Reset P2P Data deletes what it kept. Incognito
-windows keep none.
+windows keep none and see none of it.
 
 Share memory with my meshes is off until you turn it on, under AI memory.
 It works both ways. With it on and the AI mesh on, the devices in your
