@@ -10,7 +10,7 @@ import { clearPairedMobile, readPairedMobile } from './mobile-pairing.js'
 import { rememberPairingNonce } from './pairing-sessions.js'
 import { tabsNotOpen } from './phone-sync.js'
 import { assertCaller } from './ipc-caller.js'
-import { linkDeviceCodeFrom } from './link-device-code.js'
+import { linkDeviceCodeFrom, linkDeviceCodeKind } from './link-device-code.js'
 import { listPrivateHyperdrives } from '../protocols/private-hyperdrive-registry.js'
 import { chatTakesTransfers, getDeviceSyncSnapshot, hyperPublishProgress, stopHyperPublish } from '../protocols/hyper-handler.js'
 import { expectTook, tookAt } from './link-progress.js'
@@ -40,8 +40,9 @@ async function openTabsBeside (event, tabs, getTabs) {
 
 // Register IPC handlers for the backup & restore UI. getTabs reads every
 // window's tabs, so a phone's tab already open here is not opened again.
-// Onboarding shows this computer's code and has Paste link too.
-const ONBOARDING_CHANNELS = new Set(['backup-device-info', 'backup-read-code'])
+// Onboarding shows this computer's code and has Paste link and the link field
+// too.
+const ONBOARDING_CHANNELS = new Set(['backup-device-info', 'backup-read-code', 'backup-check-code'])
 
 // The mark each send out from here waits on, by its drive (link-progress.js).
 const sendMarks = new Map()
@@ -246,7 +247,13 @@ export function setupBackupIpc ({ getTabs } = {}) {
 
   // Paste on Link Device and onboarding (link-device-code.js).
   handle('backup-read-code', async () => {
-    return { success: true, text: linkDeviceCodeFrom(clipboard.readText()) }
+    const text = linkDeviceCodeFrom(clipboard.readText())
+    return { success: true, text, kind: linkDeviceCodeKind(text) }
+  })
+
+  // What a code or link typed or pasted into a field is, as it is typed.
+  handle('backup-check-code', async (_event, payload = {}) => {
+    return { success: true, kind: linkDeviceCodeKind(typeof payload?.text === 'string' ? payload.text : '') }
   })
 
   // Stop sending: the link stops working now, not when its time runs out.

@@ -330,6 +330,17 @@ function setSyncError (message) {
   $('ld-sync-error').textContent = message || ''
 }
 
+// Said right under the field the code or link goes in.
+function setCodeError (message) {
+  const receiving = sync.direction === 'receive'
+  $('ld-receive-input-error').textContent = receiving ? message || '' : ''
+  $('ld-send-input-error').textContent = receiving ? '' : message || ''
+}
+
+function invalidCodeText () {
+  return sync.direction === 'receive' ? 'This link is not valid.' : 'This code is not valid.'
+}
+
 function show (id, visible) {
   $(id).hidden = !visible
 }
@@ -462,7 +473,10 @@ function deviceTypeOf (code) {
 }
 
 function setDirection (direction) {
-  if (sync.direction !== direction) setSyncError('')
+  if (sync.direction !== direction) {
+    setSyncError('')
+    setCodeError('')
+  }
   sync.direction = direction
   renderSync()
 }
@@ -480,34 +494,71 @@ function toReceiveStepTwo () {
 
 $('ld-receive-input').addEventListener('focus', toReceiveStepTwo)
 
-// A code or link from Paste, the camera or the fields, whichever tab it was
-// given in: a pairing code is something to send to, a link something to get.
-function takeCode (text) {
+function clearCodeFields () {
+  $('ld-receive-input').value = ''
+  $('ld-send-input').value = ''
+}
+
+// A code or link meant for the other way is asked about, as on the phone, and
+// the switch happens only on a yes.
+function askSwitch (to) {
+  const dialog = $('ld-switch')
+  $('ld-switch-title').textContent = to === 'send'
+    ? 'Looks like you want to send from this device'
+    : 'Looks like you want to receive on this device'
+  $('ld-switch-text').textContent = to === 'send'
+    ? 'That is the other device\'s code for receiving. Switch to Send from here to send to it?'
+    : 'That is a link the other device is sending. Switch to Receive here to get it?'
+  dialog.returnValue = ''
+  dialog.showModal()
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'switch'), { once: true })
+  })
+}
+
+// A code or link from Paste, the camera or the fields: a pairing code is
+// something to send to, a link something to get. What it is comes from the
+// main process, which holds the parsers.
+async function takeCode (text) {
   const value = String(text || '').trim()
   setSyncError('')
-  if (!value) return
-  if (value.toLowerCase().startsWith('peersky-identity:')) {
+  setCodeError('')
+  if (!value || !api) return
+  const res = await api.checkCode(value).catch(() => null)
+  if (res?.kind === 'pairing') {
     if (sync.pairing && value === sync.pairing.code) {
-      setSyncError('That is this computer\'s own code. Scan it with the other device instead.')
+      setCodeError('That is this computer\'s own code. Scan it with the other device instead.')
       return
     }
+    if (sync.direction !== 'send' && !await askSwitch('send')) return
     sync.target = value
     sync.sendEnded = false
-    $('ld-send-input').value = ''
+    clearCodeFields()
     setDirection('send')
     return
   }
-  if (/^hyper:\/\//i.test(value)) {
-    $('ld-receive-input').value = ''
+  if (res?.kind === 'transfer') {
+    if (sync.direction !== 'receive' && !await askSwitch('receive')) return
+    clearCodeFields()
     sync.receiveStep = 2
     setDirection('receive')
     receive(value)
     return
   }
-  setSyncError('That is not a PeerSky code or link.')
+  setCodeError(invalidCodeText())
+}
+
+// As it is typed: text that can no longer become a code or link says so at
+// once, and the rest waits for Enter.
+async function checkTyped (input) {
+  const value = input.value
+  const res = await api?.checkCode(value).catch(() => null)
+  if (input.value !== value) return
+  setCodeError(res?.kind === 'invalid' ? invalidCodeText() : '')
 }
 
 for (const input of [$('ld-receive-input'), $('ld-send-input')]) {
+  input.addEventListener('input', () => checkTyped(input))
   input.addEventListener('paste', () => setTimeout(() => takeCode(input.value), 0))
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') takeCode(input.value)

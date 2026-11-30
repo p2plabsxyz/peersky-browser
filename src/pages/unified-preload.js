@@ -945,6 +945,7 @@ const backupAPI = {
   listDevices: () => ipcRenderer.invoke('backup-linked-devices'),
   forgetDevice: (id) => ipcRenderer.invoke('backup-forget-device', { id }),
   readCode: () => ipcRenderer.invoke('backup-read-code'),
+  checkCode: (text) => ipcRenderer.invoke('backup-check-code', { text }),
   relaunch: () => ipcRenderer.invoke('backup-relaunch'),
   onProgress: (callback) => createEventListener('backup-progress', callback)
 }
@@ -1039,6 +1040,7 @@ try {
       openExternalLink: (url) => ipcRenderer.invoke('open-external-link', url),
       getDeviceInfo: () => ipcRenderer.invoke('backup-device-info'),
       readCode: () => ipcRenderer.invoke('backup-read-code'),
+      checkCode: (text) => ipcRenderer.invoke('backup-check-code', { text }),
       onProgress: (callback) => createEventListener('backup-progress', callback)
     })
     console.log('Unified-preload: Onboarding electronAPI exposed')

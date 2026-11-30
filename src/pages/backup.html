@@ -491,7 +491,8 @@
           </div>
         </li>
       </ol>
-      <input type="text" class="ld-input" id="ld-receive-input" placeholder="hyper://..." aria-label="Link from the other device" autocomplete="off" spellcheck="false">
+      <input type="text" class="ld-input" id="ld-receive-input" placeholder="hyper://..." aria-label="Link from the other device" aria-describedby="ld-receive-input-error" autocomplete="off" spellcheck="false">
+      <p class="ld-error" id="ld-receive-input-error" role="alert"></p>
     </div>
 
     <!-- Send from here -->
@@ -571,7 +572,8 @@
           </div>
         </li>
       </ol>
-      <input type="text" class="ld-input" id="ld-send-input" placeholder="peersky-identity:..." aria-label="Code from the other device" autocomplete="off" spellcheck="false">
+      <input type="text" class="ld-input" id="ld-send-input" placeholder="peersky-identity:..." aria-label="Code from the other device" aria-describedby="ld-send-input-error" autocomplete="off" spellcheck="false">
+      <p class="ld-error" id="ld-send-input-error" role="alert"></p>
     </div>
 
     <!-- The phone said it has the send in place. -->
@@ -674,6 +676,23 @@
       <button type="button" class="ld-btn primary" id="ld-device-ok">OK</button>
     </div>
   </div>
+</dialog>
+
+<!-- A code or link meant for the other way: asked before switching, as on
+     the phone. -->
+<dialog id="ld-switch" class="ld-dialog" aria-labelledby="ld-switch-title">
+  <form method="dialog">
+    <div class="ld-dialog-head">
+      <h2 id="ld-switch-title"></h2>
+    </div>
+    <div class="ld-dialog-body">
+      <p class="ld-note" id="ld-switch-text"></p>
+      <div class="ld-buttons end">
+        <button type="submit" class="ld-btn" value="cancel">Cancel</button>
+        <button type="submit" class="ld-btn primary" value="switch">Switch</button>
+      </div>
+    </div>
+  </form>
 </dialog>
 
 <!-- After a restore: PeerSky must start again before it reads the new data. -->

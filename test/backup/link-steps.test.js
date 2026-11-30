@@ -71,4 +71,34 @@ describe('Link Device steps', function () {
     // A code that ran out is replaced, and the new one is shown again.
     expect(page).to.contain('sync.receiveStep = 1\n    loadPairing(true)')
   })
+
+  // A pairing code in Receive here switched to Send from here without a word.
+  it('asks before switching when a code or link is for the other way', async function () {
+    const html = await read('pages/backup.html')
+    expect(html).to.contain('<dialog id="ld-switch" class="ld-dialog"')
+    expect(html).to.contain('<button type="submit" class="ld-btn primary" value="switch">Switch</button>')
+    const page = await read('pages/static/js/backup.js')
+    const take = page.slice(page.indexOf('async function takeCode'), page.indexOf('async function checkTyped'))
+    expect(take).to.contain('const res = await api.checkCode(value)')
+    expect(take).to.contain("if (sync.direction !== 'send' && !await askSwitch('send')) return")
+    expect(take).to.contain("if (sync.direction !== 'receive' && !await askSwitch('receive')) return")
+    const ask = page.slice(page.indexOf('function askSwitch'), page.indexOf('async function takeCode'))
+    expect(ask).to.contain("'Looks like you want to send from this device'")
+    expect(ask).to.contain("'Looks like you want to receive on this device'")
+    expect(ask).to.contain("resolve(dialog.returnValue === 'switch')")
+  })
+
+  // He typed hyper://abcd and it was sent off, to fail a minute later.
+  it('says right at the field when a link or code is not valid, as it is typed and on Enter', async function () {
+    const html = await read('pages/backup.html')
+    expect(html).to.contain('<p class="ld-error" id="ld-receive-input-error" role="alert"></p>')
+    expect(html).to.contain('<p class="ld-error" id="ld-send-input-error" role="alert"></p>')
+    const page = await read('pages/static/js/backup.js')
+    expect(page).to.contain("return sync.direction === 'receive' ? 'This link is not valid.' : 'This code is not valid.'")
+    const take = page.slice(page.indexOf('async function takeCode'), page.indexOf('async function checkTyped'))
+    expect(take).to.contain('  setCodeError(invalidCodeText())\n}')
+    const typed = page.slice(page.indexOf('async function checkTyped'), page.indexOf("$('ld-paste').addEventListener"))
+    expect(typed).to.contain("setCodeError(res?.kind === 'invalid' ? invalidCodeText() : '')")
+    expect(typed).to.contain("input.addEventListener('input', () => checkTyped(input))")
+  })
 })
