@@ -407,12 +407,11 @@ export function start () {
     }
     restarts.push(now)
     watchPower()
-    const child = fork(WORKER, [], {
-      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      serialization: 'advanced',
-      // Without the secrets of PeerSky's own environment (child-env.js).
-      env: await workerEnv(process.env, { pass: MESH_WORKER_PASS })
-    })
+    // Without the secrets of PeerSky's own environment (child-env.js).
+    const env = await workerEnv(process.env, { pass: MESH_WORKER_PASS })
+    // Turned off while that was read: Settings found no worker to stop.
+    if (!aiOn()) throw aiOffError()
+    const child = fork(WORKER, [], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], serialization: 'advanced', env })
     worker = child
     child.stdout.on('data', (d) => log.debug(String(d).trim()))
     child.stderr.on('data', (d) => log.debug(String(d).trim()))

@@ -64,7 +64,7 @@ describe('AI programs: the environment they are started with', function () {
 
   it('is what every program under src/llm is started with', function () {
     const read = (file) => fs.readFileSync(new URL('../../src/llm/' + file, import.meta.url), 'utf8')
-    expect(read('mesh.js')).to.include('env: await workerEnv(process.env, { pass: MESH_WORKER_PASS })')
+    expect(read('mesh.js')).to.include('const env = await workerEnv(process.env, { pass: MESH_WORKER_PASS })')
     expect(read('voice/index.js')).to.include('env: await workerEnv()')
     expect(read('image/engine.js')).to.include('const env = await childEnv()')
     expect(read('image/engine.js')).to.include('return engineEnv(base)')

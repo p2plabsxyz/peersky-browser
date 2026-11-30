@@ -612,6 +612,15 @@ describe('the AI mesh in the main process', function () {
       expect((await next).code).to.equal('ERR_BAD_OUTPUT')
     })
 
+    it('starts no worker when AI is turned off while it starts', async function () {
+      const m = await loadMesh()
+      const starting = m.mesh.start()
+      m.env.settings.llm.enabled = false
+      for (const fn of m.env.aiListeners) await fn(false)
+      expect((await rejection(starting)).code).to.equal('ERR_AI_OFF')
+      expect(m.forks).to.have.length(0)
+    })
+
     it('make the pictures the worker is asked for with the engine AI Chat uses, and stop them as asked', async function () {
       const m = await loadMesh()
       await m.mesh.start()
