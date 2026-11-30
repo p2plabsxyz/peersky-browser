@@ -1143,14 +1143,16 @@ ipcMain.handle('llm-iterate-next', async (event, args) => {
   try {
     step = await entry.iterator.next()
   } catch (error) {
+    // Over either way: a page that does not return a stream that failed
+    // keeps nothing here.
+    inProgress.delete(id)
+    entry.release()
     // A stop is not an error: Stop was pressed, or the page went away. Thrown
     // from here, Electron wrote "Error occurred in handler for
     // 'llm-iterate-next': Error: Stopped" with a stack into the log each
     // time. The page is told it stopped, and hears "Stopped" as before
     // (unified-preload.js iteratorNext).
     if (!isStop(error)) throw error
-    inProgress.delete(id)
-    entry.release()
     return { done: true, stopped: true }
   }
   const { done, value } = step

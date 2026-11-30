@@ -801,6 +801,20 @@ describe('window.llm on the built-in engine', function () {
     expect(own.sender.listenerCount('did-start-navigation')).to.equal(0)
   })
 
+  it('lets go of a stream that failed even when the page never returns it, as AI Chat does', async function () {
+    const mesh = fakeMesh()
+    mesh.error = Object.assign(new Error('The other device went away'), { code: 'ERR_PEER_GONE' })
+    const { handlers } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    for (let i = 0; i < 3; i++) {
+      const { id } = await handlers['llm-chat-stream'](own, { messages })
+      expect((await rejection(readAll(handlers, own, id))).message).to.match(/^The device running this model left/)
+      expect((await rejection(handlers['llm-iterate-next'](own, { id }))).message).to.equal('Unknown Iterator')
+    }
+    expect(own.sender.listenerCount('destroyed')).to.equal(0)
+    expect(own.sender.listenerCount('did-start-navigation')).to.equal(0)
+  })
+
   it('stops a stream when its page goes elsewhere, and not for a link within the page', async function () {
     const mesh = fakeMesh()
     mesh.hang = true
