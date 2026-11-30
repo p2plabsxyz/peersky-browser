@@ -11,6 +11,7 @@ import { asksAboutPeersky, withPeerskyHelp } from './help.js'
 import { askedToMake, audioKind, picturePrompt, speechText } from '@p2plabs/peer-llm/intent'
 import { smallModel } from '@p2plabs/peer-llm/web'
 import { isOwnPeerskyPage, isPeerskyAppPage, isPeerskyPage } from '../backup/ipc-caller.js'
+import { onPageLeave } from './page-leave.js'
 
 let isInitialized = false
 let initializedModel = null // Track which model we initialized with
@@ -718,30 +719,13 @@ export function track (event, iterator, controller) {
   const owner = event?.sender
   const entry = { iterator, controller, owner, release: () => {} }
   inProgress.set(id, entry)
-  if (owner && typeof owner.once === 'function') {
-    const ondestroyed = () => {
-      if (inProgress.get(id) !== entry) return
-      inProgress.delete(id)
-      entry.release()
-      controller.abort()
-      iterator.return().catch(() => {})
-    }
-    // A page that reloads or goes elsewhere no longer reads its stream; a
-    // link to a place in the same page keeps it.
-    const onnavigate = (event, url, isInPlace, isMainFrame) => {
-      const details = event && typeof event === 'object' && 'isMainFrame' in event
-        ? event
-        : { isMainFrame, isSameDocument: isInPlace }
-      if (details.isMainFrame && !details.isSameDocument) ondestroyed()
-    }
-    owner.once('destroyed', ondestroyed)
-    owner.on?.('did-start-navigation', onnavigate)
-    // Taken off when the stream ends, or a page that chats a lot piles them up.
-    entry.release = () => {
-      owner.removeListener?.('destroyed', ondestroyed)
-      owner.removeListener?.('did-start-navigation', onnavigate)
-    }
-  }
+  // Taken off when the stream ends, or a page that chats a lot piles them up.
+  entry.release = onPageLeave(owner, () => {
+    if (inProgress.get(id) !== entry) return
+    inProgress.delete(id)
+    controller.abort()
+    iterator.return().catch(() => {})
+  })
   return { id }
 }
 

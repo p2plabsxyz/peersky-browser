@@ -1025,6 +1025,22 @@ describe('voice: the IPC channels', function () {
     expect(calls.filter((c) => c[0] === 'unlisten')).to.have.length(2)
   })
 
+  it('ends a page\'s sessions when it reloads, so the reloaded page can listen again', async function () {
+    const { calls, page, invoke } = await loadIpc()
+    const chat = page('peersky://p2p/ai-chat/')
+    const first = await invoke(chat, 'voice-listen-start')
+    await invoke(chat, 'voice-listen-start')
+    // A link within the page keeps them.
+    chat.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true })
+    expect((await rejection(invoke(chat, 'voice-listen-start'))).message).to.equal('Already listening')
+    chat.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+    expect(calls.filter((c) => c[0] === 'unlisten')).to.have.length(2)
+    expect((await rejection(invoke(chat, 'voice-listen-feed', { id: first.id, pcm: tone(0.1) }))).message).to.equal('That listening session ended')
+    expect((await invoke(chat, 'voice-listen-start')).id).to.be.a('number')
+    expect(chat.sender.listenerCount('did-start-navigation')).to.equal(1)
+    expect(chat.sender.listenerCount('destroyed')).to.equal(1)
+  })
+
   it('downloads only catalog packs, sends progress to the page, and sets up the network once', async function () {
     const { calls, page, invoke } = await loadIpc()
     const chat = page('peersky://p2p/ai-chat/')

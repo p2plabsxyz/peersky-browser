@@ -15,6 +15,7 @@ import { isPublicHttpUrl } from '@p2plabs/peer-llm/web'
 import settingsManager from '../../settings-manager.js'
 import { isPeerskyAppPage, isPeerskyPage } from '../../backup/ipc-caller.js'
 import { onlyThroughProxy, resolvesPublic } from '../search.js'
+import { onPageLeave } from '../page-leave.js'
 import { applyAiMeshSettings } from '../mesh.js'
 import { SD_RELEASE, imageModel, imageReasonText } from './catalog.js'
 import { ensureSd, findSd, sdSupport } from './binaries.js'
@@ -190,22 +191,6 @@ export function readRequest (args) {
   return { job, ...readPicture(args) }
 }
 
-// A job ends when its page closes or goes to another page.
-function watchOwner (owner, controller) {
-  if (!owner || typeof owner.once !== 'function') return () => {}
-  const stop = () => controller.abort()
-  const onnavigate = (details, url, isInPlace, isMainFrame) => {
-    const d = details && typeof details === 'object' && 'isMainFrame' in details ? details : { isMainFrame, isSameDocument: isInPlace }
-    if (d.isMainFrame && !d.isSameDocument) stop()
-  }
-  owner.once('destroyed', stop)
-  owner.on?.('did-start-navigation', onnavigate)
-  return () => {
-    owner.removeListener?.('destroyed', stop)
-    owner.removeListener?.('did-start-navigation', onnavigate)
-  }
-}
-
 /**
  * One picture engine per computer: AI Chat's pictures and the ones the AI
  * mesh worker makes for the person's other devices wait in one queue, so
@@ -257,7 +242,7 @@ async function generateFor (event, args) {
   const controller = new AbortController()
   const owner = event.sender
   jobs.set(req.job, { controller, owner })
-  const unwatch = watchOwner(owner, controller)
+  const unwatch = onPageLeave(owner, () => controller.abort())
   const tell = (data) => {
     try { if (!owner.isDestroyed?.()) owner.send('ai-image-progress', { job: req.job, ...data }) } catch {}
   }

@@ -9,6 +9,7 @@
 import { ipcMain, webContents } from 'electron'
 import settingsManager from '../../settings-manager.js'
 import { isPeerskyAppPage, isPeerskyPage } from '../../backup/ipc-caller.js'
+import { onPageLeave } from '../page-leave.js'
 import { PACKS, WHISPER_LANGUAGES, isSttChoice, isVoiceChoice, voiceById } from './catalog.js'
 import * as voice from './index.js'
 
@@ -146,10 +147,14 @@ function pageOf (event) {
   if (!page) {
     page = { streams: new Map(), sessions: new Set(), rendering: false, sampling: false, transcribing: 0 }
     pages.set(sender.id, page)
-    sender.once?.('destroyed', () => {
-      pages.delete(sender.id)
+    // A reload keeps the webContents and its id: what the page held ends
+    // there too, or the reloaded page could not listen again.
+    onPageLeave(sender, () => {
+      if (pages.get(sender.id) === page) pages.delete(sender.id)
       for (const stream of page.streams.values()) closeStream(stream)
+      page.streams.clear()
       for (const id of page.sessions) voice.stopListening(id).catch(() => {})
+      page.sessions.clear()
     })
   }
   return page
