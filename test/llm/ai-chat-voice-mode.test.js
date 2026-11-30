@@ -189,6 +189,26 @@ describe('AI Chat voice mode: more words while it thinks', function () {
   })
 })
 
+describe('AI Chat: AI turned off while voice mode is open', function () {
+  const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+
+  it('stops the microphone, voice mode, dictation and reading aloud at once', function () {
+    const off = page.slice(page.indexOf("document.addEventListener('peersky-ai-change', () => {"))
+    expect(off.startsWith("document.addEventListener('peersky-ai-change', () => {\n  if (!isAiOff()) return;\n  voiceMode.close();\n  readingAloud?.stop();\n  if (dictation) {\n    dictation.done = true;\n    dictation.mic?.stop();")).to.equal(true)
+    expect(page).to.include("import { isAiOff } from './ai-off.js';")
+  })
+
+  it('lets go of the microphone when voice mode closes', async function () {
+    const h = await opened()
+    const mic = h.mic
+    h.mode.close()
+    await settle()
+    expect(h.mode.isOpen).to.equal(false)
+    expect(mic.stopped).to.equal(true)
+    expect(h.view()).to.equal(null)
+  })
+})
+
 describe('AI Chat: a spoken question that grows', function () {
   const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
   const join = page.slice(page.indexOf('function addToQuestion(question) {'), page.indexOf('// Voice mode (voice-mode.js): over the chat'))
