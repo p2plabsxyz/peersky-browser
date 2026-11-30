@@ -1179,11 +1179,6 @@ export async function isSupported () {
   return !!settings.llm.apiKey
 }
 
-export function addPreloads (session) {
-  // This is handled by unified-preload.js in PeerSky
-  // No separate preload needed
-}
-
 export async function init () {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) throw new Error('LLM API is disabled')
