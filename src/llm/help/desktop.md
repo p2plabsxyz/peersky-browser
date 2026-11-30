@@ -100,7 +100,7 @@ Below the editor, open "Local AI", describe a new note, a change to this one or 
 
 ## PeerPad
 
-PeerPad (peersky://p2p/peerpad/) is a playground for a web page: type HTML, JavaScript and CSS and see it live. "Local AI" writes a page from a description. To share it, choose hyper:// or ipfs://, give it a "Project title" and click "Publish", then copy the link. It is not for writing notes together: that is P2PMD.
+PeerPad (peersky://p2p/peerpad/) is a playground for a web page: type HTML, JavaScript and CSS and see it live. "Local AI" writes a page from a description, changes the page you have ("make the bird bigger"), or answers a question about it. To share it, choose hyper:// or ipfs://, give it a "Project title" and click "Publish", then copy the link. It is not for writing notes together: that is P2PMD.
 
 ## PeerTunes: add and play music
 

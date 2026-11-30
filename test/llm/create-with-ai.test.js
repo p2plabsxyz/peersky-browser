@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { buildMessages, hasSlideMarks, modeFor, wantsSlides, withoutSlideMarks } from '../../src/pages/p2p/p2pmd/ai-text.js'
+import { buildMessages, chooseMode as noteMode, hasSlideMarks, modeFor, wantsSlides, withoutSlideMarks } from '../../src/pages/p2p/p2pmd/ai-text.js'
 import { combinePrompts, whenSent, waitStatus } from '../../src/pages/p2p/p2pmd/ai-run.js'
 import { createJobStore, jobsKey, stoppedText } from '../../src/pages/p2p/p2pmd/ai-job.js'
 import { memoryRecord, memoryNews } from '../../src/pages/p2p/p2pmd/ai-memory.js'
@@ -10,6 +10,8 @@ import { cleanList, menuEntries, resolveChoice, routeText, memoryInUse } from '.
 import { editScope, planEdit, hunksFor, applyHunk, undoHunks } from '../../src/pages/p2p/p2pmd/ai-edit.js'
 import { STEPS, liveCode, stepRequest } from '../../src/pages/p2p/peerpad/ai-text.js'
 import { historyRows, useBlocked } from '../../src/pages/p2p/p2pmd/ai-history.js'
+import { chooseMode as pageMode } from '../../src/pages/p2p/peerpad/ai-mode.js'
+import { planPageEdit } from '../../src/pages/p2p/peerpad/ai-edit.js'
 import { readFile } from 'node:fs/promises'
 
 // Local AI in P2PMD and PeerPad. Each app has fuller tests of its own
@@ -74,7 +76,7 @@ describe('Local AI in P2PMD and PeerPad', function () {
       expect(p2pmd).to.include('askDevices(window.llmMemory, prompt)')
       expect(p2pmd).to.include('memory = scope && !news ? null : await buildMemoryContext(prompt);')
       expect(peerpad).to.include('askDevices(window.llmMemory, prompt)')
-      expect(peerpad).to.include('memory = await buildMemoryContext(description);')
+      expect(peerpad).to.include("memory = mode === 'edit' ? null : await buildMemoryContext(description);")
       for (const page of [p2pmd, peerpad]) expect(page).to.match(/return \{ \.\.\.context, text: context\.text \+ devicesContext\(items\) \};/)
     })
 
@@ -83,6 +85,41 @@ describe('Local AI in P2PMD and PeerPad', function () {
         const [a, b] = await Promise.all(['p2pmd', 'peerpad'].map((app) => readFile(new URL(`../../src/pages/p2p/${app}/${file}`, import.meta.url), 'utf8')))
         expect(a, file).to.equal(b)
       }
+    })
+  })
+
+  // "I want bikini emoji instead of a bird", asked of a flappy bird game in
+  // PeerPad, built a whole other app: every prompt there was a new page.
+  describe('what a prompt asks of the page in PeerPad', function () {
+    const read = (path) => readFile(new URL(`../../src/pages/p2p/${path}`, import.meta.url), 'utf8')
+    // A declaration as it stands in a file: a const on its line, or a function.
+    const declared = (code, name) => new RegExp(`^(?:export )?(?:const ${name} = [^\\n]*|function ${name}\\([^)]*\\) \\{\\n[\\s\\S]*?\\n\\})`, 'm').exec(code)?.[0]
+
+    it("reads it by P2PMD's rules, the same lines as there", async function () {
+      const [notes, page] = await Promise.all([read('p2pmd/ai-text.js'), read('peerpad/ai-mode.js')])
+      for (const name of ['QUESTION_WORD', 'QUESTION_VERB', 'POLITE', 'READ_VERBS', 'READS', 'CHANGE_WORDS', 'CHANGES', 'ask', 'isQuestion']) {
+        expect(declared(notes, name), name).to.be.a('string')
+        expect(declared(page, name), name).to.equal(declared(notes, name))
+      }
+      // Rules 2 and 4 name the page and its code where P2PMD names the note
+      // and slides (ai-mode.js says how).
+      expect(declared(page, 'isEditRequest')).to.equal(declared(notes, 'isEditRequest').replace('INTO_NOTE', 'INTO_PAGE').replace('SLIDES_NAMED', 'PAGE_CHANGES').replace('to the note', 'to the page'))
+    })
+
+    it('answers a question and a read, and changes the page only when asked, as P2PMD does a note', function () {
+      const game = { html: '<section id="bird">🐦</section>', css: '#bird { font-size: 30px; }', js: 'let score = 0;' }
+      for (const prompt of ['how does the score work?', 'explain the code', 'Summarize this', 'Thanks!', 'Add a pause button', 'Fix the typo in the title', 'Make it shorter']) {
+        expect(pageMode(prompt, game), prompt).to.equal(noteMode(prompt, '# Notes'))
+      }
+      expect(pageMode('I want bikini emoji instead of a bird', game)).to.equal('edit')
+      expect(pageMode('Make a todo app', game)).to.equal('new')
+      expect(pageMode('how does the score work?', { html: '', css: '', js: '' })).to.equal('new')
+    })
+
+    it('puts in only the line the change is about', function () {
+      const game = { html: '<main>\n  <section id="bird">\n    🐦\n  </section>\n</main>', css: '#bird { font-size: 30px; }', js: 'let score = 0;' }
+      const plan = planPageEdit(game, '```html\n<main>\n    <section id="bird">\n        👙\n    </section>\n</main>\n```', 'I want bikini emoji instead of a bird')
+      expect(plan.panes).to.deep.equal({ ...game, html: game.html.replace('🐦', '👙') })
     })
   })
 
