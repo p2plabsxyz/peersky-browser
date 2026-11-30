@@ -286,6 +286,22 @@ describe('AI Chat: words on the page', function () {
       expect(/google/i.test(text), name).to.equal(false)
     }
   })
+
+  // "Open AI/LLM settings" under an error, where everything else says
+  // Settings > AI / LLMs, and a delete that spoke of "local memory".
+  it('names the AI settings as Settings does, and says plainly what Delete deletes', function () {
+    for (const name of ['ai-chat/index.html', 'ai-chat/llm-chat.js', 'ai-chat/agents-ui.js', 'ai-chat/agents.js', 'p2pmd/ai-generator.js', 'peerpad/ai-generator.js']) {
+      expect(fs.readFileSync(path.join(APP, name), 'utf8'), name).to.not.match(/AI\/LLM|local memory/)
+    }
+    const chat = fs.readFileSync(path.join(APP, 'ai-chat/llm-chat.js'), 'utf8')
+    expect(chat).to.include("const SETTINGS_WORDS = 'Settings > AI / LLMs'")
+    expect(chat).to.include("a.textContent = 'Open ' + SETTINGS_WORDS")
+    expect(fs.readFileSync(path.join(APP, 'ai-chat/agents-ui.js'), 'utf8')).to.include("el('a', 'msg-settings-link', 'Open Settings > AI / LLMs')")
+    const html = fs.readFileSync(path.join(APP, 'ai-chat/index.html'), 'utf8')
+    const dialog = /<div id="delete-modal"[^]*?<\/div>\s*<\/div>/.exec(html)[0]
+    expect(dialog).to.include('<h4>Delete this chat?</h4>')
+    expect(dialog).to.include('<p>It is deleted from this computer, with what memory kept of it.</p>')
+  })
 })
 
 // A plan or route as PeerSky sends it, with device keys.
