@@ -402,13 +402,18 @@ describe('AI Chat: a question about the person is answered from what they said o
   ]
 
   it('knows such a question, and one that only says my or I is not it', function () {
-    for (const q of ['What do you know about me?', 'What is my name?', 'Who am I?', 'Where do I live?', "What's my dog's name?", 'What am I allergic to?', 'Do you remember me?', 'Tell me about myself', 'how old am I', 'When is my birthday?', 'What’s my dog’s name?']) {
+    for (const q of ['What do you know about me?', 'What is my name?', 'Who am I?', 'Where do I live?', "What's my dog's name?", 'What am I allergic to?', 'Do you remember me?', 'Tell me about myself', 'how old am I', 'When is my birthday?', 'What’s my dog’s name?', 'What is the name of my dog?', 'Where does my sister live?', 'How old is my son?']) {
       expect(asksAboutMe(q), q).to.equal(true)
       expect(wantsMemory(q), q).to.equal(true)
     }
-    for (const q of ['What is my IP address?', 'Where do I find the settings?', 'What do I need for a cake?', 'Do you know where I can buy a kettle?', 'Who is Tim Berners-Lee?', '']) {
+    for (const q of ['What is my IP address?', 'Where do I find the settings?', 'What do I need for a cake?', 'Do you know where I can buy a kettle?', 'Who is Tim Berners-Lee?', 'Where does my code crash?', 'What is the name of this song?', '']) {
       expect(asksAboutMe(q), q).to.equal(false)
     }
+  })
+
+  it('gives the line about the dog to "what is the name of my dog?"', function () {
+    // Its words share only "name" with that line, so it got no memory.
+    expect(memoryContext(said, 'What is the name of my dog?')).to.include('- The person said: "My dog is called Biscuit')
   })
 
   it('gives everything they said of themselves to "what do you know about me?", and nothing else', function () {
