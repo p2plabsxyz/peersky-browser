@@ -475,7 +475,8 @@ describe('AI Chat: maps', function () {
 // to, and a maps link a model or a page still writes opens DuckDuckGo Maps.
 describe('AI Chat: the services an answer points to', function () {
   it('tells every answer, typed, spoken or from the web, to pick private, open services', function () {
-    expect(SERVICES).to.equal('For maps, places and directions, always point to DuckDuckGo Maps, for example: "Search for the station in DuckDuckGo Maps." For search, DuckDuckGo. ' +
+    // The example names no place, which a model copied into answers about another.
+    expect(SERVICES).to.equal('For maps, places and directions, always point to DuckDuckGo Maps, for example: "Search for it in DuckDuckGo Maps." For search, DuckDuckGo. ' +
       'Never name maps, search, chat or file services from big tech companies, not even as an example. ' +
       "For notes, chat, sharing files or music, point to PeerSky's own apps: P2PMD, PeerChat, Hyperdrive and PeerTunes.")
     const src = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
