@@ -11,7 +11,7 @@ PeerChat (peersky://p2p/peerchat/) is PeerSky's chat. Rooms are group chats, and
 1. Open PeerChat from the home page or peersky://p2p/peerchat/.
 2. Read the welcome and click "I understand".
 3. On "Welcome to PeerChat", type a "Username" (letters, numbers and spaces) and, if you like, a "Bio (optional)", then click "Get Started".
-4. You join the public room P2P Republic. You can leave it from the room list.
+4. You join the public room P2P Republic, which keeps every check on. You can leave it from the room list.
 
 To change your picture, name or bio later: the gear button ("Settings") at the top of the sidebar, then "Save".
 
@@ -19,7 +19,7 @@ To change your picture, name or bio later: the gear button ("Settings") at the t
 
 1. In PeerChat, click "+ New Room" in the sidebar.
 2. Fill in "Room name". "Upload Picture", "Description (optional)" and "Link (optional)" are optional.
-3. "Moderation" has the "Abuse filter", "Profanity & slurs" and a "Spam rate limit". They are on to start with, and you can change them.
+3. "Moderation" has the "Abuse filter", "Profanity & slurs", "Adult links", "Explicit pictures", "Violent or graphic pictures" and a "Spam rate limit". They are on to start with, and you choose which to keep.
 4. Click "Create". To invite people, click the room's name at the top of the chat and copy its "Invite Link".
 
 ## PeerChat: invite people to a room
@@ -65,7 +65,7 @@ Only the person who made a room can edit it.
 
 ## PeerChat: send a file or a picture
 
-Click "+" ("Attach file") left of the message box, or drop files onto the chat. In a group, pictures and videos are checked on your computer before they are sent, and explicit, violent or graphic ones are not sent, unless the group's creator turned that check off in Edit room.
+Click "+" ("Attach file") left of the message box, or drop files onto the chat. In a group, pictures and videos are checked on your computer before they are sent, and explicit, violent or graphic ones are not sent, unless the group's creator turned that check off in Edit room. P2P Republic keeps every check on.
 
 ## PeerChat: search
 

@@ -1,6 +1,6 @@
 # PeerSky Terms of Use
 
-Last updated: October 27, 2026
+Last updated: November 30, 2026
 
 PeerSky is a free, open source browser from P2P Labs for macOS, Windows and
 Linux, with PeerChat, P2PMD, PeerTunes, Hyperdrive and other peer-to-peer apps
@@ -22,9 +22,10 @@ objectionable content or abusive users. Do not send or post:
 ## When someone breaks them
 
 - In groups, PeerChat filters messages for abuse, slurs and adult links, and
-  refuses nude, violent or graphic pictures before they are sent, with the
-  checks the group's creator keeps on. In every chat, pictures that look
-  explicit, violent or graphic arrive hidden behind a warning.
+  refuses nude, violent or graphic pictures before they are sent. Each group's
+  creator chooses which of these checks it keeps. P2P Republic, the room
+  everyone joins first, keeps every one of them on. In every chat, pictures
+  that look explicit, violent or graphic arrive hidden behind a warning.
 - You can block anyone. They can no longer message you directly.
 - You can report anyone from inside the app. Reports go to
   contact@p2plabs.xyz and we read every one.
