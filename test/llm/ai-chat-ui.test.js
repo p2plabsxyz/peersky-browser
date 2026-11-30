@@ -279,7 +279,7 @@ describe('AI Chat: the first-time welcome', function () {
 
 describe('AI Chat: words on the page', function () {
   it('has no long dashes and names no search company', function () {
-    const files = ['index.html', 'llm-chat.js', 'attachments.js', 'files.js', 'office.js', 'zip.js', 'queue.js', 'start.js', 'model-menu.js', 'model-menu.css', 'app-welcome.js', 'web.js', 'route.js', 'repeat.js', 'voice.js', 'voice-mode.js', 'media.js', 'chats.js', 'README.md']
+    const files = ['index.html', 'llm-chat.js', 'attachments.js', 'files.js', 'office.js', 'zip.js', 'queue.js', 'start.js', 'model-menu.js', 'model-menu.css', 'app-welcome.js', 'web.js', 'route.js', 'repeat.js', 'voice.js', 'voice-mode.js', 'media.js', 'chats.js', 'file-view.js', 'README.md']
     for (const name of files) {
       const text = fs.readFileSync(path.join(APP, 'ai-chat', name), 'utf8')
       expect(text.includes('—'), name).to.equal(false)

@@ -2,7 +2,8 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import { REPEAT_NOTE, repeatCut } from '../../src/pages/p2p/ai-chat/repeat.js'
 import { RATE, SentenceFeed, downsample, levelOf, speechLang, toFloat32, toInt16 } from '../../src/pages/p2p/ai-chat/voice.js'
-import { VOICE_ANSWERS, VOICE_MAX_TOKENS, VOICE_SETUP, downloadShare, heardWords, missingForVoice, sizeText, stateText, voiceDownloadPlan, voiceSetupText } from '../../src/pages/p2p/ai-chat/voice-mode.js'
+import { VOICE_ANSWERS, VOICE_MAX_TOKENS, VOICE_SETUP, downloadShare, heardWords, missingForVoice, stateText, voiceDownloadPlan, voiceSetupText } from '../../src/pages/p2p/ai-chat/voice-mode.js'
+import { sizeText } from '../../src/pages/p2p/ai-chat/attachments.js'
 import { MAX_ITEMS, cleanMedia, fileName, overLimit, pictureCaption, seconds } from '../../src/pages/p2p/ai-chat/media.js'
 
 describe('AI Chat: an answer that keeps repeating itself', function () {

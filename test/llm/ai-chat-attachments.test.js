@@ -3,10 +3,12 @@ import { expect } from 'chai'
 import { FileProblem, problemLines } from '../../src/pages/p2p/ai-chat/files.js'
 import { FILES_WEB_RESERVE, WEB_RESERVE } from '../../src/pages/p2p/ai-chat/web.js'
 import {
-  MAX_FILE_BYTES, MAX_LOCAL_BYTES, MAX_PARTS, MAX_REMOTE_BYTES, MIN_PICTURE_SIDE, PICTURE_SIDE,
-  budgetFor, cleanName, cutText, decodeText, extensionOf, fileBlock, fileKind, fileNoteLines, messageContent, nameList,
-  passagesOf, pickPassages, pictureSide, pictureTokens, planFiles, questionTerms, scaledSize, sniff, textTokens, utf8Length
+  MAX_CHAT_THUMB_CHARS, MAX_FILE_BYTES, MAX_LOCAL_BYTES, MAX_PARTS, MAX_REMOTE_BYTES, MAX_THUMB_CHARS, MIN_PICTURE_SIDE, PICTURE_SIDE,
+  budgetFor, cleanAttached, cleanName, cutText, decodeText, extensionOf, fileBlock, fileKind, fileNoteLines, messageContent, nameList,
+  passagesOf, pickPassages, pictureSide, pictureTokens, planFiles, questionTerms, scaledSize, sizeText, sniff, textTokens, typeText,
+  utf8Length, withThumbsWithin
 } from '../../src/pages/p2p/ai-chat/attachments.js'
+import { createStore } from '../../src/pages/p2p/ai-chat/store.js'
 
 const bytes = (...list) => new Uint8Array(list.flat())
 const ascii = (text) => [...Buffer.from(text, 'latin1')]
@@ -469,5 +471,93 @@ describe('AI Chat: files that could not be attached', function () {
     expect(problemLines([new FileProblem('a.heic', 'picture-kind'), new FileProblem('b.tiff', 'picture-kind')], nameList)).to.deep.equal([
       'a.heic and b.tiff are a kind of picture AI Chat cannot open. Save them as JPEG or PNG and attach those.'
     ])
+  })
+})
+
+describe('AI Chat: previews of a question\'s files', function () {
+  const APP = new URL('../../src/pages/p2p/ai-chat/', import.meta.url)
+  const page = fs.readFileSync(new URL('llm-chat.js', APP), 'utf8')
+  const view = fs.readFileSync(new URL('file-view.js', APP), 'utf8')
+  const thumb = (n = 40) => 'data:image/jpeg;base64,' + 'A'.repeat(n)
+
+  it('says a file\'s kind and size in a word or two', function () {
+    expect([typeText('paper.pdf', 'pdf'), typeText('Notes.Docx', 'office'), typeText('Dockerfile', 'text'), typeText('photo', 'image'), typeText('a.verylongext', 'text')])
+      .to.deep.equal(['PDF', 'DOCX', 'File', 'Picture', 'File'])
+    expect([sizeText(0), sizeText(300), sizeText(12 * 1024), sizeText(3.4 * 1024 ** 2), sizeText(1.5 * 1024 ** 3)])
+      .to.deep.equal(['', '1 KB', '12 KB', '3 MB', '1.5 GB'])
+  })
+
+  it('keeps a file\'s name, kind, size and a small copy made here, and nothing a kept chat could point elsewhere', function () {
+    const files = cleanAttached([
+      { name: 'cat.png', kind: 'image', size: 2048, thumb: thumb(), items: [{ kind: 'image', dataUrl: 'data:image/png;base64,AAAA' }] },
+      { name: 'line\nbreak.txt', kind: 'text', size: -1 },
+      { name: 'far.png', kind: 'image', thumb: 'https://example.com/pixel.png' },
+      { name: 'drawn.svg', kind: 'image', thumb: 'data:image/svg+xml;base64,PHN2Zz4=' },
+      { name: 'big.png', kind: 'image', thumb: thumb(MAX_THUMB_CHARS) },
+      { name: 'odd', kind: '<b>', size: 1.5 },
+      { kind: 'text' },
+      null
+    ])
+    expect(files).to.deep.equal([
+      { name: 'cat.png', kind: 'image', size: 2048, thumb: thumb() },
+      { name: 'line break.txt', kind: 'text' },
+      { name: 'far.png', kind: 'image' },
+      { name: 'drawn.svg', kind: 'image' },
+      { name: 'big.png', kind: 'image' },
+      { name: 'odd', kind: 'file' }
+    ])
+    // One for each file with a name, in order, however many.
+    const many = Array.from({ length: 300 }, (_, i) => ({ name: `f${i}.txt`, kind: 'text' }))
+    expect(cleanAttached(many).map((f) => f.name)).to.deep.equal(many.map((f) => f.name))
+    // A question keeps only that: what was read stays in the tab.
+    expect(page).to.include('if (m._attached?.length) rec.files = cleanAttached(m._attached);')
+    expect(page).to.include('const files = cleanAttached(attached);')
+    // A question with no files has none to give what was read.
+    expect(page).to.include('msgEl._attached?.forEach((f, i) => { f.items = files[i].items; });')
+  })
+
+  it('keeps the newest small copies of a chat within its room, the older pictures by name and size', function () {
+    const big = thumb(MAX_CHAT_THUMB_CHARS / 2 - 100)
+    const chat = [
+      { role: 'user', content: 'old', files: [{ name: 'a.png', kind: 'image', size: 9, thumb: big }] },
+      { role: 'assistant', content: 'ok' },
+      { role: 'user', content: '', files: [{ name: 'b.png', kind: 'image', thumb: big }, { name: 'c.txt', kind: 'text' }] },
+      { role: 'user', content: 'new', files: [{ name: 'd.png', kind: 'image', thumb: big }] }
+    ]
+    const kept = withThumbsWithin(chat)
+    expect(kept.map((m) => (m.files || []).map((f) => [f.name, !!f.thumb]))).to.deep.equal([[['a.png', false]], [], [['b.png', true], ['c.txt', false]], [['d.png', true]]])
+    expect(kept[0].files[0]).to.deep.equal({ name: 'a.png', kind: 'image', size: 9 })
+    // The chat given is left as it was, and is given back when all fit.
+    expect(chat[0].files[0].thumb).to.equal(big)
+    const fits = chat.slice(1)
+    expect(withThumbsWithin(fits)).to.equal(fits)
+  })
+
+  it('saves a chat with its small copies within their room', async function () {
+    const saved = []
+    const store = createStore({ save: async (id, messages) => { saved.push(messages); return { ok: true } } })
+    const big = thumb(MAX_CHAT_THUMB_CHARS - 100)
+    await store.saveChat('chat1', [
+      { role: 'user', content: 'a', files: [{ name: 'a.png', kind: 'image', thumb: big }] },
+      { role: 'user', content: 'b', files: [{ name: 'b.png', kind: 'image', thumb: big }] }
+    ])
+    expect(saved[0].map((m) => !!m.files[0].thumb)).to.deep.equal([false, true])
+    expect(store.cached('chat1')).to.equal(saved[0])
+  })
+
+  it('shows a file bigger as a picture or as text, never as a page, and gives the focus back', function () {
+    expect(view).to.not.match(/innerHTML|insertAdjacentHTML|srcdoc|'(?:iframe|object|embed)'/)
+    expect(view).to.include("view = el('dialog', 'file-view')")
+    expect(view).to.include("view.setAttribute('closedby', 'any')")
+    expect(view).to.include('view.showModal()')
+    expect(view).to.include('if (opener?.isConnected) opener.focus()')
+    // A file's name and text are set as text.
+    expect(view).to.include("el('pre', 'file-view-text', text.slice(0, MAX_VIEW_TEXT))")
+    // Tab goes round inside it.
+    expect(view).to.include('stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus()')
+    expect(view).to.include('node.textContent = text')
+    // Every preview is a button with the file's name, that opens it.
+    expect(page).to.match(/open\.setAttribute\('aria-label', `Open \$\{file\.name\}`\);/)
+    expect(page).to.include("open.addEventListener('click', () => openFileView(file, open));")
   })
 })

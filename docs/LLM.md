@@ -438,6 +438,19 @@ what AI Chat remembers of other chats, until they do; the question itself is
 never left out. A long chat used to keep every old message and leave out the
 picture just sent.
 
+Each file in the message box shows as a small preview with a button to take
+it out, and so does each file a question went with: a picture as a small
+copy drawn on this computer (`files.js` `thumbOf`, at most 320 pixels on its
+longer side), any other file as an icon with its name, kind and size. A
+click opens it bigger over the chat (`file-view.js`): a picture fit to the
+window, or a file's text as the model reads it, set as text, so nothing in a
+file runs. Esc, a click outside it or Close shuts it, and the focus goes back
+to the preview. A chat keeps its files' names, kinds and sizes and its
+pictures' small copies, at most 2 MB of them a chat, the newest first
+(`attachments.js` `withThumbsWithin`). What was read of a file stays in the
+tab, so a chat opened again later shows a picture's small copy and a file's
+name and size.
+
 Under the question, one short line each says what the model did not see
 whole: "This PDF is long, so the model read the parts that best match your
 question (about 3 of 9 pages).", the files that did not fit (each named
@@ -636,8 +649,8 @@ aloud and voice mode say the same.
 ### Where AI Chat keeps chats
 
 PeerSky keeps AI Chat's chats for it, in `<userData>/ai-chat/`
-(`src/llm/chat-store.js`): every message, the draft in each chat's message
-box, the names given to chats, the pinned ones, and the pictures, audio and
+(`src/llm/chat-store.js`): every message, with its files' names and sizes and
+its pictures' small copies, the draft in each chat's message box, the names given to chats, the pinned ones, and the pictures, audio and
 maps made in them. Nothing of a chat is in the page's own storage
 (localStorage, IndexedDB), which Chromium keeps as plain files. Each file is
 encrypted with AES-256-GCM under one key, and the key (`ai-chat/key.json`) is
