@@ -23,7 +23,9 @@ history and what the person's meshes can read go with it, and so do AI
 Chat's own copy of its chats, their drafts, names, pins, pictures and audio
 (see Where AI Chat keeps chats). It asks again in
 its own row first, Cancel or Delete all, never in a dialog of its own.
-The AI mesh has a switch of its own, and stays on with AI off. New profiles
+The AI mesh has a switch of its own, left as it is with AI off, when this
+computer is out of its meshes and lends nothing (see
+[AI-Mesh.md](AI-Mesh.md)). New profiles
 have AI on, with the built-in engine and LLM Memory on. A profile that has
 AI off moves to the same once, at its first start with it (`llmBuiltinV2`),
 with the server it set up kept under Another server. A profile using

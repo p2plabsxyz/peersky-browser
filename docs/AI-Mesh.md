@@ -46,10 +46,10 @@ back. To shut a device out, or after a code got out, every device leaves and
 forgets it, and one of them creates a new mesh for the others to join.
 
 Turning the switch off disconnects this computer and keeps its meshes:
-turned on again, it joins them again. The switch is apart from Enable AI.
-With AI off and the mesh on, this computer still runs requests for the
-person's other devices if it lends, and the AI mesh section stays on the
-page so the mesh can be turned off there.
+turned on again, it joins them again. Enable AI off does the same while
+AI is off, with the switch left as it is: this computer leaves its meshes,
+lends nothing and runs no requests for the other devices, which show it as
+Offline, and it joins them again when AI is on.
 
 ## Devices
 
