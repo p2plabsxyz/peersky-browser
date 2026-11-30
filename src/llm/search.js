@@ -12,7 +12,7 @@ import { lookup as dnsLookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import {
   isPublicHttpUrl, isPublicAddress, webSearch, askedForPlace, placeFits, nominatimRequest, parseNominatim, mapTiles, duckDuckGoMapsUrl, mapsSearch,
-  oneAtATime, faviconUrl, imageDataUrl, OSM_ATTRIBUTION, OSM_COPYRIGHT_URL, MAX_ICON_BYTES, linksIn, readLink, withPages, MAX_LINKS
+  oneAtATime, inTurns, TILES_AT_ONCE, faviconUrl, imageDataUrl, OSM_ATTRIBUTION, OSM_COPYRIGHT_URL, MAX_ICON_BYTES, linksIn, readLink, withPages, MAX_LINKS
 } from '@p2plabs/peer-llm/web'
 
 export const MAX_PAGE_BYTES = 1536 * 1024
@@ -559,20 +559,6 @@ function cache (max) {
   }
 }
 
-// At most `limit` of the calls run at a time.
-async function inTurns (items, limit, fn) {
-  const out = new Array(items.length)
-  let next = 0
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++
-      out[i] = await fn(items[i], i)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return out
-}
-
 function timeout (ms) {
   return AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined
 }
@@ -654,7 +640,7 @@ export function makeWebMedia ({ fetchText, userAgent = osmUserAgent(), maxIcons 
       if (!found || !placeFits(asked, found)) return null
       const view = mapTiles(found, { width: MAP_WIDTH, height: MAP_HEIGHT })
       let problem = null
-      const drawn = await inTurns(view.tiles, 2, (t) => tile(t.url).catch((err) => { problem = err; return null }))
+      const drawn = await inTurns(view.tiles, TILES_AT_ONCE, (t) => tile(t.url).catch((err) => { problem = err; return null }))
       const shown = view.tiles.map((t, i) => drawn[i] && { left: t.left, top: t.top, src: drawn[i] }).filter(Boolean)
       if (problem) onProblem('tiles', problem)
       if (!shown.length) return linkOnly('tiles', found)
