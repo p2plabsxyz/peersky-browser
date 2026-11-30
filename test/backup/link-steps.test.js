@@ -59,4 +59,16 @@ describe('Link Device steps', function () {
     expect(sent).to.contain("const parts = ['your open pages', 'bookmarks']")
     expect(sent).to.contain("'Your private files stay on this computer.'")
   })
+
+  // He copied the code instead of letting the other device scan it, and the
+  // first step stayed undone until the second was done too.
+  it('marks the first step done once its code is copied, and shows a new code under it again', async function () {
+    const page = await read('pages/static/js/backup.js')
+    const copy = page.slice(page.indexOf("$('ld-pairing-copy').addEventListener"), page.indexOf("$('ld-sending-copy')"))
+    expect(copy).to.contain("if (await copyFrom($('ld-pairing-copy'), sync.pairing?.code, 'Code copied')) toReceiveStepTwo()")
+    const copyFrom = page.slice(page.indexOf('async function copyFrom'), page.indexOf('// This computer'))
+    expect(copyFrom).to.contain('return true')
+    // A code that ran out is replaced, and the new one is shown again.
+    expect(page).to.contain('sync.receiveStep = 1\n    loadPairing(true)')
+  })
 })

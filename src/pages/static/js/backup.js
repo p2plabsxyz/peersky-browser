@@ -79,15 +79,17 @@ async function copyText (text) {
   }
 }
 
+// True once it is copied.
 async function copyFrom (button, text, done) {
-  if (!text) return
+  if (!text) return false
   const before = button.textContent
   if (await copyText(text)) {
     button.textContent = done
     setTimeout(() => { button.textContent = before }, 1500)
-  } else {
-    setSyncError('Could not copy it. Select the text and copy it yourself.')
+    return true
   }
+  setSyncError('Could not copy it. Select the text and copy it yourself.')
+  return false
 }
 
 // This computer
@@ -468,7 +470,8 @@ function setDirection (direction) {
 $('ld-tab-receive').addEventListener('click', () => setDirection('receive'))
 $('ld-tab-send').addEventListener('click', () => setDirection('send'))
 
-// Going to scan or paste the other device's link means this code was taken.
+// Copying this code, or going to scan or paste the other device's link, means
+// this code was taken.
 function toReceiveStepTwo () {
   if (sync.direction !== 'receive' || sync.receiveStep !== 1) return
   sync.receiveStep = 2
@@ -528,7 +531,10 @@ $('ld-send-target-clear').addEventListener('click', () => {
   renderSync()
 })
 
-$('ld-pairing-copy').addEventListener('click', () => copyFrom($('ld-pairing-copy'), sync.pairing?.code, 'Code copied'))
+// Copying the code is giving it to the other device: that step is done.
+$('ld-pairing-copy').addEventListener('click', async () => {
+  if (await copyFrom($('ld-pairing-copy'), sync.pairing?.code, 'Code copied')) toReceiveStepTwo()
+})
 $('ld-sending-copy').addEventListener('click', () => copyFrom($('ld-sending-copy'), sync.sending?.address, 'Link copied'))
 
 // The camera. A desktop's webcam is fiddly, so pasting is offered beside it.
@@ -863,7 +869,11 @@ $('ld-sync').addEventListener('cancel', (event) => {
 // the other device has all of is waited on for its code check.
 setInterval(() => {
   const now = Date.now()
-  if ($('ld-sync').open && sync.pairing && now > sync.pairing.expiresAt) loadPairing(true).catch(() => {})
+  // The new code shows under the first step again, for the other device.
+  if ($('ld-sync').open && sync.pairing && now > sync.pairing.expiresAt) {
+    sync.receiveStep = 1
+    loadPairing(true).catch(() => {})
+  }
   if (sync.sending && now > sync.sending.expiresAt && sync.sending.sent < 1) {
     sync.sending = null
     sync.sendEnded = true
