@@ -22,8 +22,9 @@ objectionable content or abusive users. Do not send or post:
 ## When someone breaks them
 
 - In groups, PeerChat filters messages for abuse, slurs and adult links, and
-  refuses nude, violent or graphic pictures before they are sent. Pictures that
-  look explicit, violent or graphic arrive hidden behind a warning.
+  refuses nude, violent or graphic pictures before they are sent, with the
+  checks the group's creator keeps on. In every chat, pictures that look
+  explicit, violent or graphic arrive hidden behind a warning.
 - You can block anyone. They can no longer message you directly.
 - You can report anyone from inside the app. Reports go to
   contact@p2plabs.xyz and we read every one.

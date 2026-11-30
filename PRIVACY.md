@@ -318,8 +318,10 @@ and we collect nothing from anyone.
 
 The peer-to-peer web has no moderator. In PeerChat groups, pictures are screened
 on the computer before they are sent, text is filtered for abuse and slurs, and
-adult domains are blocked in links. These checks run on the computer, and nothing
-about them is sent to us. None of that replaces judgement about who you share a
+adult domains are blocked in links, with the checks each group's creator keeps
+on. In every chat, pictures that look explicit, violent or graphic arrive hidden
+behind a warning. These checks run on the computer, and nothing about them is
+sent to us. None of that replaces judgement about who you share a
 room key with.
 
 We do not tolerate child sexual abuse or exploitation in any form. Report it

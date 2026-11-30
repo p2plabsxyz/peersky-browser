@@ -65,7 +65,7 @@ Only the person who made a room can edit it.
 
 ## PeerChat: send a file or a picture
 
-Click "+" ("Attach file") left of the message box, or drop files onto the chat. Pictures and videos are checked on your computer before they are sent, and explicit, violent or graphic ones are not sent.
+Click "+" ("Attach file") left of the message box, or drop files onto the chat. In a group, pictures and videos are checked on your computer before they are sent, and explicit, violent or graphic ones are not sent, unless the group's creator turned that check off in Edit room.
 
 ## PeerChat: search
 
