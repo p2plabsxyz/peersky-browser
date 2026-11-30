@@ -295,6 +295,9 @@ describe('AI Chat markdown: while an answer streams', function () {
     expect(liveMarkdown('**bold*')).to.equal('**bold**')
     expect(liveMarkdown('run `npm i')).to.equal('run `npm i`')
     expect(liveMarkdown('x ~~old')).to.equal('x ~~old~~')
+    // At the start of a line too, as on the phone (markdown.mjs).
+    expect(liveMarkdown('~~gone')).to.equal('~~gone~~')
+    expect(liveMarkdown('`npm i')).to.equal('`npm i`')
     expect(liveMarkdown('**a** and *b')).to.equal('**a** and *b*')
     expect(liveMarkdown('_it')).to.equal('_it_')
   })
