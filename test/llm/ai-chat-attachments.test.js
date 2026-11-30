@@ -1,10 +1,10 @@
 import fs from 'node:fs'
 import { expect } from 'chai'
 import { FileProblem, problemLines } from '../../src/pages/p2p/ai-chat/files.js'
-import { FILES_WEB_RESERVE, WEB_RESERVE } from '../../src/pages/p2p/ai-chat/web.js'
+import { FILES_WEB_RESERVE, MIN_PAGES_TOKENS, WEB_RESERVE } from '../../src/pages/p2p/ai-chat/web.js'
 import {
   MAX_CHAT_THUMB_CHARS, MAX_FILE_BYTES, MAX_LOCAL_BYTES, MAX_PARTS, MAX_REMOTE_BYTES, MAX_THUMB_CHARS, MIN_PICTURE_SIDE, PICTURE_SIDE,
-  budgetFor, cleanAttached, cleanName, cutText, decodeText, extensionOf, fileBlock, fileKind, fileNoteLines, messageContent, nameList,
+  budgetFor, cleanAttached, cleanName, cutText, firstKept, decodeText, extensionOf, fileBlock, fileKind, fileNoteLines, messageContent, nameList,
   passagesOf, pickPassages, pictureSide, pictureTokens, planFiles, questionTerms, scaledSize, sizeText, sniff, textTokens, typeText,
   utf8Length, withThumbsWithin
 } from '../../src/pages/p2p/ai-chat/attachments.js'
@@ -134,6 +134,38 @@ describe('AI Chat: which files fit', function () {
     expect(pictureSide(50, 1000)).to.equal(MIN_PICTURE_SIDE)
     expect(scaledSize(4000, 2000, 1568)).to.deep.equal({ width: 1568, height: 784 })
     expect(scaledSize(300, 200, 1568)).to.deep.equal({ width: 300, height: 200 })
+  })
+
+  // His question in a chat of long answers: "can you create simple daily
+  // positive marathi suvichar site here?" came back as "This chat is more
+  // than the model can read at once", since a question without files sent
+  // every message of the chat.
+  it('leaves out a long chat\'s oldest messages, files or not, and keeps the question', function () {
+    const essay = 'The history of bicycles. '.repeat(330)
+    const chat = []
+    for (let i = 0; i < 6; i++) chat.push({ role: 'user', text: `Write an essay ${i}` }, { role: 'assistant', text: essay })
+    chat.push({ role: 'user', text: 'can you create simple daily positive marathi suvichar site here?' })
+    const last = chat.length - 1
+    const from = firstKept(chat, { last, contextTokens: 8192, usedTokens: 200 })
+    expect(from).to.be.above(0)
+    expect(chat[from].role).to.equal('user')
+    const kept = chat.slice(from).reduce((n, m) => n + textTokens(m.text) + 8, 0)
+    expect(kept).to.be.at.most(budgetFor({ contextTokens: 8192, usedTokens: 200 }).tokens)
+    // The newest answer stays, for a follow-up about it.
+    expect(from).to.be.at.most(last - 2)
+    // A short chat goes whole, and a longer context keeps more.
+    expect(firstKept(chat.slice(-3), { last: 2 })).to.equal(0)
+    expect(firstKept(chat, { last, contextTokens: 65536, usedTokens: 200 })).to.equal(0)
+    // A question too long for any room still goes, alone.
+    const huge = [...chat.slice(0, 2), { role: 'user', text: 'x'.repeat(40000) }]
+    expect(firstKept(huge, { last: 2 })).to.equal(2)
+    // Two questions sent before an answer both go.
+    const two = [...chat, { role: 'user', text: 'and make it blue' }]
+    expect(firstKept(two, { last, contextTokens: 8192 })).to.be.at.most(last)
+    // The search's pages keep their least.
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include('usedTokens: textTokens(system) + 8 + (search ? MIN_PAGES_TOKENS : 0)')
+    expect(MIN_PAGES_TOKENS).to.be.below(WEB_RESERVE.tokens)
   })
 
   it('leaves room for the answer and keeps a tenth back', function () {
@@ -393,7 +425,7 @@ describe('AI Chat: what the note under a question says about its files', functio
     // With the memory first, then without it; each time the oldest messages
     // go one by one, never the question's own.
     expect(build).to.include('for (const text of lean && lean !== system ? [system, lean] : [system]) {')
-    expect(build).to.include('for (let skip = 0; skip <= Math.max(0, firstFresh); skip++) {')
+    expect(build).to.include('for (let skip = start; skip <= Math.max(start, firstFresh); skip++) {')
     expect(build).to.include('request = await requestFor(text, info, all.slice(skip), fresh, search);')
     // Stops as soon as the files fit, or straight away with no files.
     expect(build).to.include('if (request.fits || !fresh.some(m => m._files?.length)) return withRoomNote(request, fresh);')

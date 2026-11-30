@@ -438,7 +438,10 @@ A question's own files come before the rest of the chat. When they do not
 fit beside it, the chat's oldest messages are left out, one at a time, then
 what AI Chat remembers of other chats, until they do; the question itself is
 never left out. A long chat used to keep every old message and leave out the
-picture just sent.
+picture just sent. A chat with no files leaves out its oldest messages too,
+from a question on, so its words fit beside the answer (`attachments.js`
+`firstKept`); the whole chat sent every time made each question after a long
+one fail with "This chat is more than the model can read at once".
 
 Each file in the message box shows as a small preview with a button to take
 it out, and so does each file a question went with: a picture as a small
