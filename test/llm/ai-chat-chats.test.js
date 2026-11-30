@@ -76,6 +76,20 @@ describe('AI Chat: switching chats in the page', function () {
     expect(page).to.not.include('localStorage.setItem(LS_DRAFT')
   })
 
+  it('lets go of the pictures and audio of messages that leave for good, not of a chat on the shelf', function () {
+    const show = page.slice(page.indexOf('function showMessages('), page.indexOf('function releaseMedia('))
+    expect(show).to.include('for (const entry of shelf.chats.values()) for (const m of entry.els || []) kept.add(m);')
+    expect(show).to.include('if (!kept.has(m)) releaseMedia(m);')
+    // Every place that changes the messages shown goes through it.
+    expect(page).to.not.include("messagesEl.innerHTML = '';")
+    expect(page.match(/showMessages\(/g)).to.have.length(5)
+    expect(page).to.include('draw = () => showMessages(kept);')
+    // A picture shown again lets go of the one before.
+    const media = page.slice(page.indexOf('async function showMedia('))
+    expect(media).to.include("msgEl.querySelector('.msg-media')?.remove();\n  releaseMedia(msgEl);")
+    expect(media).to.include('const url = URL.createObjectURL(blob);\n  msgEl._mediaUrl = url;')
+  })
+
   it('keeps an empty new chat\'s files and draft for the next new chat, never for a chat in the list', function () {
     expect(page).to.include('shelf.keep(NEW_CHAT, { files: moveFiles(pending, NEW_CHAT), draft: promptBox.value });')
     expect(page).to.include('const waiting = shelf.take(NEW_CHAT);')
