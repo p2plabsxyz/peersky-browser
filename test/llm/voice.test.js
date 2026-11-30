@@ -59,6 +59,8 @@ describe('voice: text to read out', function () {
     expect(cleanForSpeech('Alright, the user just sent hola.\nThat should do it.\n</think>\n\nHello! How can I assist you?')).to.equal('Hello! How can I assist you?')
     expect(cleanForSpeech('\n</think>\n\nAlright, the user just sent hola.\n</think>\n\nHello!')).to.equal('Hello!')
     expect(cleanForSpeech('Hello! How can I assist you?')).to.equal('Hello! How can I assist you?')
+    // A web answer's source marks are not read out as numbers.
+    expect(cleanForSpeech('Cheetahs run at 100 km/h [1][2]. They hunt by day (Source: [3], [4]).')).to.equal('Cheetahs run at 100 km/h. They hunt by day.')
     expect(out).to.include('Notes.')
     expect(out).to.include('Here is bold and it and x.')
     expect(out).to.include('Item one')

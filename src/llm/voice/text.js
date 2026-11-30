@@ -26,6 +26,9 @@ export function cleanForSpeech (text) {
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/\b(?:https?|hyper|ipfs|ipns|peersky|file):\/\/\S+/gi, '')
+    // A web answer's [n] marks, and what is left of "(Source: [2], [3])".
+    .replace(/\[\d{1,3}\]/g, '')
+    .replace(/\(\s*(?:sources?|see)?\s*:?[\s,;]*\)/gi, '')
     .replace(/<[^>\n]{1,200}>/g, ' ')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/^\s{0,3}#{1,6}\s+(.*)$/gm, '$1.')
@@ -37,6 +40,7 @@ export function cleanForSpeech (text) {
     .replace(/\$\$[\s\S]*?\$\$/g, ' ')
     .replace(EMOJI, '')
     .replace(/[ \t]+/g, ' ')
+    .replace(/ +([.,;:!?])/g, '$1')
     .replace(/ *\n */g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
