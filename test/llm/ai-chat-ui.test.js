@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AT_BOTTOM, followAfterScroll, phaseAfter, scrollsUp, whenSent } from '../../src/pages/p2p/ai-chat/queue.js'
+import { AT_BOTTOM, followAfterScroll, followList, phaseAfter, scrollsUp, whenSent } from '../../src/pages/p2p/ai-chat/queue.js'
 import { chooseModel, menuEntries, readSaved, saveChoice, storageKey } from '../../src/pages/p2p/ai-chat/model-menu.js'
 import { ANSWER_NOW, ASK_FIRST, SLOW_AFTER, SLOW_LOADING_AFTER, SLOW_NOTE, SUGGESTIONS, WARM_FOR, answersAsk, asksFirst, pickSuggestions, slowAfter, trustLine } from '../../src/pages/p2p/ai-chat/start.js'
 import { AI_CHAT_WELCOME, NO_MODEL_ACTION, SETTINGS_URL, needsModel } from '../../src/pages/p2p/ai-chat/app-welcome.js'
@@ -640,13 +640,12 @@ describe('AI Chat: the page', function () {
     expect(followAfterScroll(true, { top: 497, lastTop: 500, gap: 3 })).to.equal(false)
     // The list getting shorter under the bottom is not a scroll up.
     expect(followAfterScroll(true, { top: 450, lastTop: 500, gap: 0 })).to.equal(true)
-    expect(page).to.include('function followDown() {\n  if (follow) messagesEl.scrollTop = messagesEl.scrollHeight;')
+    expect(page).to.include("const { down: followDown, toBottom } = followList(messagesEl, { jump: document.getElementById('jump-btn') });")
     expect(page).to.include('if (sessionId === currentSessionId) followDown();')
     expect(page).to.not.include('const atBottom = ')
     // The person's own message always shows.
-    expect(page).to.include("follow = true;\n    const msgEl = addMessage('user', text, false, null, attached);")
-    expect(html).to.include('<button type="button" id="jump-btn" aria-label="Jump to latest" title="Jump to latest" hidden>')
-    expect(page).to.include("jumpBtn?.addEventListener('click', toBottom);")
+    expect(page).to.include("toBottom();\n    const msgEl = addMessage('user', text, false, null, attached);")
+    expect(html).to.include('<button type="button" id="jump-btn" class="jump-btn" aria-label="Jump to latest" title="Jump to latest" hidden>')
   })
 
   it('lets go as a scroll up starts, by wheel, trackpad, keys or finger', function () {
@@ -662,9 +661,85 @@ describe('AI Chat: the page', function () {
     // A finger moving down the screen scrolls the list up.
     expect(scrollsUp({ type: 'touch', fromY: 300, toY: 320 })).to.equal(true)
     expect(scrollsUp({ type: 'touch', fromY: 300, toY: 280 })).to.equal(false)
-    expect(page).to.include("messagesEl.addEventListener('wheel', (e) => letGo({ type: 'wheel', deltaY: e.deltaY }), { passive: true });")
-    expect(page).to.include("messagesEl.addEventListener('touchmove', (e) => {")
-    expect(page).to.include("letGo({ type: 'key', key: e.key, shiftKey: e.shiftKey, typing });")
+  })
+
+  // A list as followList sees it: where it is scrolled to, how tall it is
+  // and what it holds, with its events fired by hand.
+  function fakeList ({ height = 400, content = 2000 } = {}) {
+    const on = {}
+    const doc = { body: {}, documentElement: {}, addEventListener: (type, fn) => { on['doc:' + type] = fn } }
+    const list = {
+      ownerDocument: doc,
+      clientHeight: height,
+      scrollHeight: content,
+      shown: true,
+      top: 0,
+      get scrollTop () { return this.top },
+      // A move, the person's or the page's, comes back as a scroll event.
+      set scrollTop (value) {
+        const top = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight))
+        if (top === this.top) return
+        this.top = top
+        on.scroll?.()
+      },
+      addEventListener: (type, fn) => { on[type] = fn },
+      getClientRects () { return this.shown ? [{}] : [] },
+      contains: () => false
+    }
+    const jump = { hidden: true, addEventListener: (type, fn) => { on['jump:' + type] = fn } }
+    const scrollTo = (top) => { list.scrollTop = top }
+    return { list, jump, on, doc, scrollTo }
+  }
+
+  it('keeps a list where the person scrolled it while words come, and follows again at the bottom or with Jump to latest', function () {
+    const { list, jump, on, doc, scrollTo } = fakeList()
+    const { down, toBottom } = followList(list, { jump })
+    toBottom()
+    expect(list.scrollTop).to.equal(1600)
+    // Words and steps below: it follows.
+    list.scrollHeight = 2100
+    down()
+    expect(list.scrollTop).to.equal(1700)
+    // The wheel turns up: let go before the list has moved, so the next
+    // words cannot pull it back.
+    on.wheel({ deltaY: -40 })
+    list.scrollHeight = 2200
+    down()
+    expect(list.scrollTop).to.equal(1700)
+    scrollTo(1500)
+    for (let i = 0; i < 20; i++) {
+      list.scrollHeight += 60
+      down()
+    }
+    expect(list.scrollTop).to.equal(1500)
+    expect(jump.hidden).to.equal(false)
+    // Back at the bottom by the person's own scrolling: it follows again.
+    scrollTo(list.scrollHeight)
+    expect(jump.hidden).to.equal(true)
+    list.scrollHeight += 300
+    down()
+    expect(list.scrollTop).to.equal(list.scrollHeight - list.clientHeight)
+    // A key that scrolls up lets go too, and Jump to latest takes hold again.
+    on['doc:keydown']({ target: doc.body, key: 'PageUp' })
+    scrollTo(1000)
+    list.scrollHeight += 300
+    down()
+    expect(list.scrollTop).to.equal(1000)
+    on['jump:click']()
+    expect(list.scrollTop).to.equal(list.scrollHeight - list.clientHeight)
+    expect(jump.hidden).to.equal(true)
+  })
+
+  it('leaves a list that does not show alone when keys scroll another one', function () {
+    const { list, on, doc } = fakeList()
+    const { down, toBottom } = followList(list)
+    toBottom()
+    list.shown = false
+    on['doc:keydown']({ target: doc.body, key: 'PageUp' })
+    list.shown = true
+    list.scrollHeight += 500
+    down()
+    expect(list.scrollTop).to.equal(list.scrollHeight - list.clientHeight)
   })
 
   it('hides scroll bars in answers, which still scroll', function () {

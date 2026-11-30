@@ -700,7 +700,9 @@ shows or hides its chats and changes nothing else; "New chat" is the first
 of them. A chat is in the list as soon as it is sent, with the dot AI
 Chat's own chats have while it works. Other chats and agents can be opened
 meanwhile: it carries on, two agents can work at once, and each chat keeps
-the draft in its message box.
+the draft in its message box. As in AI Chat's own chats, the chat follows
+the steps and words down only while you are at its bottom: scroll up to
+read and it stays there, with Jump to latest to go back.
 
 **Make one.** Press the plus by "Agents" (New agent) and fill in:
 

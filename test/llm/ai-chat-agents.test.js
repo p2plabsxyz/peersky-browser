@@ -260,4 +260,21 @@ describe('AI Chat: agents in words', function () {
     // Nothing draws the answer whole again; an empty one is only cleared.
     expect(setText.match(/bubble\.replaceChildren\([^)]*\)/g)).to.deep.equal(['bubble.replaceChildren()'])
   })
+
+  // Each step, word, status and ask of a run used to move the list to its
+  // bottom, so a person scrolling up was dragged back down.
+  it('keeps an agent chat where the person scrolled it while the run goes on, as AI Chat\'s own chats', function () {
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    expect(ui).to.include('const { down: followDown, toBottom } = followList(messagesHost, { jump: jumpBtn });')
+    expect(ui).to.include("button('jump-btn', '', null, { label: 'Jump to latest' })")
+    expect(ui).to.not.match(/scrollTop\s*=/)
+    const send = body(ui, 'async function send(')
+    expect(send).to.include('onEvent(entry, step.value || {});\n      if (shownHere()) followDown();')
+    // Only the person's own message takes the list to the bottom.
+    expect(send.match(/toBottom\(\)/g)).to.have.length(1)
+    expect(body(ui, 'function onEvent(')).to.not.match(/toBottom|followDown|scrollTop|scrollIntoView/)
+    // Opening a chat shows its end, as a chat opened from the list does.
+    expect(body(ui, 'async function enter(')).to.include('toBottom();')
+    expect(fs.readFileSync(path.join(APP, 'agents.css'), 'utf8')).to.include('.ag-form { position: relative;')
+  })
 })
