@@ -8,6 +8,7 @@ import { readSealedJson, writeSealedJson } from '../backup/sealed-file.js'
 import { aiChatStore } from './chat-store-ipc.js'
 import { agentStore } from './agents/home.js'
 import { isAgentId } from './agents/store.js'
+import { meshMemoryOn } from './mesh-settings.js'
 import { isChatId } from './chat-store.js'
 import { appsAsked, meshEntries, pickMemory, rememberedLines, wantsMemory, withAppEntries } from '../pages/p2p/ai-chat/memory.js'
 
@@ -61,15 +62,6 @@ function isMemoryEnabled () {
   return !!(settingsManager.settings?.llm?.memoryEnabled)
 }
 
-// Mesh memory, a pool: with it on, the person's other devices in the AI mesh
-// that have it on too read what this computer remembers, and AI Chat here
-// reads theirs. Only with AI on, LLM Memory on, the AI mesh on and "Share
-// memory with my meshes" on: off by default. Off, it neither shares nor asks.
-export function meshMemoryOn (all = settingsManager.settings) {
-  const llm = all?.llm
-  return llm?.enabled === true && llm.memoryEnabled === true && llm.meshMemory === true && all.aiMesh?.enabled === true
-}
-
 // How far back an ask from another device looks, as AI Chat's own questions
 // do: the newest entries, and an app's own newest for a question naming it.
 const SHARED_LOOKBACK = 200
@@ -82,14 +74,14 @@ const SHARED_APP_LOOKBACK = 40
  * Read from llm.json when asked, so Clear memory clears what is shared.
  */
 export async function sharedMemory ({ query = '', limit } = {}) {
-  if (!meshMemoryOn()) return []
+  if (!meshMemoryOn(settingsManager.settings)) return []
   const question = typeof query === 'string' ? query.slice(0, 500) : ''
   const entries = (await load()).entries
   if (!Array.isArray(entries) || !entries.length) return []
   let picked = entries.slice(-SHARED_LOOKBACK)
   for (const appId of appsAsked(question)) picked = withAppEntries(picked, entries.filter((e) => e?.appId === appId).slice(-SHARED_APP_LOOKBACK))
   // Turned off while it read: nothing.
-  if (!meshMemoryOn()) return []
+  if (!meshMemoryOn(settingsManager.settings)) return []
   return pickMemory(picked, question, { limit: Number.isInteger(limit) ? limit : undefined })
 }
 
@@ -131,7 +123,7 @@ export async function agentMemory ({ question = '', chatId = '', ask = null } = 
   const entries = (await load()).entries
   let merged = entries.slice(-AGENT_LOOKBACK)
   for (const appId of appsAsked(text)) merged = withAppEntries(merged, entries.filter((e) => e?.appId === appId).slice(-AGENT_APP_LOOKBACK))
-  if (meshMemoryOn() && wantsMemory(text)) {
+  if (meshMemoryOn(settingsManager.settings) && wantsMemory(text)) {
     let timer
     const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), AGENT_DEVICES_WAIT) })
     try {

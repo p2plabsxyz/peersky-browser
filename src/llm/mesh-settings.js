@@ -81,3 +81,13 @@ export function mergeAiMesh (saved) {
   }
   return out
 }
+
+// Mesh memory, a pool: with it on, the person's other devices in the AI mesh
+// that have it on too read what this computer remembers, and AI Chat here
+// reads theirs. Only with AI on, LLM Memory on, the AI mesh on and "Share
+// memory with my meshes" on: off by default. Off, it neither shares nor asks.
+// all: the whole of the settings.
+export function meshMemoryOn (all) {
+  const llm = all?.llm
+  return llm?.enabled === true && llm.memoryEnabled === true && llm.meshMemory === true && all.aiMesh?.enabled === true
+}

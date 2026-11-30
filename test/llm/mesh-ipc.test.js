@@ -12,7 +12,7 @@ import path from 'path'
 import esmock from 'esmock'
 import sinon from 'sinon'
 import { setSealerForTests } from '../../src/backup/sealed-file.js'
-import { AI_MESH_DEFAULTS } from '../../src/llm/mesh-settings.js'
+import { AI_MESH_DEFAULTS, meshMemoryOn } from '../../src/llm/mesh-settings.js'
 
 const GiB = 1024 ** 3
 const CODE = 'aimesh1' + 'ybndrfg8ejkmcpqxot1uwisza345h769'.repeat(2).slice(0, 58)
@@ -1073,7 +1073,7 @@ describe('the AI mesh in the main process', function () {
       const on = { llm: { enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true, meshMemory: true }, aiMesh: { ...AI_MESH_DEFAULTS, enabled: true } }
       const m = await loadMesh({ settings: on })
       expect(m.mesh.workerConfig().meshMemory).to.deep.equal({ share: true })
-      expect(m.mesh.meshMemoryOn(on)).to.equal(true)
+      expect(meshMemoryOn(on)).to.equal(true)
       for (const off of [
         { ...on, llm: { ...on.llm, enabled: false } },
         { ...on, llm: { ...on.llm, memoryEnabled: false } },

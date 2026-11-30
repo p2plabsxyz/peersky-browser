@@ -20,6 +20,7 @@ import { BUSY_WHY, cleanWaiting } from './waiting.js'
 import { sdVendorDir } from './image/binaries.js'
 import { planMessages } from './plan-request.js'
 import { MESH_WORKER_PASS, workerEnv } from './child-env.js'
+import { meshMemoryOn } from './mesh-settings.js'
 
 const log = createLogger('ai-mesh')
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -309,20 +310,13 @@ function onmessage (child, msg) {
   }
 }
 
-// Mesh memory is shared only with AI on, LLM Memory on, the AI mesh on and
-// "Share memory with my meshes" on, as memory.js meshMemoryOn says too.
-export function meshMemoryOn (all = settings()) {
-  const llm = all.llm
-  return llm?.enabled === true && llm.memoryEnabled === true && llm.meshMemory === true && all.aiMesh?.enabled === true
-}
-
 // Another of the person's devices asks what this computer remembers: llm.json
 // is read now, and only while sharing is on (memory.js sharedMemory).
 async function onMemorySearch (child, msg) {
   const reply = (answer) => { if (child === worker) child.send({ type: 'memory-reply', id: msg.id, ...answer }) }
   try {
     const limit = Number.isInteger(msg.limit) && msg.limit > 0 ? Math.min(msg.limit, 16) : undefined
-    if (!meshMemoryOn()) return reply({ value: [] })
+    if (!meshMemoryOn(settings())) return reply({ value: [] })
     const { sharedMemory } = await import('./memory.js')
     reply({ value: await sharedMemory({ query: typeof msg.query === 'string' ? msg.query : '', limit }) })
   } catch (err) {
@@ -648,7 +642,7 @@ export async function aiMeshImageModels () {
  * this: with it down there is no mesh to ask.
  */
 export async function aiMeshAskMemory (question) {
-  if (!meshMemoryOn()) return { items: [], devices: [], reason: 'off' }
+  if (!meshMemoryOn(settings())) return { items: [], devices: [], reason: 'off' }
   if (!aiOn() || !worker || starting) return { items: [], devices: [] }
   return call('askMemory', { query: String(question || '').slice(0, 500) })
 }
