@@ -411,6 +411,21 @@ export function createAgentStore (dir, { now = () => Date.now(), defaults = DEFA
       return true
     }),
 
+    /**
+     * Takes lines of one chat out of what an agent remembers: those that
+     * read as one of `lines` after their date ("2026-11-30").
+     */
+    forgetLines: (id, chat, lines) => inTurn(async () => {
+      await load()
+      if (!isAgentId(id) || !index.agents[id] || !isChatId(chat) || !Array.isArray(lines)) return 0
+      const gone = new Set(lines.filter((l) => typeof l === 'string').map((l) => l.slice(10)))
+      const read = await readJson(memoryFile(id), `memory:${id}`)
+      const all = (Array.isArray(read?.lines) ? read.lines : []).filter(plain)
+      const left = all.filter((l) => !(l.chat === chat && typeof l.text === 'string' && gone.has(l.text.slice(10))))
+      if (left.length !== all.length) await writeJson(memoryFile(id), `memory:${id}`, { v: 1, lines: left })
+      return all.length - left.length
+    }),
+
     /** Forget: what an agent remembers is deleted. Its chats stay. */
     forget: (id) => inTurn(async () => {
       if (!isAgentId(id)) return false

@@ -80,7 +80,8 @@ describe('the agents\' channels', function () {
       '../../src/llm/memory.js': {
         agentMemory: async (args) => { env.memory.recalled.push({ question: args.question, chatId: args.chatId, ask: typeof args.ask }); return { lines: env.memory.lines, devices: [] } },
         keepAgentExchange: async (exchange) => { env.memory.kept.push(exchange); return true },
-        dropAgentMemory: async (args) => { env.memory.dropped.push(args); return 0 }
+        dropAgentMemory: async (args) => { env.memory.dropped.push(args); return 0 },
+        dropAgentExchanges: async (args) => { env.memory.dropped.push(args); return 0 }
       }
     }
     const ipc = await esmock.strict.p('../../src/llm/agents/ipc.js', mocks, {
@@ -225,7 +226,11 @@ describe('the agents\' channels', function () {
     const again = (await call(AI_CHAT, 'ai-agents-save', { agent: { ...saved, name: 'Renamed', ownNotes: ['Passwords', 'Diary'] } })).agent
     expect(again).to.deep.include({ id: saved.id, name: 'Renamed' })
     expect(again.ownNotes).to.deep.equal(['Reading'])
-    for (const bad of [{ agent: '../x', chat: 'chat1', text: 'Hi' }, { agent: saved.id, chat: '../../key', text: 'Hi' }, { agent: saved.id, chat: 'chat1', text: '' }, { agent: saved.id, chat: 'chat1', text: 'x'.repeat(16001) }, { agent: saved.id, chat: 'chat1' }, null]) {
+    const runs = [{ agent: '../x', chat: 'chat1', text: 'Hi' }, { agent: saved.id, chat: '../../key', text: 'Hi' }, { agent: saved.id, chat: 'chat1', text: '' }, { agent: saved.id, chat: 'chat1', text: 'x'.repeat(16001) }, { agent: saved.id, chat: 'chat1' }, null]
+    // Retry and an edit name a place in the chat, and an edit its words.
+    for (const again of [{}, { at: -1 }, { at: 1.5 }, { at: '1' }, { at: 2000 }, { at: 1, text: '' }, { at: 1, text: 'x'.repeat(16001) }, { at: 1, text: 7 }, []]) runs.push({ agent: saved.id, chat: 'chat1', again })
+    runs.push({ agent: saved.id, chat: 'chat1', resume: true, again: { at: 1 } })
+    for (const bad of runs) {
       let error = null
       await call(AI_CHAT, 'ai-agents-run', bad).catch((e) => { error = e })
       expect(error?.message, JSON.stringify(bad)?.slice(0, 60)).to.equal('Bad request')
@@ -274,6 +279,25 @@ describe('the agents\' channels', function () {
     expect(chat).to.deep.include({ pending: false, running: false })
     expect(chat.messages[1].steps.map((s) => [s.kind, s.status])).to.deep.equal([['page', 'done'], ['append', 'done'], ['tab', 'done']])
     expect((await ipc(AI_CHAT, 'ai-agents-list')).agents.find((a) => a.id === agent.id).chats.map((c) => c.id)).to.deep.equal(['chat1'])
+  })
+
+  it('ask a message again from the page: Retry with what was found, an edit with its words, and a voice message told to be short', async function () {
+    const { call: ipc, read, env } = await load({ script: ['Dune is a novel.', 'Dune is a 1965 novel by Frank Herbert.', 'Hyperion is a novel.', 'It is by Dan Simmons.'] })
+    const agent = await env.store.save({ ...READING, tools: {} })
+    await read(await ipc(AI_CHAT, 'ai-agents-run', { agent: agent.id, chat: 'chat1', text: 'What is Dune?' }))
+    const retried = await read(await ipc(AI_CHAT, 'ai-agents-run', { agent: agent.id, chat: 'chat1', again: { at: 1 } }))
+    expect(retried.done.content).to.equal('Dune is a 1965 novel by Frank Herbert.')
+    expect(env.mesh.requests[1].body.messages.at(-1).content).to.match(/^The person asks this message again: they want a better answer/)
+    const edited = await read(await ipc(AI_CHAT, 'ai-agents-run', { agent: agent.id, chat: 'chat1', again: { at: 0, text: 'What is Hyperion?' } }))
+    expect(edited.done.content).to.equal('Hyperion is a novel.')
+    const chat = await ipc(AI_CHAT, 'ai-agents-chat', { agent: agent.id, chat: 'chat1' })
+    expect(chat.messages.map((m) => m.content)).to.deep.equal(['What is Hyperion?', 'Hyperion is a novel.'])
+    // What each replaced left the person's memory.
+    expect(env.memory.dropped.map((d) => d.entries.map((e) => e.content))).to.deep.equal([['What is Dune?', 'Dune is a novel.'], ['What is Dune?', 'Dune is a 1965 novel by Frank Herbert.']])
+    // Said in voice mode: told to answer in a few sentences of speech.
+    await read(await ipc(AI_CHAT, 'ai-agents-run', { agent: agent.id, chat: 'chat1', text: 'Who wrote it?', voice: true }))
+    expect(env.mesh.requests[3].body.messages[0].content).to.match(/your answer is read to them by a voice\. Answer in one to three short sentences of plain speech, with no lists, headings, tables or code\.$/)
+    expect(env.mesh.requests[2].body.messages[0].content).to.not.include('read to them by a voice')
   })
 
   it('share an agent as an invite that carries no memory, notes, files or chats, and add one with every write on ask', async function () {

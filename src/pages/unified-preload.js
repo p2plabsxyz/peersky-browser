@@ -513,7 +513,12 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
       run: async (args) => {
         const { id: stream, run } = await ipcRenderer.invoke('ai-agents-run', {
           ...pair(args?.agent, args?.chat),
-          ...(args?.resume === true ? { resume: true } : { text: typeof args?.text === 'string' ? args.text.slice(0, 16000) : '' })
+          ...(args?.resume === true
+            ? { resume: true }
+            : args?.again && typeof args.again === 'object'
+              ? { again: { at: args.again.at, ...(typeof args.again.text === 'string' ? { text: args.again.text.slice(0, 16000) } : {}) } }
+              : { text: typeof args?.text === 'string' ? args.text.slice(0, 16000) : '' }),
+          ...(args?.voice === true ? { voice: true } : {})
         })
         const localId = iteratorId++
         iteratorMaps.set(localId, stream)

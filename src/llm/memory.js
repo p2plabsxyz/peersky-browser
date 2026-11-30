@@ -176,6 +176,17 @@ export async function dropAgentMemory ({ agentId, chatId = null } = {}) {
   return dropped
 }
 
+/**
+ * Takes out exchanges of one chat with an agent that Retry or an edit
+ * replaced, as AI Chat's own chats drop theirs (llm-memory-drop). Works
+ * with AI off.
+ */
+export async function dropAgentExchanges ({ agentId, chatId, entries = [] } = {}) {
+  const drop = isAgentId(agentId) && isChatId(chatId) ? cleanDrop({ sessionId: chatId, entries }) : null
+  if (!drop) return 0
+  return dropEntries(drop, (e) => e?.appId === AGENT_APP && e.meta?.agent === agentId)
+}
+
 // The memory holds every chat with the AI. The preload hands it to PeerSky's
 // own pages only, and this holds even if another page got hold of it.
 function assertOwnPage (event) {
@@ -376,6 +387,22 @@ ipcMain.handle('llm-memory-cleared-at', async (event, opts) => {
 // those words goes, and nothing else.
 export const DROP_LIMITS = Object.freeze({ entries: 400, content: 100_000 })
 
+// Each of `drop.entries` once, the newest that matches, of the chat
+// `drop.sessionId` and of what `mine` takes. null while llm.json is locked.
+async function dropEntries (drop, mine) {
+  const data = await load()
+  if (_locked) return null
+  let dropped = 0
+  for (const gone of drop.entries) {
+    const at = data.entries.findLastIndex((e) => mine(e) && e.sessionId === drop.sessionId && e.role === gone.role && e.content === gone.content)
+    if (at === -1) continue
+    data.entries.splice(at, 1)
+    dropped++
+  }
+  if (dropped) await save(data)
+  return dropped
+}
+
 export function cleanDrop (args) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return null
   const sessionId = typeof args.sessionId === 'string' ? args.sessionId : ''
@@ -394,20 +421,8 @@ ipcMain.handle('llm-memory-drop', async (event, args) => {
   if (incognito(event)) return { ok: false, reason: 'incognito' }
   const drop = cleanDrop(args)
   if (!drop) return { ok: false, reason: 'invalid' }
-  const data = await load()
-  if (_locked) return { ok: false, reason: 'locked' }
-  let dropped = 0
-  for (const gone of drop.entries) {
-    for (let i = data.entries.length - 1; i >= 0; i--) {
-      const e = data.entries[i]
-      if (e.appId !== 'ai-chat' || e.sessionId !== drop.sessionId || e.role !== gone.role || e.content !== gone.content) continue
-      data.entries.splice(i, 1)
-      dropped++
-      break
-    }
-  }
-  if (dropped) await save(data)
-  return { ok: true, dropped }
+  const dropped = await dropEntries(drop, (e) => e?.appId === 'ai-chat')
+  return dropped === null ? { ok: false, reason: 'locked' } : { ok: true, dropped }
 })
 
 ipcMain.handle('llm-memory-enabled', async (event) => {

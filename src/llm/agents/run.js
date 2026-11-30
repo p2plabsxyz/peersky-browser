@@ -22,7 +22,7 @@
 // No Electron here: everything it reaches is passed in, so the tests run it
 // as it is (test/llm/agent-run.test.js).
 
-import { runAgent, agentTools, agentSystem, ownNotesRule, madeNote, stepText } from '@p2plabs/peer-llm/agent'
+import { runAgent, agentTools, agentSystem, againChat, AGAIN_NOTE, ownNotesRule, madeNote, stepText } from '@p2plabs/peer-llm/agent'
 import { stepLine } from '../../pages/p2p/ai-chat/agents.js'
 
 export const RUN_LIMITS = Object.freeze({
@@ -53,6 +53,7 @@ export const WORDS = Object.freeze({
   busy: 'This chat is still working. Wait for it, or stop it.',
   noAgent: 'This agent is gone.',
   noRun: 'There is nothing to go on from.',
+  noAgain: 'That message cannot be asked again.',
   empty: 'Write a message first.'
 })
 
@@ -150,6 +151,23 @@ export function memoryLine (question, answer, date, steps = []) {
   return `${day}: the person asked "${cutWords(question, 90)}". ${did ? `You did: ${cutWords(did, 90)}. ` : ''}You answered "${cutWords(answer, 90)}"`.slice(0, 300)
 }
 
+// The exchanges of a chat from `from` on, each question with its answer,
+// as they leave it on Retry or an edit.
+function exchanges (messages, from) {
+  const out = []
+  for (let i = from; i < messages.length; i++) {
+    const m = messages[i]
+    if (m?.role === 'user') out.push({ question: String(m.content || ''), answer: '', steps: [] })
+    else if (m?.role === 'assistant' && out.length) Object.assign(out.at(-1), { answer: String(m.content || ''), steps: Array.isArray(m.steps) ? m.steps : [] })
+  }
+  return out
+}
+
+// A saved run of a message asked again by Retry.
+function askedAgain (state) {
+  return Array.isArray(state?.messages) && state.messages.some((m) => m?.role === 'user' && typeof m.content === 'string' && m.content.startsWith(AGAIN_NOTE))
+}
+
 class Queue {
   constructor () {
     this.items = []
@@ -186,7 +204,8 @@ class Queue {
  * @param {object} [deps.memory] The person's own memory (src/llm/memory.js),
  *   for an agent with "Use what PeerSky remembers about me" on:
  *   recall({ question, chatId }) -> { lines, devices } and keep({ agentId,
- *   chatId, question, answer, model }).
+ *   chatId, question, answer, model }), and drop({ agentId, chatId, entries })
+ *   for what Retry or an edit replaced.
  */
 export function createAgentRunner ({ store, chat, pickModel, web = null, notes = null, drives = null, readLink = null, friendly = (e) => e, contextLength = () => 8192, timeout = undefined, memory: personal = null, now = () => Date.now() }) {
   // Runs on their way: id -> { agentId, chatId, controller, ask }.
@@ -197,6 +216,17 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
   const pages = new Map()
 
   const busy = (agentId, chatId) => [...runs.values()].some((r) => r.agentId === agentId && r.chatId === chatId)
+
+  // What Retry or an edit replaced goes from what the agent remembers and
+  // from the person's own memory, so neither keeps an answer taken back.
+  async function forgetExchanges (agentId, chatId, list) {
+    const done = list.filter((e) => e.question.trim() && e.answer.trim())
+    if (!done.length) return
+    const day = new Date(0)
+    const lines = done.map((e) => memoryLine(e.question, e.answer, day, e.steps)).filter(Boolean)
+    if (lines.length) await store.forgetLines(agentId, chatId, lines).catch(() => {})
+    if (personal?.drop) await personal.drop({ agentId, chatId, entries: done.flatMap((e) => [{ role: 'user', content: e.question }, { role: 'assistant', content: e.answer }]) }).catch(() => {})
+  }
 
   // What an agent knows, each with its text when it could be read in time.
   async function knowledge (agent, fetchText, signal) {
@@ -240,6 +270,11 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
    * @param {string} options.chatId
    * @param {string} [options.text] The person's message.
    * @param {boolean} [options.resume] Go on from the chat's saved run.
+   * @param {{ at: number, text?: string }} [options.again] Retry on the
+   *   answer at `at` in the chat, or the question at `at` edited to `text`
+   *   (the SDK's againChat). What came after it goes, and every write asks.
+   * @param {boolean} [options.voice] Said in voice mode: the answer is read
+   *   aloud, so it is told to answer in a few sentences of plain speech.
    * @param {(url: string) => Promise<void>} [options.openTab] Opens a tab
    *   in the window that asked.
    * @param {boolean} [options.pagePdf] The page that asked reads PDFs (AI
@@ -248,7 +283,7 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
    *   comes back through pdfText().
    * @param {AbortSignal} [options.signal]
    */
-  function start ({ agentId, chatId, text = '', resume = false, openTab = null, pagePdf = false, signal = null } = {}) {
+  function start ({ agentId, chatId, text = '', resume = false, again = null, voice = false, openTab = null, pagePdf = false, signal = null } = {}) {
     const id = nextRun++
     const controller = new AbortController()
     const me = { id, agentId, chatId, controller, ask: null, pdfs: new Map(), nextPdf: 1 }
@@ -299,6 +334,9 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
       let base = kept?.model || []
       let state = null
       let question = ''
+      // Retry or an edit: the question and what was found for it, in the
+      // SDK's words (againChat), last in the model's chat.
+      let tail = null
       // What PeerSky remembers about the person, here and on their other
       // devices, for an agent that may use it, and the devices it came from.
       let told = { lines: [], devices: [] }
@@ -313,6 +351,16 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
           if (state && Array.isArray(was.memoryFrom)) told = { lines: [], devices: was.memoryFrom.filter((d) => typeof d === 'string') }
         }
         question = String([...shown].reverse().find((m) => m.role === 'user')?.content || '')
+      } else if (again) {
+        const plan = kept && againChat(kept.run && kept.run.done !== true ? kept.run.messages : kept.model, kept.messages, again.at, typeof again.text === 'string' ? again.text.slice(0, RUN_LIMITS.text) : null)
+        if (!plan) throw fail(WORDS.noAgain, 'ERR_BAD_REQUEST')
+        // What it replaces leaves memory, as in AI Chat's own chats.
+        await forgetExchanges(agentId, chatId, exchanges(shown, plan.from))
+        shown.splice(plan.from)
+        question = plan.question
+        base = plan.before
+        tail = plan.ask
+        shown.push({ role: 'user', content: question })
       } else {
         question = typeof text === 'string' ? text.trim().slice(0, RUN_LIMITS.text) : ''
         if (!question) throw fail(WORDS.empty, 'ERR_BAD_REQUEST')
@@ -353,7 +401,9 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
       const options = {
         tools,
         confirm,
-        mayRunUnasked: (tool, args, preview) => ownNotesRule(agent)(tool, args, preview),
+        // Asked again, every write asks again, also when it goes on later:
+        // what was allowed before is not done twice on its own.
+        mayRunUnasked: (tool, args, preview) => !tail && !askedAgain(state) && ownNotesRule(agent)(tool, args, preview),
         model: picked.model,
         local: picked.local === true,
         maxSteps: RUN_LIMITS.steps,
@@ -371,11 +421,11 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
           : []
         if (agent.aboutMe && personal) told = await personal.recall({ question, chatId }).catch(() => told)
         if (told.devices?.length) push({ memory: { devices: told.devices.slice(0, 4).map((d) => String(d).slice(0, 64)) } })
-        const system = agentSystem(agent, { knowledge: await knowledge(agent, fetcher?.fetchText, controller.signal), memory, remembered: told.lines, date: new Date(now()) })
+        const system = agentSystem(agent, { knowledge: await knowledge(agent, fetcher?.fetchText, controller.signal), memory, remembered: told.lines, date: new Date(now()), voice })
         const history = base.filter((m) => m.role !== 'system').slice(-RUN_LIMITS.history)
         // A cut never starts on a tool's turn: its call would be missing.
         while (history.length && history[0].role !== 'user') history.shift()
-        options.messages = [{ role: 'system', content: system }, ...history, { role: 'user', content: question }]
+        options.messages = [{ role: 'system', content: system }, ...history, ...(tail || [{ role: 'user', content: question }])]
       }
 
       // The answer on its way, as the chat keeps it: its steps so far.

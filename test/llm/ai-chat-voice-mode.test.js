@@ -190,12 +190,18 @@ describe('AI Chat voice mode: more words while it thinks', function () {
 })
 
 describe('AI Chat: AI turned off while voice mode is open', function () {
-  const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+  const read = (name) => fs.readFileSync(new URL(`../../src/pages/p2p/ai-chat/${name}`, import.meta.url), 'utf8')
+  const page = read('llm-chat.js')
 
-  it('stops the microphone, voice mode, dictation and reading aloud at once', function () {
+  it('stops the microphone, voice mode, dictation and reading aloud at once, in AI Chat\'s own chats and an agent\'s', function () {
     const off = page.slice(page.indexOf("document.addEventListener('peersky-ai-change', () => {"))
-    expect(off.startsWith("document.addEventListener('peersky-ai-change', () => {\n  if (!isAiOff()) return;\n  voiceMode.close();\n  readingAloud?.stop();\n  if (dictation) {\n    dictation.done = true;\n    dictation.mic?.stop();")).to.equal(true)
+    expect(off.startsWith("document.addEventListener('peersky-ai-change', () => {\n  if (!isAiOff()) return;\n  voiceMode.close();\n  stopReading();\n  dictation.stop();")).to.equal(true)
     expect(page).to.include("import { isAiOff } from './ai-off.js';")
+    const agents = read('agents-ui.js')
+    expect(agents).to.include("document.addEventListener('peersky-ai-change', () => {\n    if (!isAiOff()) return;\n    voiceMode.close();\n    stopReading();\n    dictation.stop();")
+    // Stopping dictation lets go of the microphone at once.
+    const stop = read('dictation.js')
+    expect(stop.slice(stop.indexOf('    stop() {'))).to.match(/^ {4}stop\(\) \{\n {6}if \(!dictation\) return;\n {6}dictation\.done = true;\n {6}dictation\.mic\?\.stop\(\);/)
   })
 
   it('lets go of the microphone when voice mode closes', async function () {

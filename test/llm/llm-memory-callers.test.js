@@ -322,7 +322,7 @@ describe('the AI memory', function () {
     const pixel = { id: 'c'.repeat(64), name: 'Pixel' }
     const on = { llm: { enabled: true, memoryEnabled: true, meshMemory: true }, aiMesh: { enabled: true } }
     const call = await loadMemory({ settings: on, ask: async () => ({ items: [{ text: 'My seat on the Pune flight is 14C', role: 'user', app: 'ai-agent', at: Date.parse('2026-11-27T08:00:00Z'), device: pixel }] }) })
-    const { agentMemory, keepAgentExchange, dropAgentMemory, sharedMemory, AGENT_APP } = call.memory
+    const { agentMemory, keepAgentExchange, dropAgentMemory, dropAgentExchanges, sharedMemory, AGENT_APP } = call.memory
     expect(AGENT_APP).to.equal('ai-agent')
     await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 'c1', role: 'user', content: 'My flight to Pune is on December 3', ts: '2026-11-26T10:00:00.000Z' })
     await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 'c1', role: 'assistant', content: 'Noted: Pune, December 3.', ts: '2026-11-26T10:00:00.000Z' })
@@ -356,6 +356,14 @@ describe('the AI memory', function () {
       expect(await keepAgentExchange({ ...bad, question: 'q', answer: 'a' })).to.equal(false)
     }
     expect(await keepAgentExchange({ agentId: 'a', chatId: 'c', question: ' ', answer: 'a' })).to.equal(false)
+
+    // Retry or an edit takes out what it replaced: those words, of that
+    // chat with that agent, once each.
+    await keepAgentExchange({ agentId: 'researcher', chatId: 'chat1', question: 'Pack a towel', answer: 'Added.' })
+    expect(await dropAgentExchanges({ agentId: 'researcher', chatId: 'chat1', entries: [{ role: 'user', content: 'Pack a towel' }, { role: 'assistant', content: 'Added.' }, { role: 'assistant', content: 'Nice.' }] })).to.equal(2)
+    expect(await dropAgentExchanges({ agentId: 'notes-helper', chatId: 'chat1', entries: [{ role: 'assistant', content: 'Got it.' }] })).to.equal(0)
+    expect(await dropAgentExchanges({ agentId: '../x', chatId: 'chat1', entries: [{ role: 'user', content: 'My hotel is the Lotus Inn' }] })).to.equal(0)
+    expect(await dropAgentExchanges({ agentId: 'researcher', chatId: 'Chat 1', entries: [{ role: 'user', content: 'My hotel is the Lotus Inn' }] })).to.equal(0)
 
     // One chat deleted takes its entries; Forget or Delete agent all of
     // that agent's; another agent's and AI Chat's stay.

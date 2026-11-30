@@ -247,9 +247,10 @@ describe('AI Chat: agents in words', function () {
     expect(enter).to.include('const id = chatId || fresh.get(agentId) || newChatId();')
     expect(enter).to.include('promptBox.value = store.draft(id);')
     expect(enter).to.not.include("promptBox.value = '';")
-    // Sent, the box of that chat is empty; refused, what was typed comes back.
+    // Sent from the box, it and that chat's draft are empty; refused, what
+    // was typed comes back. Voice mode, Retry and an edit leave the box be.
     const send = body(ui, 'async function send(')
-    expect(send).to.include("if (!resume) store.setDraft(chatId, '');")
+    expect(send).to.include("if (typeof given !== 'string') {\n    promptBox.value = '';\n    resize();\n    store.setDraft(chatId, '');\n  }")
     expect(send).to.include('if (!store.draft(chatId)) store.setDraft(chatId, text);')
   })
 

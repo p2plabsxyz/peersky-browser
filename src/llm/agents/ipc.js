@@ -7,7 +7,7 @@ import settingsManager from '../../settings-manager.js'
 import { getIncognitoSession } from '../../session.js'
 import { isPeerskyAppPage } from '../../backup/ipc-caller.js'
 import { isChatId } from '../chat-store.js'
-import { agentMemory, dropAgentMemory, keepAgentExchange } from '../memory.js'
+import { agentMemory, dropAgentExchanges, dropAgentMemory, keepAgentExchange } from '../memory.js'
 import { splitSources } from '../../pages/p2p/ai-chat/web.js'
 import { agentStore } from './home.js'
 import { LIMITS, isAgentId } from './store.js'
@@ -92,7 +92,8 @@ async function makeRuntime () {
     // The person's own memory, for an agent that may use it (memory.js).
     memory: {
       recall: ({ question, chatId }) => agentMemory({ question, chatId, ask: mesh.aiMeshAskMemory }),
-      keep: (exchange) => keepAgentExchange(exchange)
+      keep: (exchange) => keepAgentExchange(exchange),
+      drop: (exchanges) => dropAgentExchanges(exchanges)
     }
   })
   // AI turned off: every run stops, and what waits for the person is a no.
@@ -155,6 +156,15 @@ function cleanFiles (files) {
     out.push({ name: file.name.slice(0, LIMITS.fileName), text: file.text.slice(0, LIMITS.fileChars) })
   }
   return out
+}
+
+// Retry on an answer ({ at }) or an edited question ({ at, text }): where
+// in the chat, and the new words, checked. null for anything else.
+function againOf (value) {
+  if (!plain(value) || !Number.isSafeInteger(value.at) || value.at < 0 || value.at >= LIMITS.messages) return null
+  if (value.text === undefined) return { at: value.at }
+  if (typeof value.text !== 'string' || !value.text.trim() || value.text.length > RUN_LIMITS.text) return null
+  return { at: value.at, text: value.text }
 }
 
 function invite (text) {
@@ -264,7 +274,8 @@ export function setupAgentsIpc () {
     return { ok: await agentStore().renameChat(args.agent, args.chat, args.title.slice(0, LIMITS.title)) }
   })
 
-  // A message to an agent, or going on with a run that stopped short. The
+  // A message to an agent, going on with a run that stopped short, or one
+  // asked again (Retry, an edit). The
   // events are read like any of AI Chat's streams (llm-iterate-next), so
   // the run stops when its page goes away, reloads, or AI is turned off.
   ipcMain.handle('ai-agents-run', async (event, args) => {
@@ -274,15 +285,19 @@ export function setupAgentsIpc () {
     if (!builtin()) throw new Error(NOT_BUILTIN)
     if (!plain(args) || !isAgentId(args.agent) || !isChatId(args.chat)) throw new Error('Bad request')
     const resume = args.resume === true
-    if (!resume && (typeof args.text !== 'string' || !args.text.trim() || args.text.length > RUN_LIMITS.text)) throw new Error('Bad request')
+    const again = args.again === undefined ? null : againOf(args.again)
+    if (args.again !== undefined && (!again || resume)) throw new Error('Bad request')
+    if (!resume && !again && (typeof args.text !== 'string' || !args.text.trim() || args.text.length > RUN_LIMITS.text)) throw new Error('Bad request')
     const { runner, llm } = await runtime()
     const controller = new AbortController()
     const sender = event.sender
     const run = runner.start({
       agentId: args.agent,
       chatId: args.chat,
-      text: resume ? '' : args.text,
+      text: resume || again ? '' : args.text,
       resume,
+      again,
+      voice: args.voice === true,
       openTab: (url) => openTab(sender, url),
       // AI Chat reads a link's PDF with its own reader (its files.js).
       pagePdf: true,

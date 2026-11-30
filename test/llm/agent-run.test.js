@@ -8,7 +8,7 @@
 import { expect } from 'chai'
 import fs from 'fs'
 import { readLink } from '@p2plabs/peer-llm/web'
-import { DENIED } from '@p2plabs/peer-llm/agent'
+import { AGAIN_NOTE, DENIED } from '@p2plabs/peer-llm/agent'
 import * as sealedFile from '../../src/backup/sealed-file.js'
 import { createAgentStore } from '../../src/llm/agents/store.js'
 import { WORDS, canGoOn, createAgentRunner, memoryLine, settled } from '../../src/llm/agents/run.js'
@@ -587,6 +587,74 @@ describe('a message to an agent', function () {
     expect(book.notes.get('Reading')).to.equal('first\nsecond')
     expect(book.notes.get('Diary')).to.equal('private')
     expect((await store.get(a.id)).ownNotes).to.deep.equal(['Reading'])
+  })
+
+  it('Retry asks again with what it found, the answer shown and a note, and every write asks again', async function () {
+    const a = await store.save({ ...READING, ask: { writeNotes: 'own' }, ownNotes: ['Reading'] })
+    const book = notebook({ Reading: 'Dune' })
+    const first = world([call('read_page', { url: `${SITE}/mesh` }), call('append_note', { name: 'Reading', text: 'Mesh' }), 'Added mesh.'], { book })
+    await drain(first.runner.start({ agentId: a.id, chatId: 'chat1', text: `Add ${SITE}/mesh` }))
+    // "Don't ask" on its own note: the first time it added without asking.
+    expect(book.notes.get('Reading')).to.equal('Dune\nMesh')
+    const again = world([call('append_note', { name: 'Reading', text: 'Mesh networks' }), 'Added mesh networks, with a summary.'], { book })
+    const asks = []
+    const out = await drain(again.runner.start({ agentId: a.id, chatId: 'chat1', again: { at: 1 } }), (event, run) => {
+      if (!event.ask) return
+      asks.push(event.ask.preview)
+      again.runner.answer(run.id, event.ask.id, false)
+    })
+    expect(out.done.content).to.equal('Added mesh networks, with a summary.')
+    // The same write, asked this time, and nothing written on the no.
+    expect(asks.map((p) => [p.name, p.mode])).to.deep.equal([['Reading', 'append']])
+    expect(book.notes.get('Reading')).to.equal('Dune\nMesh')
+    // The model got the question, what it found, its answer, then the note.
+    const sent = again.stub.requests[0].body.messages
+    expect(sent.map((m) => m.role)).to.deep.equal(['system', 'user', 'assistant', 'tool', 'assistant', 'tool', 'assistant', 'user'])
+    expect(sent[3].content).to.include('A mesh network has no center')
+    expect(sent[6].content).to.equal('Added mesh.')
+    expect(sent[7].content).to.equal(`${AGAIN_NOTE} What you changed above is done already: do not do it again. The message:\nAdd ${SITE}/mesh`)
+    // The chat shows the question once, with the new answer in place.
+    const chat = await store.chat(a.id, 'chat1')
+    expect(chat.messages.map((m) => [m.role, m.content])).to.deep.equal([['user', `Add ${SITE}/mesh`], ['assistant', 'Added mesh networks, with a summary.']])
+    // What the first answer left in the agent's memory went with it.
+    expect((await store.memory(a.id)).map((l) => l.text)).to.deep.equal([memoryLine(`Add ${SITE}/mesh`, 'Added mesh networks, with a summary.', new Date(), out.done.steps)])
+  })
+
+  it('an edited question runs from there: what came after goes, and memory lets go of it', async function () {
+    const a = await store.save(READING)
+    const dropped = []
+    const memory = { recall: async () => ({ lines: [], devices: [] }), keep: async () => {}, drop: async (args) => { dropped.push(args) } }
+    const one = world(['Dune is a novel.', 'It was written in 1965.'], { memory })
+    await drain(one.runner.start({ agentId: a.id, chatId: 'chat1', text: 'What is Dune?' }))
+    await drain(one.runner.start({ agentId: a.id, chatId: 'chat1', text: 'When?' }))
+    const two = world(['Hyperion is a novel.'], { memory })
+    const out = await drain(two.runner.start({ agentId: a.id, chatId: 'chat1', again: { at: 0, text: 'What is Hyperion?' } }))
+    expect(out.done.content).to.equal('Hyperion is a novel.')
+    expect(two.stub.requests[0].body.messages.map((m) => m.role)).to.deep.equal(['system', 'user'])
+    expect(two.stub.requests[0].body.messages[1].content).to.equal('What is Hyperion?')
+    const chat = await store.chat(a.id, 'chat1')
+    expect(chat.messages.map((m) => m.content)).to.deep.equal(['What is Hyperion?', 'Hyperion is a novel.'])
+    expect(chat.model.map((m) => m.content)).to.not.include('When?')
+    expect(dropped).to.deep.equal([{ agentId: a.id, chatId: 'chat1', entries: [{ role: 'user', content: 'What is Dune?' }, { role: 'assistant', content: 'Dune is a novel.' }, { role: 'user', content: 'When?' }, { role: 'assistant', content: 'It was written in 1965.' }] }])
+    expect((await store.memory(a.id)).map((l) => l.text.slice(10))).to.deep.equal([': the person asked "What is Hyperion?". You answered "Hyperion is a novel."'])
+    // A later message goes on from the edited chat.
+    const three = world(['In 1989.'])
+    await drain(three.runner.start({ agentId: a.id, chatId: 'chat1', text: 'When?' }))
+    expect(three.stub.requests[0].body.messages.slice(1).map((m) => m.content)).to.deep.equal(['What is Hyperion?', 'Hyperion is a novel.', 'When?'])
+  })
+
+  it('asks again only what is there: an answer or a question with new words, in a chat it keeps', async function () {
+    const a = await store.save(READING)
+    const one = world(['Hello.'])
+    await drain(one.runner.start({ agentId: a.id, chatId: 'chat1', text: 'Hi' }))
+    for (const again of [{ at: 0 }, { at: 2 }, { at: 1, text: 'x' }, { at: 0, text: '  ' }]) {
+      const out = await drain(world(['No.']).runner.start({ agentId: a.id, chatId: 'chat1', again }))
+      expect(out.error.code).to.equal('ERR_BAD_REQUEST')
+      expect(out.error.message).to.equal(WORDS.noAgain)
+    }
+    const none = await drain(world(['No.']).runner.start({ agentId: a.id, chatId: 'chat9', again: { at: 1 } }))
+    expect(none.error.code).to.equal('ERR_BAD_REQUEST')
+    expect((await store.chat(a.id, 'chat1')).messages.map((m) => m.content)).to.deep.equal(['Hi', 'Hello.'])
   })
 
   it('passes on that a turn waits, or that the device running it went quiet, and when it waits no more', async function () {

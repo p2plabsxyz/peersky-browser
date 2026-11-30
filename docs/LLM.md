@@ -775,6 +775,19 @@ closed before the first step; Go on then asks it again.
 Nothing is done twice; a write that had begun asks again and says it may
 have happened already.
 
+**Under each message.** As in AI Chat's own chats: Copy and Edit under
+yours, Copy, Retry and Read aloud under the agent's. Edit sends your new
+words from there, and what came after goes. Retry asks for a better
+answer: the agent gets the question again with what it found the first
+time and the answer it gave, and is told you want a better one, so it
+looks again where that was thin (another search, another page) and fixes
+what was wrong. A change it made the first time is not made again on its
+own: in a message asked again, every write asks, "Don't ask" or not. What
+Retry or an edit replaced leaves its memory and LLM Memory. The microphone
+and voice mode are by its message box too: in voice mode its steps show
+under the circle, only its answer is read aloud, in a few sentences, and
+an ask closes voice mode so you answer it by hand.
+
 **Notes.** An agent's notes are your P2PMD notes. A note's name is its own
 heading (`# Reading`), in any capitals; a note with no heading goes by what
 P2PMD's list calls it. A note an agent makes is a private P2PMD note with
