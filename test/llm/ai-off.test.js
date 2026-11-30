@@ -154,6 +154,7 @@ describe('the AI switch in the main process', function () {
     const m = await loadManager({ ...OLD, llm: llm(true) })
     expect(m.syncFrom('https://example.com/')).to.equal(null)
     expect(m.syncFrom('peersky://myapps/notes/')).to.equal(null)
+    expect(m.syncFrom('peersky://MyApps/notes/')).to.equal(null)
     expect(m.syncFrom(undefined)).to.equal(null)
   })
 })

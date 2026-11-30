@@ -12,7 +12,7 @@ import { clearPersistedPermissions } from './permissions.js'
 import p2pAppRegistry from './p2p-app-registry.js'
 import { measureP2PStorage, oneAtATime } from './p2p-storage.js'
 import { removeFromP2pDataList } from './p2p-data-lists.js'
-import { isPeerskyPage } from './backup/ipc-caller.js'
+import { isOwnPeerskyPage, isPeerskyPage } from './backup/ipc-caller.js'
 import { bumpCacheEpoch } from './protocols/hyperdrive-views.js'
 import { getPagesPath } from './protocols/pages-path.js'
 import { getBrowserSession } from './session.js'
@@ -348,21 +348,10 @@ function sendToAllPages (channel, value) {
   })
 }
 
-// PeerSky's own pages, not the apps under peersky://myapps, which came from
-// somewhere else.
-function isOwnPage (url) {
-  try {
-    const { protocol, hostname } = new URL(url)
-    return protocol === 'peersky:' && hostname !== 'myapps'
-  } catch {
-    return false
-  }
-}
-
 function sendToOwnPages (channel, value) {
   webContents.getAllWebContents().forEach((wc) => {
     try {
-      if (!wc.isDestroyed() && isOwnPage(wc.getURL())) wc.send(channel, value)
+      if (!wc.isDestroyed() && isOwnPeerskyPage(wc.getURL())) wc.send(channel, value)
     } catch {}
   })
 }
@@ -559,7 +548,7 @@ class SettingsManager {
     // Whether AI is on, for PeerSky's own pages as they load (the preload
     // marks the page with it). Other pages get nothing.
     ipcMain.on('ai-enabled-sync', (event) => {
-      event.returnValue = isOwnPage(event?.senderFrame?.url) ? this.settings.llm?.enabled === true : null
+      event.returnValue = isOwnPeerskyPage(event?.senderFrame?.url) ? this.settings.llm?.enabled === true : null
     })
 
     ipcMain.on('settings-get-clock-format-sync', (event) => {
