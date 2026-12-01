@@ -8,8 +8,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_AGENTS, AGENT_STYLES } from '@p2plabs/peer-llm/agent'
 import {
-  STARTING, STYLES, SWITCHES, WORDS, ago, askWords, blankAgent, deniedNote, knowsLabel, linkOf, mayDo, memoryFromText, mergeSteps, modelLabel, modelNote, saveProblem, short, sideChats, stepLine
+  STARTING, STYLES, SWITCHES, WORDS, ago, askWords, blankAgent, deniedNote, draftKey, knowsLabel, linkOf, mayDo, memoryFromText, mergeSteps, modelLabel, modelNote, newChatDraft, saveProblem, short, sideChats, stepLine
 } from '../../src/pages/p2p/ai-chat/agents.js'
+import { isChatId } from '../../src/llm/chat-store.js'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p/ai-chat')
 
@@ -242,16 +243,39 @@ describe('AI Chat: agents in words', function () {
     const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
     expect(ui).to.include("import { store } from './store.js';")
     expect(ui).to.include("promptBox.addEventListener('input', () => { resize(); updateSend(); keepDraft(); });")
-    expect(body(ui, 'function keepDraft()')).to.include('store.setDraft(open.chatId, promptBox.value)')
+    expect(body(ui, 'function keepDraft()')).to.include('store.setDraft(draftKey(fresh, open.chatId), promptBox.value)')
     const enter = body(ui, 'async function enter(')
     expect(enter).to.include('const id = chatId || fresh.get(agentId) || newChatId();')
-    expect(enter).to.include('promptBox.value = store.draft(id);')
+    expect(enter).to.include('promptBox.value = store.draft(draftKey(fresh, id));')
     expect(enter).to.not.include("promptBox.value = '';")
     // Sent from the box, it and that chat's draft are empty; refused, what
     // was typed comes back. Voice mode, Retry and an edit leave the box be.
     const send = body(ui, 'async function send(')
-    expect(send).to.include("if (typeof given !== 'string') {\n    promptBox.value = '';\n    resize();\n    store.setDraft(chatId, '');\n  }")
-    expect(send).to.include('if (!store.draft(chatId)) store.setDraft(chatId, text);')
+    expect(send).to.include("if (typeof given !== 'string') {\n    promptBox.value = '';\n    resize();\n    store.setDraft(draftKey(fresh, chatId), '');\n  }")
+    expect(send).to.include('const key = draftKey(fresh, chatId);\n        if (!store.draft(key)) store.setDraft(key, text);')
+  })
+
+  // An agent's new chat gets a new id each time PeerSky starts: what was
+  // typed in it, kept by its old id, was not found again.
+  it('keeps the draft of an agent\'s new chat by its agent, so it is there after PeerSky starts again', function () {
+    const fresh = new Map([['researcher', 'n1'], ['a0123456789abcdef', 'n2']])
+    expect(draftKey(fresh, 'n1')).to.equal('agent-new-researcher')
+    expect(draftKey(fresh, 'n2')).to.equal('agent-new-a0123456789abcdef')
+    // A chat that was sent keeps its draft by its own id.
+    expect(draftKey(fresh, 'sent1')).to.equal('sent1')
+    // After a restart its new chat has another id, and the same key.
+    expect(draftKey(new Map([['researcher', 'other']]), 'other')).to.equal(draftKey(fresh, 'n1'))
+    // A key PeerSky keeps (src/llm/chat-store.js), whatever the agent's id,
+    // and never the one of AI Chat's own new chat.
+    for (const id of ['researcher', 'a0123456789abcdef', 'chat', 'x'.repeat(64)]) {
+      expect(isChatId(newChatDraft(id)), id).to.equal(true)
+      expect(newChatDraft(id)).to.not.equal('new-chat')
+    }
+    // Every draft the page reads or writes goes by that key, and deleting
+    // an agent clears its new chat's.
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    expect(ui.match(/store\.(setDraft|draft)\((?!draftKey\(|key\b|newChatDraft\(|chat\.id\b)/g)).to.equal(null)
+    expect(body(ui, 'function confirmDelete(')).to.include("store.setDraft(newChatDraft(agent.id), '');")
   })
 
   it('draws a streaming answer as a chat does: only what changed goes into the page', function () {

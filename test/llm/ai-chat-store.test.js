@@ -577,6 +577,29 @@ describe('AI Chat\'s page', function () {
     await none.opened
   })
 
+  // A new chat with only a draft in it, on screen as PeerSky quit: AI Chat
+  // starts a new chat in its place, and the draft was left under the old id.
+  it('brings the draft of a chat not sent yet back in the new chat AI Chat starts after a restart', async function () {
+    const sent = []
+    const store = createStore({
+      open: async () => ({ current: 'old1', drafts: { old1: 'typed before quitting' } }),
+      update: async (change) => { sent.push(change); return { ok: true } }
+    })
+    await store.open()
+    store.moveDraft('old1', 'new1')
+    expect([store.draft('old1'), store.draft('new1')]).to.deep.equal(['', 'typed before quitting'])
+    expect(sent).to.deep.equal([{ draft: ['new1', 'typed before quitting'] }, { draft: ['old1', null] }])
+    // Nothing to move, or to itself: nothing changes.
+    store.moveDraft('none', 'new2')
+    store.moveDraft('new1', 'new1')
+    expect(sent).to.have.length(2)
+    expect(store.draft('new1')).to.equal('typed before quitting')
+    // The page does it once, as it starts that new chat.
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include('if (!currentSessionId) {\n    startNewSession();')
+    expect(page).to.include('if (savedSid) store.moveDraft(savedSid, currentSessionId);\n  }\n  showDraft(loadDraft(currentSessionId));')
+  })
+
   it('keeps nothing, and breaks nothing, with no store', async function () {
     const store = createStore(null)
     await store.open()
