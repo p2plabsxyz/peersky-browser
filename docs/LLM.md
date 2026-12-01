@@ -656,7 +656,7 @@ aloud and voice mode say the same.
 An answer that holds a whole page (a doctype, `<html>` or `<body>`) in an
 `html` code block is a site, with the CSS and JavaScript files it names in
 blocks of their own (`site.js`). AI Chat shows it under the answer
-(`site-card.js`):
+(`site-card.js`), in its own chats and in an agent's alike:
 
 - a live preview, in a frame sandboxed without `allow-same-origin`, as
   PeerPad's is: an origin of its own, no PeerSky APIs, no way to the chat or
@@ -679,7 +679,12 @@ A site is at most 20 files and 512 KB, with plain paths inside it of a few
 kinds of text. It is read from the answer each time, so a chat kept and
 opened again shows it as it was; the chat keeps the links it was published
 to. A question that asks for a site tells the model to write it in one
-`index.html` (`SITE_RULES`) and lets the answer run to 4,096 tokens.
+`index.html` (`SITE_RULES`) and lets the answer run to 4,096 tokens, a
+message to an agent too (`src/llm/agents/run.js`), unless it was said in
+voice mode; an agent is also told to put the site in its answer, not in a
+note (`AGENT_SITE_RULES`). An agent chat's links are kept with the answer in its sealed
+chat file (IPC `ai-agents-chat-site`, an answer that holds a site only),
+and stay there while a run in the same chat goes on.
 
 ### Where AI Chat keeps chats
 
@@ -819,7 +824,8 @@ own: in a message asked again, every write asks, "Don't ask" or not. What
 Retry or an edit replaced leaves its memory and LLM Memory. The microphone
 and voice mode are by its message box too: in voice mode its steps show
 under the circle, only its answer is read aloud, in a few sentences, and
-an ask closes voice mode so you answer it by hand.
+an ask closes voice mode so you answer it by hand. A site in its answer
+shows as under AI Chat's own (Sites in answers).
 
 **Notes.** An agent's notes are your P2PMD notes. A note's name is its own
 heading (`# Reading`), in any capitals; a note with no heading goes by what

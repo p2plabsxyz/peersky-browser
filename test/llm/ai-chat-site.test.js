@@ -4,9 +4,8 @@ import http from 'node:http'
 import esmock from 'esmock'
 import { EventEmitter } from 'node:events'
 import {
-  MAX_SITE_BYTES, MAX_SITE_FILES, PREVIEW_CSP, SITE_RULES, asksForSite, cleanSite, siteDocument, siteFolder, siteOf, sitePath
+  MAX_SITE_BYTES, MAX_SITE_FILES, PREVIEW_CSP, SITE_RULES, asksForSite, cleanSite, siteDocument, siteFolder, siteOf, sitePath, siteRecord
 } from '../../src/pages/p2p/ai-chat/site.js'
-import { siteRecord } from '../../src/pages/p2p/ai-chat/site-card.js'
 
 const fence = (lang, text) => '```' + lang + '\n' + text + '\n```'
 const page = (body, head = '') => `<!DOCTYPE html>\n<html lang="mr">\n<head><meta charset="UTF-8"><title>दैनिक सुविचार</title>${head}</head>\n<body>${body}</body>\n</html>`
@@ -129,10 +128,24 @@ describe('AI Chat: a site in an answer', function () {
     const { Linter } = await import('eslint')
     const linter = new Linter()
     const config = { env: { browser: true, es2022: true }, parserOptions: { ecmaVersion: 'latest', sourceType: 'module' }, rules: { 'no-undef': 'error' } }
-    for (const file of ['ai-chat/llm-chat.js', 'ai-chat/site.js', 'ai-chat/site-card.js', 'peerpad/share.js']) {
+    for (const file of ['ai-chat/llm-chat.js', 'ai-chat/agents-ui.js', 'ai-chat/site.js', 'ai-chat/site-card.js', 'peerpad/share.js']) {
       const source = fs.readFileSync(new URL(`../../src/pages/p2p/${file}`, import.meta.url), 'utf8')
       expect(linter.verify(source, config).map(m => m.message), file).to.deep.equal([])
     }
+  })
+
+  it('shows the same card under an agent\'s answer, and PeerSky keeps its links with the agent\'s chat', function () {
+    const agents = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/agents-ui.js', import.meta.url), 'utf8')
+    expect(agents).to.include("import { showSite } from './site-card.js';")
+    expect(agents).to.include('onSaved: () => Promise.resolve(api.saveSite(agentId, chatId, placeOf(msg.el), msg.el._site)).catch(() => {})')
+    // Once its answer is all there, and for a kept answer that did not stop short.
+    expect(agents).to.include("if (!event.done.content) msg.setError('No answer');\n    else siteCard(msg, entry.agentId, entry.chatId);")
+    expect(agents).to.include('if (!record.stopped) siteCard(msg, agentId, id, record.site);')
+    // The card opens a site in its own window and copies a link the same way in both chats.
+    const card = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/site-card.js', import.meta.url), 'utf8')
+    expect(card).to.include("openSite = typeof window._llmBridge?.openSite === 'function' ? (site) => window._llmBridge.openSite(site) : null")
+    const preload = fs.readFileSync(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
+    expect(preload).to.include("saveSite: (agent, chat, at, site) => ipcRenderer.invoke('ai-agents-chat-site', { ...pair(agent, chat), at: Number.isSafeInteger(at) ? at : -1, site: { links: Array.isArray(site?.links) ? site.links.slice(-6).map((l) => ({ url: l?.url, title: l?.title })) : [] } }),")
   })
 
   it('shows the preview sandboxed with an origin of its own, as PeerPad does', function () {

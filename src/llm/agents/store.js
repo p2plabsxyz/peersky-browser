@@ -4,6 +4,7 @@ import path from 'path'
 import { normalizeAgent, DEFAULT_AGENTS } from '@p2plabs/peer-llm/agent'
 import { readSealedJson, writeSealedJson } from '../../backup/sealed-file.js'
 import { encrypt, decrypt, isChatId } from '../chat-store.js'
+import { siteOf, siteRecord } from '../../pages/p2p/ai-chat/site.js'
 
 // AI Chat's agents, kept by PeerSky next to the chats and sealed the same
 // way (chat-store.js): one key, locked with the system's safe storage, and
@@ -139,6 +140,16 @@ export function cleanChat (value) {
   const out = { messages, model, run }
   if (Buffer.byteLength(JSON.stringify(out), 'utf8') > LIMITS.chatBytes) return null
   return out
+}
+
+// A run keeps the chat as it was when it started: the links a site was
+// published to meanwhile, kept here, stay with an answer that still has
+// those words.
+function keepSites (messages, kept) {
+  messages.forEach((m, i) => {
+    const was = kept[i]
+    if (m.role === 'assistant' && was?.role === 'assistant' && was.site && was.content === m.content) m.site = was.site
+  })
 }
 
 function newId (bytes = 8) {
@@ -451,11 +462,30 @@ export function createAgentStore (dir, { now = () => Date.now(), defaults = DEFA
       if (!clean) return false
       // A chat id is one agent's: another agent's chat is never written over.
       for (const [other, e] of Object.entries(index.agents)) if (other !== agentId && e.chats[chatId]) return false
-      await writeJson(chatFile(chatId), `chat:${agentId}:${chatId}`, { v: 1, ...clean })
       const was = entry.chats[chatId]
+      const kept = was ? cleanChat(await readJson(chatFile(chatId), `chat:${agentId}:${chatId}`)) : null
+      if (kept) keepSites(clean.messages, kept.messages)
+      await writeJson(chatFile(chatId), `chat:${agentId}:${chatId}`, { v: 1, ...clean })
       entry.chats[chatId] = { at: now(), title: typeof title === 'string' && title ? title.slice(0, LIMITS.title) : (was?.title || '') }
       await pruneChats(entry)
       await saveIndex()
+      return true
+    }),
+
+    /**
+     * The links the site in the answer at `at` was published to (site.js
+     * siteRecord), kept with it. Only an answer that holds a site.
+     */
+    saveSite: (agentId, chatId, at, site) => inTurn(async () => {
+      await load()
+      const entry = owner(agentId, chatId)
+      const record = siteRecord(site)
+      if (!entry || !entry.chats[chatId] || !record) return false
+      const chat = cleanChat(await readJson(chatFile(chatId), `chat:${agentId}:${chatId}`))
+      const answer = Number.isSafeInteger(at) ? chat?.messages[at] : null
+      if (answer?.role !== 'assistant' || typeof answer.content !== 'string' || !siteOf(answer.content)) return false
+      answer.site = record
+      await writeJson(chatFile(chatId), `chat:${agentId}:${chatId}`, { v: 1, ...chat })
       return true
     }),
 

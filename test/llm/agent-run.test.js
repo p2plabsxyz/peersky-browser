@@ -13,6 +13,7 @@ import * as sealedFile from '../../src/backup/sealed-file.js'
 import { createAgentStore } from '../../src/llm/agents/store.js'
 import { WORDS, canGoOn, createAgentRunner, memoryLine, settled } from '../../src/llm/agents/run.js'
 import { SITE, call, drain, fakeSafeStorage, fakeWeb, notebook, onDisk, stubMesh, tmp } from './fixtures/agents/stub.js'
+import { AGENT_SITE_RULES, SITE_MAX_TOKENS, SITE_RULES } from '../../src/pages/p2p/ai-chat/site.js'
 
 const { setSealerForTests } = sealedFile
 
@@ -641,6 +642,28 @@ describe('a message to an agent', function () {
     const three = world(['In 1989.'])
     await drain(three.runner.start({ agentId: a.id, chatId: 'chat1', text: 'When?' }))
     expect(three.stub.requests[0].body.messages.slice(1).map((m) => m.content)).to.deep.equal(['What is Hyperion?', 'Hyperion is a novel.', 'When?'])
+  })
+
+  it('tells the agent how to write a site, with room for it, only when one is asked for and not out loud', async function () {
+    const a = await store.save(READING)
+    const { runner, stub } = world(['```html\n<!DOCTYPE html><html><body>Bakery</body></html>\n```', 'Fresh bread.', 'A page.', 'Two pages.', 'Three pages.'])
+    await drain(runner.start({ agentId: a.id, chatId: 'chat1', text: 'Make a simple site for my bakery' }))
+    await drain(runner.start({ agentId: a.id, chatId: 'chat1', text: 'What should the bakery sell?' }))
+    await drain(runner.start({ agentId: a.id, chatId: 'chat2', text: 'Build me a landing page', voice: true }))
+    // Retry and an edit go by the question they ask.
+    await drain(runner.start({ agentId: a.id, chatId: 'chat1', again: { at: 1 } }))
+    await drain(runner.start({ agentId: a.id, chatId: 'chat1', again: { at: 0, text: 'Write a home page for my bakery' } }))
+    const [site, plain, spoken, retried, edited] = stub.requests.map((r) => r.body)
+    expect(site.messages[0].content.endsWith(`\n\n${AGENT_SITE_RULES}`)).to.equal(true)
+    expect(site.max_tokens).to.equal(SITE_MAX_TOKENS)
+    for (const body of [plain, spoken]) {
+      expect(body.messages[0].content).to.not.include(SITE_RULES)
+      expect(body.max_tokens).to.equal(2048)
+    }
+    for (const body of [retried, edited]) {
+      expect(body.messages[0].content).to.include(SITE_RULES)
+      expect(body.max_tokens).to.equal(SITE_MAX_TOKENS)
+    }
   })
 
   it('asks again only what is there: an answer or a question with new words, in a chat it keeps', async function () {

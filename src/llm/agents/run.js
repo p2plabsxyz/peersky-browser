@@ -24,6 +24,7 @@
 
 import { runAgent, agentTools, agentSystem, againChat, AGAIN_NOTE, ownNotesRule, madeNote, stepText } from '@p2plabs/peer-llm/agent'
 import { stepLine } from '../../pages/p2p/ai-chat/agents.js'
+import { AGENT_SITE_RULES, SITE_MAX_TOKENS, asksForSite } from '../../pages/p2p/ai-chat/site.js'
 
 export const RUN_LIMITS = Object.freeze({
   // The person's message, in characters.
@@ -369,6 +370,9 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
         if (kept?.run && kept.run.done !== true) base = settled(kept.run.messages)
         shown.push({ role: 'user', content: question })
       }
+      // Asked for a site: how to write one, which AI Chat shows under the
+      // answer (site.js), and room for all of it, as in AI Chat's own chats.
+      const site = !voice && asksForSite(question)
       const title = kept?.title || cutWords(shown.find((m) => m.role === 'user')?.content || '', RUN_LIMITS.title)
       // The question is kept at once, before what can take a while (the
       // model, what the agent knows): AI Chat lists the chat now, and a page
@@ -411,7 +415,7 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
         contextLength: contextLength(),
         // As chats run: thinking off (the SDK measured agents as right and
         // twice as fast without it).
-        body: { max_tokens: RUN_LIMITS.answerTokens, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } }
+        body: { max_tokens: site ? SITE_MAX_TOKENS : RUN_LIMITS.answerTokens, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } }
       }
       if (timeout) options.timeout = timeout
       if (state) options.resume = state
@@ -421,7 +425,7 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
           : []
         if (agent.aboutMe && personal) told = await personal.recall({ question, chatId }).catch(() => told)
         if (told.devices?.length) push({ memory: { devices: told.devices.slice(0, 4).map((d) => String(d).slice(0, 64)) } })
-        const system = agentSystem(agent, { knowledge: await knowledge(agent, fetcher?.fetchText, controller.signal), memory, remembered: told.lines, date: new Date(now()), voice })
+        const system = agentSystem(agent, { knowledge: await knowledge(agent, fetcher?.fetchText, controller.signal), memory, remembered: told.lines, date: new Date(now()), voice }) + (site ? '\n\n' + AGENT_SITE_RULES : '')
         const history = base.filter((m) => m.role !== 'system').slice(-RUN_LIMITS.history)
         // A cut never starts on a tool's turn: its call would be missing.
         while (history.length && history[0].role !== 'user') history.shift()

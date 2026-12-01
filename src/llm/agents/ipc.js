@@ -9,6 +9,7 @@ import { isPeerskyAppPage } from '../../backup/ipc-caller.js'
 import { isChatId } from '../chat-store.js'
 import { agentMemory, dropAgentExchanges, dropAgentMemory, keepAgentExchange } from '../memory.js'
 import { splitSources } from '../../pages/p2p/ai-chat/web.js'
+import { siteRecord } from '../../pages/p2p/ai-chat/site.js'
 import { agentStore } from './home.js'
 import { LIMITS, isAgentId } from './store.js'
 import { RUN_LIMITS, canGoOn, createAgentRunner } from './run.js'
@@ -272,6 +273,17 @@ export function setupAgentsIpc () {
     if (why) return { ok: false, reason: why }
     if (!isAgentId(args?.agent) || !isChatId(args?.chat) || typeof args.title !== 'string') return { ok: false, reason: 'invalid' }
     return { ok: await agentStore().renameChat(args.agent, args.chat, args.title.slice(0, LIMITS.title)) }
+  })
+
+  // The links a site in an answer was published to (site-card.js), kept
+  // with that answer, as AI Chat keeps them with its own chats.
+  ipcMain.handle('ai-agents-chat-site', async (event, args) => {
+    assertAiChat(event)
+    const why = closed(event)
+    if (why) return { ok: false, reason: why }
+    const site = siteRecord(args?.site)
+    if (!isAgentId(args?.agent) || !isChatId(args?.chat) || !Number.isSafeInteger(args.at) || args.at < 0 || args.at >= LIMITS.messages || !site) return { ok: false, reason: 'invalid' }
+    return { ok: await agentStore().saveSite(args.agent, args.chat, args.at, site) }
   })
 
   // A message to an agent, going on with a run that stopped short, or one

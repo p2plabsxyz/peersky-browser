@@ -141,7 +141,7 @@ PeerTunes (peersky://p2p/peertunes/) is a music player for your own music, with 
 
 ## AI Chat: make a site (a web page)
 
-1. Ask AI Chat for one, like "make a simple site with a daily quote".
+1. Ask AI Chat or an agent for one, like "make a simple site with a daily quote".
 2. Under the answer, the site shows with a live preview.
 3. "Open in new window" opens it from this computer, at an address under localhost.
 4. "Publish" puts it on Hyper (give it a title) or IPFS, and gives the link to share.

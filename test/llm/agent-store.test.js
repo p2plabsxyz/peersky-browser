@@ -220,4 +220,41 @@ describe('the agent store', function () {
     expect((await createAgentStore(dir).get(a.id)).ownNotes).to.deep.equal(['Reading'])
     expect(await store.addOwnNote('nobody', 'Reading')).to.equal(false)
   })
+
+  it('keeps the links a site in an answer was published to, through the saves of a run that started before', async function () {
+    const store = createAgentStore(dir)
+    const a = await store.save(READING)
+    const site = '```html\n<!DOCTYPE html><html><body><h1>Bakery</h1></body></html>\n```'
+    const question = { role: 'user', content: 'Make a site for my bakery' }
+    const answer = { role: 'assistant', steps: [], content: site }
+    await store.saveChat(a.id, 'chat1', { messages: [question, answer] })
+    const link = { url: 'hyper://abc/bakery/', title: 'Bakery' }
+    expect(await store.saveSite(a.id, 'chat1', 1, { links: [link, { url: 'javascript:alert(1)' }, { url: 'https://example.com/' }] })).to.equal(true)
+    expect((await store.chat(a.id, 'chat1')).messages[1].site).to.deep.equal({ links: [link] })
+    // A run of the next message starts from the chat as it is now, and the
+    // site is published again while it runs.
+    const shown = (await store.chat(a.id, 'chat1')).messages
+    const again = { url: 'hyper://abc/bakery-2/', title: 'Bakery again' }
+    expect(await store.saveSite(a.id, 'chat1', 1, { links: [link, again] })).to.equal(true)
+    await store.saveChat(a.id, 'chat1', { messages: [...shown, { role: 'user', content: 'Thanks' }, { role: 'assistant', steps: [], content: '', stopped: 'run' }] })
+    await store.saveChat(a.id, 'chat1', { messages: [...shown, { role: 'user', content: 'Thanks' }, { role: 'assistant', steps: [], content: 'You are welcome.' }] })
+    expect((await createAgentStore(dir).chat(a.id, 'chat1')).messages.map((m) => m.site || null)).to.deep.equal([null, { links: [link, again] }, null, null])
+    // An answer asked again has other words: the links went with the old one.
+    await store.saveChat(a.id, 'chat1', { messages: [question, { role: 'assistant', steps: [], content: 'A new site.' }] })
+    expect((await store.chat(a.id, 'chat1')).messages[1].site).to.equal(undefined)
+    expect(onDisk(dir, 'hyper://abc')).to.equal(false)
+  })
+
+  it('keeps site links only on an answer that holds a site, in a chat of that agent', async function () {
+    const store = createAgentStore(dir)
+    const a = await store.save(READING)
+    const b = await store.save({ ...READING, name: 'Other' })
+    const site = { links: [{ url: 'ipfs://bafy/', title: '' }] }
+    await store.saveChat(a.id, 'chat1', { messages: [{ role: 'user', content: 'Make a site' }, { role: 'assistant', steps: [], content: 'I cannot.' }, { role: 'user', content: 'Again' }, { role: 'assistant', steps: [], content: '```html\n<html><body>Hi</body></html>\n```' }] })
+    for (const [agent, chat, at, value] of [[a.id, 'chat1', 0, site], [a.id, 'chat1', 1, site], [a.id, 'chat1', 9, site], [a.id, 'chat1', -1, site], [a.id, 'chat1', 1.5, site], [a.id, 'chat1', 3, { links: [{ url: 'file:///etc/passwd' }] }], [a.id, 'chat2', 3, site], [b.id, 'chat1', 3, site], ['nobody', 'chat1', 3, site]]) {
+      expect(await store.saveSite(agent, chat, at, value), `${agent} ${chat} ${at}`).to.equal(false)
+    }
+    expect((await store.chat(a.id, 'chat1')).messages.some((m) => m.site)).to.equal(false)
+    expect(await store.saveSite(a.id, 'chat1', 3, site)).to.equal(true)
+  })
 })

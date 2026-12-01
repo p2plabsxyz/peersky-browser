@@ -512,6 +512,8 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
       chat: (agent, chat) => ipcRenderer.invoke('ai-agents-chat', pair(agent, chat)),
       removeChat: (agent, chat) => ipcRenderer.invoke('ai-agents-chat-delete', pair(agent, chat)),
       renameChat: (agent, chat, title) => ipcRenderer.invoke('ai-agents-chat-rename', { ...pair(agent, chat), title: typeof title === 'string' ? title.slice(0, 200) : '' }),
+      // The links a site in the answer at `at` was published to.
+      saveSite: (agent, chat, at, site) => ipcRenderer.invoke('ai-agents-chat-site', { ...pair(agent, chat), at: Number.isSafeInteger(at) ? at : -1, site: { links: Array.isArray(site?.links) ? site.links.slice(-6).map((l) => ({ url: l?.url, title: l?.title })) : [] } }),
       // { id, run }: id is read with next and ended with stop.
       run: async (args) => {
         const { id: stream, run } = await ipcRenderer.invoke('ai-agents-run', {

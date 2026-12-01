@@ -20,7 +20,7 @@ const AI_CHAT = 'peersky://p2p/ai-chat/'
 const NORMAL = { name: 'normal' }
 const INCOGNITO = { name: 'incognito' }
 const CHANNELS = [
-  'ai-agents-list', 'ai-agents-save', 'ai-agents-delete', 'ai-agents-forget', 'ai-agents-chat', 'ai-agents-chat-delete', 'ai-agents-chat-rename',
+  'ai-agents-list', 'ai-agents-save', 'ai-agents-delete', 'ai-agents-forget', 'ai-agents-chat', 'ai-agents-chat-delete', 'ai-agents-chat-rename', 'ai-agents-chat-site',
   'ai-agents-run', 'ai-agents-answer', 'ai-agents-pdf', 'ai-agents-model', 'ai-agents-invite', 'ai-agents-invite-read', 'ai-agents-invite-add', 'ai-agents-draft',
   'ai-agents-sources', 'ai-agents-drive-list'
 ]
@@ -159,7 +159,7 @@ describe('the agents\' channels', function () {
     expect(error?.message).to.equal('AI is off. Turn it on in Settings > AI / LLMs.')
     expect(await call(AI_CHAT, 'ai-agents-answer', { run: 1, ask: 'call_1', allow: true })).to.equal(false)
     expect(await call(AI_CHAT, 'ai-agents-pdf', { run: 1, id: '1', text: 'words' })).to.equal(false)
-    for (const [channel, arg] of [['ai-agents-model', READING], ['ai-agents-invite', agent.id], ['ai-agents-invite-read', 'x'], ['ai-agents-invite-add', 'x'], ['ai-agents-draft', { chat: 'chat1' }], ['ai-agents-chat-rename', { agent: agent.id, chat: 'chat1', title: 'x' }]]) {
+    for (const [channel, arg] of [['ai-agents-model', READING], ['ai-agents-invite', agent.id], ['ai-agents-invite-read', 'x'], ['ai-agents-invite-add', 'x'], ['ai-agents-draft', { chat: 'chat1' }], ['ai-agents-chat-rename', { agent: agent.id, chat: 'chat1', title: 'x' }], ['ai-agents-chat-site', { agent: agent.id, chat: 'chat1', at: 1, site: { links: [{ url: 'hyper://abc/' }] } }]]) {
       expect(await call(AI_CHAT, channel, arg), channel).to.deep.equal({ ok: false, reason: 'ai_off' })
     }
     expect(await call(AI_CHAT, 'ai-agents-sources')).to.deep.equal({ notes: [], drives: [] })
@@ -298,6 +298,24 @@ describe('the agents\' channels', function () {
     await read(await ipc(AI_CHAT, 'ai-agents-run', { agent: agent.id, chat: 'chat1', text: 'Who wrote it?', voice: true }))
     expect(env.mesh.requests[3].body.messages[0].content).to.match(/your answer is read to them by a voice\. Answer in one to three short sentences of plain speech, with no lists, headings, tables or code\.$/)
     expect(env.mesh.requests[2].body.messages[0].content).to.not.include('read to them by a voice')
+  })
+
+  it('keep the links a site an agent made was published to, with its answer, and only that', async function () {
+    const page = '```html\n<!DOCTYPE html><html><body><h1>Bakery</h1></body></html>\n```'
+    const { call: ipc, read, env } = await load({ script: [page, 'Fresh bread.'] })
+    const agent = await env.store.save({ ...READING, tools: {} })
+    await read(await ipc(AI_CHAT, 'ai-agents-run', { agent: agent.id, chat: 'chat1', text: 'Make a site for my bakery' }))
+    const link = { url: 'hyper://abc/bakery/', title: 'Bakery' }
+    for (const bad of [{ at: 0 }, { at: 5 }, { at: -1 }, { at: '1' }, { at: 1, site: { links: [{ url: 'https://example.com/' }] } }, { at: 1, site: 'x' }, { at: 1, chat: '../x' }, { at: 1, agent: 'Nobody!' }]) {
+      const reply = await ipc(AI_CHAT, 'ai-agents-chat-site', { agent: agent.id, chat: 'chat1', site: { links: [link] }, ...bad })
+      expect(reply.ok, JSON.stringify(bad)).to.equal(false)
+    }
+    expect(await ipc(AI_CHAT, 'ai-agents-chat-site', { agent: agent.id, chat: 'chat1', at: 1, site: { links: [link] } })).to.deep.equal({ ok: true })
+    await read(await ipc(AI_CHAT, 'ai-agents-run', { agent: agent.id, chat: 'chat1', text: 'What should it sell?' }))
+    const chat = await ipc(AI_CHAT, 'ai-agents-chat', { agent: agent.id, chat: 'chat1' })
+    expect(chat.messages.map((m) => m.site || null)).to.deep.equal([null, { links: [link] }, null, null])
+    // Not in an incognito window.
+    expect(await ipc(AI_CHAT, 'ai-agents-chat-site', { agent: agent.id, chat: 'chat1', at: 1, site: { links: [link] } }, { session: INCOGNITO })).to.deep.equal({ ok: false, reason: 'incognito' })
   })
 
   it('share an agent as an invite that carries no memory, notes, files or chats, and add one with every write on ask', async function () {
