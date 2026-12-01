@@ -45,6 +45,7 @@ export const OWN_ONLY = 'None of your own devices can answer this now. A questio
 // What a page that is not PeerSky's own hears in place of words that name
 // the person's devices or a folder on this computer.
 export const NOT_LENDING_NOW = 'One of your devices has a model but is not lending it now.'
+export const NEVER_USED_NOW = 'One of your devices has a model, but you set it to Never use.'
 export const DEVICES_BUSY = 'Your devices are busy with other answers. Try again in a moment.'
 export const COULD_NOT_ANSWER = 'AI could not answer. Try again.'
 
@@ -66,13 +67,33 @@ const NOT_LENDING = Object.freeze({
  * @param {Array<{ name: string, why: string|null }>} idle As the mesh found them.
  */
 export function notLendingText (idle) {
-  const list = (Array.isArray(idle) ? idle : []).filter((d) => d && typeof d.name === 'string').slice(0, 4)
-  const names = list.map((d) => d.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 64) || 'A device') // eslint-disable-line no-control-regex
-  if (!names.length) return NO_MODEL
-  const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+  const list = namedDevices(idle)
+  if (!list.length) return NO_MODEL
   const whys = [...new Set(list.map((d) => d.why))]
   const why = whys.length === 1 && Object.hasOwn(NOT_LENDING, whys[0]) ? ` (${NOT_LENDING[whys[0]]})` : ''
-  return `${who} ${names.length === 1 ? 'has a model but is' : 'have a model but are'} not lending it now${why}.`
+  return `${andNames(list)} ${list.length === 1 ? 'has a model but is' : 'have a model but are'} not lending it now${why}.`
+}
+
+/**
+ * The only devices of the person's with a model are set to Never use:
+ * "Studio has a model, but you set it to Never use. ..."
+ * @param {Array<{ name: string }>} idle As the mesh found them.
+ */
+export function neverUsedText (idle) {
+  const list = namedDevices(idle)
+  if (!list.length) return NEVER_USED_NOW
+  return `${andNames(list)} ${list.length === 1 ? 'has a model, but you set it' : 'have models, but you set them'} to Never use. Change that in Settings > AI / LLMs.`
+}
+
+// The devices of a plan's idle list that have a name, at most four.
+function namedDevices (idle) {
+  return (Array.isArray(idle) ? idle : []).filter((d) => d && typeof d.name === 'string').slice(0, 4)
+}
+
+// Their names on one line: "Studio", "Studio and Mini", "A, B and C".
+function andNames (list) {
+  const names = list.map((d) => d.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 64) || 'A device') // eslint-disable-line no-control-regex
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
 // How long one answer may take on another device. The SDK's default is ten
@@ -183,6 +204,8 @@ export function friendlyMeshError (error, { names = true } = {}) {
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'no-vision') return new Error(NO_VISION_MODEL)
   // One of the person's devices has a model but lends nothing now.
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'not-lending') return new Error(names ? notLendingText(error.plan.idle) : NOT_LENDING_NOW)
+  // The only ones that have a model are set to Never use.
+  if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'never-used') return new Error(names ? neverUsedText(error.plan.idle) : NEVER_USED_NOW)
   if (error?.code === 'ERR_NO_ROUTE' && /No model to run/.test(error.message || '')) return new Error(NO_MODEL)
   // The device running the answer went away, before or after its first
   // words, and no other device has the model to carry it on. The SDK says
@@ -838,6 +861,7 @@ async function planFor (model, { ownOnly = false } = {}) {
 function noModelText (plan, { ownOnly = false } = {}) {
   if (plan?.ok !== false) return null
   if (plan.cause === 'not-lending') return notLendingText(plan.idle)
+  if (plan.cause === 'never-used') return neverUsedText(plan.idle)
   if (plan.cause || (plan.reason !== 'no-model' && !(ownOnly && plan.reason === 'unknown-model'))) return null
   return ownOnly && publicUseOn(settingsManager.settings || {}) ? OWN_ONLY : plan.reason === 'no-model' ? NO_MODEL : null
 }

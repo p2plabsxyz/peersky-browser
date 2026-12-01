@@ -49,7 +49,11 @@ import {
   planText,
   drawMeshList,
   codeProblem,
-  quantRows
+  quantRows,
+  DEVICE_MARKS,
+  describeStranger,
+  publicDevices,
+  publicText
 } from '../../src/pages/static/js/ai-mesh-settings.js'
 
 // Settings > AI / LLMs: the built-in engine's models, its local API and the
@@ -456,6 +460,9 @@ describe('Settings, AI: models', function () {
     // A device of the person's has a model and lends nothing now.
     expect(planText({ ok: false, reason: 'no-model', cause: 'not-lending', idle: [{ name: 'Studio', why: 'battery' }] })).to.equal('Studio has a model but is not lending it now (on battery).')
     expect(planText({ ok: false, reason: 'no-model', cause: 'not-lending', idle: [{ name: 'Studio', why: 'off' }, { name: 'Pi', why: 'off' }] })).to.equal('Studio and Pi have a model but are not lending it now (turned off).')
+    // The only ones with a model are set to Never use.
+    expect(planText({ ok: false, reason: 'no-model', cause: 'never-used', idle: [{ name: 'Studio' }] })).to.equal('Studio has a model, but you set it to Never use.')
+    expect(planText({ ok: false, reason: 'unknown-model', cause: 'never-used', idle: [{ name: 'Studio' }, { name: '<b>Pi</b>\n' }] })).to.equal('Studio and <b>Pi</b> have models, but you set them to Never use.')
   })
 
   it('says when the model would run from disk, where no device has the memory for it', function () {
@@ -495,6 +502,10 @@ describe('Settings, AI: the mesh\'s devices', function () {
     expect(list.children[0]).to.equal(box)
     expect(box.children[1].children).to.deep.equal([{ row: { name: 'Studio', rtt: 19 } }])
     expect(drawMeshList(list, cards(19), 'm1', { card, device })).to.equal('none')
+    // A device's menu is open: its row stays under it until it closes.
+    expect(drawMeshList(list, cards(25), 'm1', { card, device, hold: true })).to.equal('none')
+    expect(box.children[1].children).to.deep.equal([{ row: { name: 'Studio', rtt: 19 } }])
+    expect(drawMeshList(list, cards(25), 'm1', { card, device })).to.equal('devices')
     // Saved or cancelled, or a mesh renamed elsewhere: all of it.
     expect(drawMeshList(list, cards(19), null, { card, device })).to.equal('all')
     expect(list.children[0]).to.not.equal(box)
@@ -530,6 +541,7 @@ describe('Settings, AI: the mesh\'s devices', function () {
   it('describes each device by name, memory, lending, models and latency', function () {
     expect(describeDevice(studio)).to.deep.equal({
       name: 'Studio',
+      mark: null,
       details: '64 GB · Lends 48 GB · gemma-4-E4B-it-Q4_0',
       parts: [{ text: '64 GB' }, { text: 'Lends 48 GB', lends: true }, { text: 'gemma-4-E4B-it-Q4_0' }],
       lends: true,
@@ -567,6 +579,67 @@ describe('Settings, AI: the mesh\'s devices', function () {
     // This computer, from its own status.
     const [self] = meshDevices({ id: 'me', name: 'MacBook', share: { enabled: false, why: 'battery' }, local: { memory: { total: 16 * GiB } } })
     expect(self.details).to.equal('16 GB · Not lending: on battery · No models')
+  })
+
+  it('shows the person\'s mark on a device, and offers Prefer, Normal and Never use', function () {
+    expect(DEVICE_MARKS.map((m) => [m.value, m.label])).to.deep.equal([['prefer', 'Prefer'], ['normal', 'Normal'], ['never', 'Never use']])
+    expect(describeDevice({ ...studio, mark: 'prefer' })).to.include({ mark: 'prefer', details: '64 GB · Lends 48 GB · gemma-4-E4B-it-Q4_0 · Preferred by you' })
+    expect(describeDevice({ ...studio, mark: 'never' }).parts.at(-1)).to.deep.equal({ text: 'Never used', mark: 'never' })
+    // A mark it does not know is no mark.
+    for (const mark of ['block', '<b>', 'constructor', 1, null]) expect(describeDevice({ ...studio, mark }).mark, String(mark)).to.equal(null)
+    // An offline device shows its mark, so it can be changed there too.
+    expect(describeOfflineDevice({ id: 'p'.repeat(64), name: 'Pi', mark: 'never' })).to.include({ mark: 'never', details: 'Never used', status: 'Offline' })
+    // This computer has none, and no menu.
+    const [self, other] = meshDevices({ id: 'me', name: 'MacBook', peers: [{ ...studio, mark: 'prefer' }] })
+    expect(self).to.include({ self: true })
+    expect(self).to.not.have.property('mark')
+    expect(other).to.include({ mark: 'prefer' })
+    expect(other).to.not.have.property('self')
+  })
+
+  it('says how many devices this computer sees on the public mesh, and how many lend', function () {
+    expect(publicText({ seen: 0, lending: 0 })).to.equal('Connected. No public devices found yet.')
+    expect(publicText({})).to.equal('Connected. No public devices found yet.')
+    expect(publicText({ seen: 1, lending: 1 })).to.equal('This computer sees 1 device on the public mesh now. It lends models.')
+    expect(publicText({ seen: 1, lending: 0 })).to.equal('This computer sees 1 device on the public mesh now. It lends no models now.')
+    expect(publicText({ seen: 12, lending: 0 })).to.equal('This computer sees 12 devices on the public mesh now. None of them lends models now.')
+    expect(publicText({ seen: 12, lending: 1 })).to.equal('This computer sees 12 devices on the public mesh now. 1 of them lends models.')
+    expect(publicText({ seen: 12, lending: 3 })).to.equal('This computer sees 12 devices on the public mesh now. 3 of them lend models.')
+    // Never more lending than seen, and nothing odd as a number.
+    expect(publicText({ seen: 2, lending: 9 })).to.equal('This computer sees 2 devices on the public mesh now. 2 of them lend models.')
+    expect(publicText({ seen: '5', lending: NaN })).to.equal('Connected. No public devices found yet.')
+  })
+
+  it('lists strangers by the start of their key, with what they lend, their score and the mark', function () {
+    const id = '3f9a2c' + 'a'.repeat(58)
+    const lender = { id, scope: 'public', name: 'Evil name', rtt: 80, trust: 0.62, models: [{ name: 'Qwen3-8B-Q4_K_M' }], roles: { delegate: true }, mark: 'prefer' }
+    expect(describeStranger(lender)).to.deep.equal({
+      id,
+      name: 'Stranger 3f9a2c',
+      mark: 'prefer',
+      details: 'Lends models · Qwen3-8B-Q4_K_M · Score 62/100 · Preferred by you',
+      parts: [{ text: 'Lends models', lends: true }, { text: 'Qwen3-8B-Q4_K_M' }, { text: 'Score 62/100' }, { text: 'Preferred by you', mark: 'prefer' }],
+      lends: true,
+      status: 'Online',
+      offline: false,
+      latency: '80 ms'
+    })
+    expect(describeStranger({ ...lender, roles: { delegate: false }, mark: null, trust: 2 }).details).to.equal('Lends nothing now · Score 100/100')
+    const status = {
+      peers: [studio, lender, { ...lender, id: 'nope' }, { ...lender, id: 'b'.repeat(64), mark: null }],
+      offline: [{ id: 'c'.repeat(64), name: 'Pi', mark: 'never' }],
+      // Marked here: one online, the person's own Pi offline, and one not
+      // connected now.
+      marks: [{ id, mark: 'prefer' }, { id: 'c'.repeat(64), mark: 'never' }, { id: 'd'.repeat(64), mark: 'never' }, { id: '<x>', mark: 'never' }]
+    }
+    const list = publicDevices(status)
+    expect(list.map((d) => [d.name, d.status, d.details])).to.deep.equal([
+      ['Stranger 3f9a2c', 'Online', 'Lends models · Qwen3-8B-Q4_K_M · Score 62/100 · Preferred by you'],
+      ['Stranger bbbbbb', 'Online', 'Lends models · Qwen3-8B-Q4_K_M · Score 62/100'],
+      ['Stranger dddddd', 'Not connected now', 'Never used']
+    ])
+    expect(publicDevices({ peers: Array.from({ length: 80 }, (_, i) => ({ ...lender, id: i.toString(16).padStart(64, '0') })) })).to.have.length(64)
+    expect(publicDevices(null)).to.deep.equal([])
   })
 
   it('lists this computer first, and leaves strangers on the public mesh out', function () {

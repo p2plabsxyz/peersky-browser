@@ -20,7 +20,7 @@ import { cleanWaiting } from './waiting.js'
 const CALLS = new Set([
   'status', 'create', 'join', 'invite', 'leave', 'rename', 'rejoin', 'forget', 'setPublic', 'configure', 'setNetwork',
   'searchModels', 'modelFiles', 'recommended', 'download', 'cancelDownload', 'removeModel', 'unfinishedDownloads', 'discardDownload',
-  'importModel', 'plan', 'projector', 'addProjector', 'models', 'imageModels', 'askMemory', 'agentModel'
+  'importModel', 'plan', 'projector', 'addProjector', 'models', 'imageModels', 'askMemory', 'agentModel', 'markDevice'
 ])
 // How long a question to the person's other devices waits for them.
 const ASK_MEMORY_MS = 2500
@@ -82,10 +82,11 @@ function errorOf (err) {
 }
 
 // The person's devices that have the model but lend nothing now, and why,
-// as the mesh found them (plan.cause 'not-lending'): names and reasons only.
+// as the mesh found them (plan.cause 'not-lending'), or that the person set
+// to Never use ('never-used'): names and reasons only.
 const IDLE_WHY = new Set(['off', 'battery', 'low-power', 'hot', 'closed', 'memory', 'no-engine'])
 function idleOf (plan) {
-  if (plan?.cause !== 'not-lending' || !Array.isArray(plan.idle)) return null
+  if ((plan?.cause !== 'not-lending' && plan?.cause !== 'never-used') || !Array.isArray(plan.idle)) return null
   const out = plan.idle.slice(0, 4).map((d) => ({
     name: typeof d?.name === 'string' ? d.name.slice(0, 64) : '',
     why: IDLE_WHY.has(d?.why) ? d.why : null
@@ -302,6 +303,9 @@ async function call (method, args = []) {
     case 'forget': return mesh.forget(args[0])
     case 'setPublic': return mesh.setPublic(args[0] || {})
     case 'setNetwork': return mesh.setNetwork?.(!!args[0])
+    // Prefer, Never use or Normal (null) for a device: kept by the SDK, in
+    // this computer's sealed state only.
+    case 'markDevice': return mesh.markDevice(args[0], args[1])
     case 'configure': {
       const next = args[0] || {}
       if (next.name !== undefined || next.share || next.scheduler || next.meshMemory) {

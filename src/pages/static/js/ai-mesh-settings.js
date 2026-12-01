@@ -263,6 +263,7 @@ export function planText (plan) {
     case 'no-head': return 'No device that has this model can split it across devices.'
     case 'engine': return 'The devices that lend memory run another version of the AI engine. Update PeerSky on them.'
     case 'not-lending': return notLendingText(plan.idle)
+    case 'never-used': return neverUsedText(plan.idle)
   }
   switch (plan.reason) {
     case 'no-model': return 'No model yet. Choose Get models to download one.'
@@ -313,11 +314,30 @@ const NOT_LENDING = Object.freeze({
   'no-engine': 'no AI engine'
 })
 
+// What the person can set another device to, in the menu on its row. The
+// SDK keeps the choice on this computer only (markDevice).
+export const DEVICE_MARKS = Object.freeze([
+  { value: 'prefer', label: 'Prefer' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'never', label: 'Never use' }
+])
+export const MARK_HINT = 'Prefer: picked first when it is about as fast as the others. Never use: nothing from this computer runs on it.'
+const MARK_WORDS = Object.freeze({ prefer: 'Preferred by you', never: 'Never used' })
+const DEVICE_ID = /^[0-9a-f]{64}$/
+
+function markOf (device) {
+  return device?.mark === 'prefer' || device?.mark === 'never' ? device.mark : null
+}
+
+function markPart (mark) {
+  return mark ? [{ text: MARK_WORDS[mark], mark }] : []
+}
+
 // The meshes and their devices, drawn again only where something changed.
 // The devices refresh every few seconds (round trips move), and only their
 // rows are drawn then: a mesh's name being typed keeps its box, its focus
-// and what is typed so far.
-export function drawMeshList (list, cards, renaming, { card, device }) {
+// and what is typed so far. hold: a device's menu is open, so its rows wait.
+export function drawMeshList (list, cards, renaming, { card, device, hold = false }) {
   const structure = JSON.stringify([cards.map((c) => [c.mesh.id, c.title, !!c.mesh.linked]), renaming || null])
   const devices = JSON.stringify(cards.map((c) => c.devices))
   if (list.dataset.structure !== structure) {
@@ -326,7 +346,7 @@ export function drawMeshList (list, cards, renaming, { card, device }) {
     list.replaceChildren(...cards.map(card))
     return 'all'
   }
-  if (list.dataset.devices === devices) return 'none'
+  if (list.dataset.devices === devices || hold) return 'none'
   list.dataset.devices = devices
   cards.forEach((c, i) => list.children[i]?.querySelector(':scope > .aim-list')?.replaceChildren(...c.devices.map(device)))
   return 'devices'
@@ -344,7 +364,15 @@ export function notLendingText (idle) {
   return `${who} ${names.length === 1 ? 'has a model but is' : 'have a model but are'} not lending it now${why}.`
 }
 
+// The only devices of the person's with a model are set to Never use.
+export function neverUsedText (idle) {
+  const names = (Array.isArray(idle) ? idle : []).filter((d) => d && typeof d.name === 'string').slice(0, 4).map((d) => plainName(d.name) || 'A device')
+  if (!names.length) return 'No model yet. Choose Get models to download one.'
+  return `${andList(names)} ${names.length === 1 ? 'has a model, but you set it' : 'have models, but you set them'} to Never use.`
+}
+
 // A row in the device list. self: this computer, from the status itself.
+// Another device carries the person's mark on it, if any.
 export function describeDevice (peer, { self = false } = {}) {
   const memory = peer?.memory || {}
   const total = Number.isFinite(memory.total) ? memory.total : 0
@@ -352,13 +380,16 @@ export function describeDevice (peer, { self = false } = {}) {
   const lends = self ? !!peer?.lends : !!(peer?.roles?.delegate || peer?.roles?.stage)
   const why = Object.hasOwn(NOT_LENDING, peer?.why) ? NOT_LENDING[peer.why] : ''
   const lending = lends ? (budget > 0 ? `Lends ${formatBytes(budget)}` : 'Lends memory') : why ? `Not lending: ${why}` : 'Not lending'
+  const mark = self ? null : markOf(peer)
   const parts = [
     total > 0 ? { text: formatBytes(total) } : null,
     { text: lending, lends },
-    { text: modelsText(peer?.models) }
+    { text: modelsText(peer?.models) },
+    ...markPart(mark)
   ].filter(Boolean)
   return {
     name: plainName(peer?.name) || (self ? 'This computer' : 'Unnamed device'),
+    ...(self ? { self: true } : { mark }),
     details: parts.map((part) => part.text).join(' · '),
     parts,
     lends,
@@ -378,11 +409,13 @@ export function describeDevice (peer, { self = false } = {}) {
 // A device of the person's meshes that cannot be reached now (the SDK's
 // offline()): its name and the plain word, nothing it brings.
 export function describeOfflineDevice (device) {
+  const mark = markOf(device)
   return {
     id: typeof device?.id === 'string' ? device.id : '',
     name: plainName(device?.name) || 'Unnamed device',
-    details: '',
-    parts: [],
+    mark,
+    details: mark ? MARK_WORDS[mark] : '',
+    parts: markPart(mark),
     lends: false,
     status: 'Offline',
     offline: true,
@@ -416,6 +449,59 @@ export function meshDevices (status, { name = '' } = {}) {
     .slice(0, 64)
     .map(describeOfflineDevice)
   return [{ id: status?.id || 'self', ...self }, ...peers, ...offline]
+}
+
+/**
+ * How many strangers' devices this computer sees on the public mesh now, and
+ * how many of them lend models (the SDK's status().public seen and lending).
+ * What this computer sees, not how many the public mesh has.
+ */
+export function publicText (pub) {
+  const seen = Number.isSafeInteger(pub?.seen) && pub.seen > 0 ? pub.seen : 0
+  const lending = Number.isSafeInteger(pub?.lending) && pub.lending > 0 ? Math.min(pub.lending, seen) : 0
+  if (seen === 0) return 'Connected. No public devices found yet.'
+  if (seen === 1) return `This computer sees 1 device on the public mesh now. ${lending ? 'It lends models.' : 'It lends no models now.'}`
+  const lend = lending === 0 ? 'None of them lends models now.' : lending === 1 ? '1 of them lends models.' : `${lending} of them lend models.`
+  return `This computer sees ${seen} devices on the public mesh now. ${lend}`
+}
+
+/**
+ * A stranger's device on the public mesh: no name, only the start of its
+ * key, what it lends, its score as it stands (0 to 100) and the person's
+ * mark. online false: a device marked here that is not connected now.
+ */
+export function describeStranger (peer, { online = true } = {}) {
+  const id = typeof peer?.id === 'string' && DEVICE_ID.test(peer.id) ? peer.id : ''
+  const mark = markOf(peer)
+  const lends = online && !!peer?.roles?.delegate && Array.isArray(peer?.models) && peer.models.length > 0
+  const trust = Number.isFinite(peer?.trust) ? Math.round(Math.min(1, Math.max(0, peer.trust)) * 100) : null
+  const parts = online
+    ? [{ text: lends ? 'Lends models' : 'Lends nothing now', lends }, lends ? { text: modelsText(peer.models) } : null, trust === null ? null : { text: `Score ${trust}/100` }, ...markPart(mark)].filter(Boolean)
+    : markPart(mark)
+  return {
+    id,
+    name: `Stranger ${id.slice(0, 6)}`,
+    mark,
+    details: parts.map((part) => part.text).join(' · '),
+    parts,
+    lends,
+    status: online ? 'Online' : 'Not connected now',
+    offline: !online,
+    latency: online ? formatLatency(peer?.rtt) : ''
+  }
+}
+
+/**
+ * The strangers' devices for the public mesh's list: the ones connected now,
+ * then the ones marked here that are not, which are neither online nor the
+ * person's own devices met before. At most `max`.
+ */
+export function publicDevices (status, { max = 64 } = {}) {
+  const peers = Array.isArray(status?.peers) ? status.peers : []
+  const online = peers.filter((p) => p?.scope === 'public' && typeof p.id === 'string' && DEVICE_ID.test(p.id))
+  const known = new Set([...peers, ...(Array.isArray(status?.offline) ? status.offline : [])].map((d) => d?.id))
+  const away = (Array.isArray(status?.marks) ? status.marks : []).filter((m) => m && typeof m.id === 'string' && DEVICE_ID.test(m.id) && !known.has(m.id))
+  return [...online.map((p) => describeStranger(p)), ...away.map((m) => describeStranger(m, { online: false }))].slice(0, max)
 }
 
 export function meshSummary (devices) {
@@ -879,6 +965,7 @@ function start () {
     for (const part of Array.isArray(parts) ? parts : []) {
       if (nodes.length) nodes.push(' \u00b7 ')
       if (typeof part?.lends === 'boolean') nodes.push(el('span', { class: part.lends ? 'aim-lend-on' : 'aim-lend-off', text: part.text }))
+      else if (part?.mark) nodes.push(el('span', { class: 'aim-marked', text: part.text }))
       else nodes.push(String(part?.text ?? ''))
     }
     return nodes
@@ -1474,9 +1561,16 @@ function start () {
     )
   }
 
-  function deviceRow (d, index) {
+  // Prefer, Normal or Never use, for any device but this computer.
+  function markMenu (d, errorId) {
+    if (typeof d.id !== 'string' || !DEVICE_ID.test(d.id)) return null
+    return el('select', { class: 'aim-select aim-mark', 'aria-label': `Use of ${d.name}`, title: MARK_HINT, onchange: (event) => mark(d.id, event.currentTarget, errorId) },
+      ...DEVICE_MARKS.map((m) => el('option', { value: m.value, text: m.label, selected: (d.mark || 'normal') === m.value })))
+  }
+
+  function deviceRow (d, errorId = 'ai-mesh-error') {
     return el('div', { class: d.offline ? 'aim-item aim-device aim-offline' : 'aim-item aim-device' },
-      el('span', { class: index === 0 ? 'aim-dot self' : 'aim-dot', 'aria-hidden': 'true' }),
+      el('span', { class: d.self ? 'aim-dot self' : 'aim-dot', 'aria-hidden': 'true' }),
       el('div', { class: 'aim-item-text' },
         el('div', { class: 'aim-item-title', text: d.name }),
         el('div', { class: 'aim-item-desc' }, ...detailNodes(d.parts))
@@ -1484,8 +1578,30 @@ function start () {
       el('div', { class: 'aim-device-state' },
         el('div', { text: d.status }),
         d.latency ? el('div', { class: 'aim-item-desc', text: d.latency }) : null
-      )
+      ),
+      d.self ? null : markMenu(d, errorId)
     )
+  }
+
+  // A device's menu is open: its list is not drawn again under it.
+  function menuOpen (list) {
+    const active = document.activeElement
+    return !!(active && active.tagName === 'SELECT' && list.contains(active))
+  }
+
+  async function mark (id, select, errorId) {
+    setText(errorId, '')
+    select.disabled = true
+    try {
+      await api.mark(id, select.value)
+      toast('Setting saved')
+    } catch (err) {
+      setText(errorId, cleanError(err))
+    } finally {
+      select.disabled = false
+      select.blur()
+      refresh(true)
+    }
   }
 
   // One mesh: its name (or the box to rename it), what it is, its actions,
@@ -1519,7 +1635,7 @@ function start () {
         ),
         meshActions(mesh, title)
       ),
-      el('div', { class: 'aim-list' }, ...devices.map(deviceRow))
+      el('div', { class: 'aim-list' }, ...devices.map((d) => deviceRow(d)))
     )
   }
 
@@ -1575,7 +1691,7 @@ function start () {
         title: meshName(mesh, index, meshes.length),
         devices: meshDevicesFor(status, mesh.id, { name: m.name })
       }))
-      drawMeshList($('ai-mesh-list'), cards, state.renaming, { card: meshCard, device: deviceRow })
+      drawMeshList($('ai-mesh-list'), cards, state.renaming, { card: meshCard, device: (d) => deviceRow(d), hold: menuOpen($('ai-mesh-list')) })
     }
     if (ready && left.length > 0) {
       const box = $('ai-left-list')
@@ -1629,13 +1745,18 @@ function start () {
       publicOpened = true
       if (m.publicUse || m.publicServe) details.open = true
     }
-    const publicPeers = (Array.isArray(status?.peers) ? status.peers : []).filter((p) => p?.scope === 'public').length
-    let publicNote = ''
-    if ((m.publicUse || m.publicServe) && status?.public?.connected) {
-      if (publicPeers === 0) publicNote = 'Connected. No public devices found yet.'
-      else publicNote = `Connected. ${publicPeers === 1 ? '1 public device' : `${publicPeers} public devices`} online.`
+    // With the public mesh on: how many devices this computer sees there,
+    // and each of them, to prefer or never use.
+    const publicOn = (m.publicUse || m.publicServe) && !!status?.public?.connected
+    setText('ai-public-note', publicOn ? publicText(status.public) : '')
+    const strangers = publicOn ? publicDevices(status) : []
+    const box = $('ai-public-list')
+    box.hidden = strangers.length === 0
+    const signature = JSON.stringify(strangers)
+    if (box.dataset.signature !== signature && !menuOpen(box)) {
+      box.dataset.signature = signature
+      box.replaceChildren(...strangers.map((d) => deviceRow(d, 'ai-public-error')))
     }
-    setText('ai-public-note', publicNote)
 
     // Advanced
     const mode = $('ai-mode')

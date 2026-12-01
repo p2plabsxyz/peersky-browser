@@ -927,6 +927,18 @@ describe('window.llm on the built-in engine', function () {
     expect(module.notLendingText([])).to.equal(module.NO_MODEL)
   })
 
+  it('says the only devices with a model are set to Never use, instead of no model', async function () {
+    const mesh = fakeMesh()
+    mesh.chunks = []
+    mesh.error = Object.assign(new Error('Studio has a model, but you set it to never use'), { code: 'ERR_NO_ROUTE', plan: { cause: 'never-used', idle: [{ name: 'Studio' }] } })
+    const { handlers, module } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    expect((await rejection(handlers['llm-chat'](own, { messages }))).message).to.equal('Studio has a model, but you set it to Never use. Change that in Settings > AI / LLMs.')
+    mesh.plan = { ok: false, reason: 'no-model', cause: 'never-used', idle: [{ name: 'Studio' }, { name: 'Mini\nMac' }], model: null }
+    expect((await rejection(handlers['llm-search-stream'](own, { messages }))).message).to.equal('Studio and Mini Mac have models, but you set them to Never use. Change that in Settings > AI / LLMs.')
+    expect(module.neverUsedText([])).to.equal(module.NEVER_USED_NOW)
+  })
+
   it('never names the person\'s devices or folders to a page that is not PeerSky\'s own', async function () {
     const mesh = fakeMesh()
     mesh.chunks = []
@@ -946,12 +958,14 @@ describe('window.llm on the built-in engine', function () {
       return said[0]
     }
     const idle = Object.assign(new Error('Studio has a model but lends nothing now: it is on battery'), { code: 'ERR_NO_ROUTE', plan: { cause: 'not-lending', idle: [{ name: 'Studio', why: 'battery' }] } })
+    const never = Object.assign(new Error('Studio has a model, but you set it to never use'), { code: 'ERR_NO_ROUTE', plan: { cause: 'never-used', idle: [{ name: 'Studio' }] } })
     const busy = Object.assign(new Error('Studio is short of memory: close some apps there, or pick a smaller model'), { code: 'ERR_BUSY', why: 'memory' })
     const engine = Object.assign(new Error('llama.cpp is not in /Users/ada/Library/Application Support/peersky-browser/ai-mesh/cache/llama'), { code: 'ERR_NO_ENGINE' })
     const nameless = new Error('Studio went quiet')
     const memory = Object.assign(new Error('The connected devices do not have the 18.2 GB this model needs'), { code: 'ERR_NO_ROUTE' })
     for (const url of [SITE, 'peersky://myapps/notes/', 'file:///tmp/a.html', 'http://localhost:8080/']) {
       expect(await failed(url, idle), url).to.equal(module.NOT_LENDING_NOW)
+      expect(await failed(url, never), url).to.equal(module.NEVER_USED_NOW)
       expect(await failed(url, busy), url).to.equal(module.DEVICES_BUSY)
       expect(await failed(url, engine), url).to.equal(module.COULD_NOT_ANSWER)
       expect(await failed(url, nameless), url).to.equal(module.COULD_NOT_ANSWER)
@@ -960,7 +974,7 @@ describe('window.llm on the built-in engine', function () {
       expect(await failed(url, Object.assign(new Error('No model to run: download one or connect a device that has one'), { code: 'ERR_NO_ROUTE' })), url).to.equal(module.NO_MODEL)
       expect(await failed(url, Object.assign(new Error('AI stopped. It starts again on the next request.'), { code: 'ERR_AI_STOPPED' })), url).to.match(/^AI stopped/)
     }
-    for (const text of [module.NOT_LENDING_NOW, module.DEVICES_BUSY, module.COULD_NOT_ANSWER]) expect(text).to.not.match(/Studio|\/Users/)
+    for (const text of [module.NOT_LENDING_NOW, module.NEVER_USED_NOW, module.DEVICES_BUSY, module.COULD_NOT_ANSWER]) expect(text).to.not.match(/Studio|\/Users/)
     // PeerSky's own pages still hear which device, and what the engine said.
     for (const url of [OWN, 'peersky://p2p/p2pmd/']) {
       expect(await failed(url, idle), url).to.equal('Studio has a model but is not lending it now (on battery).')

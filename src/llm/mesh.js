@@ -30,7 +30,8 @@ const GiB = 1024 ** 3
 // devices: the person's devices the mesh has met, so the ones not reachable
 // now still show, as offline.
 // left: the meshes left, with their secrets, to join again without a code.
-const STATE_NAMES = new Set(['identity', 'meshes', 'reputation', 'devices', 'left'])
+// marks: the devices the person set to Prefer or Never use.
+const STATE_NAMES = new Set(['identity', 'meshes', 'reputation', 'devices', 'left', 'marks'])
 const START_TIMEOUT = 120_000
 const CALL_TIMEOUT = 60_000
 // Adding a .gguf file hashes all of it, which takes minutes for a big model.
@@ -43,6 +44,9 @@ const RESTART_WINDOW = 5 * 60_000
 export const DEFAULT_MESH_LAN_PORT = 49801
 const CODE = /^aimesh1[a-z0-9]{40,80}$/i
 const MESH_ID = /^[0-9a-f]{64}$/
+// What the person can set a device to in its menu: the SDK's marks, and
+// Normal for none.
+const MARKS = new Set(['prefer', 'never', 'normal'])
 
 function meshId (id) {
   if (typeof id !== 'string' || !MESH_ID.test(id)) throw new Error('No such mesh')
@@ -755,6 +759,11 @@ export function setupAiMeshIpc () {
   handle('ai-mesh-rename', (id, name) => call('rename', meshId(id), typeof name === 'string' ? name.slice(0, 200) : ''))
   handle('ai-mesh-rejoin', (id) => call('rejoin', meshId(id)))
   handle('ai-mesh-forget', (id) => call('forget', meshId(id)))
+  // A device's node id is 64 hex characters, as a mesh's id is.
+  handle('ai-mesh-mark', (id, mark) => {
+    if (typeof id !== 'string' || !MESH_ID.test(id) || !MARKS.has(mark)) throw new Error('No such device or choice')
+    return call('markDevice', id, mark === 'normal' ? null : mark)
+  })
   handle('ai-mesh-read-code', () => {
     const text = (clipboard.readText() || '').trim().replace(/\s+/g, '')
     return CODE.test(text) ? text : null

@@ -67,7 +67,22 @@ model, AI Chat and the Model row say which and why, such as "Studio has a
 model but is not lending it now (on battery)." The list refreshes every 5
 seconds while the section shows,
 and when the mesh says something changed. Strangers on the public mesh are
-never listed.
+never listed here.
+
+Each device but this computer has a menu at the end of its row: Prefer,
+Normal (the default) or Never use. Its row then says "Preferred by you" or
+"Never used". Never use: nothing from this computer runs on that device (no
+chat, split, picture, agent or Automatic pick), and a split this computer
+runs lets go of the memory it holds there. That device can still use this
+one. Prefer: the device is picked first whenever it can run the request
+about as fast as the others (at most a quarter slower per token), even when
+another device has the model loaded already; it never wins over a much
+faster device, and never runs what it has no room for. Of your other
+devices that make pictures, a preferred one is asked first. When the only devices with a
+model are set to Never use, AI Chat and the Model row say so, such as
+"Studio has a model, but you set it to Never use." The choice is kept on
+this computer only, in `state/marks.json`, and is never sent to any
+device.
 
 ## How a request runs
 
@@ -279,7 +294,19 @@ The public mesh is open to anyone who runs peer-llm. Its two switches, both
 off, are under Public mesh, which shows while the mesh is on, with the
 warning "Requests you send to the public mesh are read by strangers'
 computers." Either switch joins this computer to the public mesh, and the
-page then says how many public devices it found.
+page then says how many devices this computer sees there now and how many of
+them lend models, such as "This computer sees 12 devices on the public mesh
+now. 3 of them lend models." That is the devices it is connected to, at most
+32, not how many the public mesh has. Each one is listed under the switches
+as Stranger and the start of its key, with what it lends, its score as it
+stands (0 to 100) and the same menu as your devices. A stranger set to
+Never use is never sent a request, and its requests to this computer are
+refused as if Run requests for others were off. One set to Prefer is picked
+first among strangers, at a score of 95, and is still a stranger: it is used
+only with Use public devices when mine can't on, only when none of your own
+devices can run the request, and never for the requests below. Strangers
+marked here that are not connected now are listed after the others, so the
+mark can be changed. A stranger that makes a new key shows as a new device.
 
 Use public devices when mine can't sends this computer's requests to
 strangers' devices too, and puts models only strangers have in the Model
@@ -441,8 +468,9 @@ Under `<userData>/ai-mesh`:
   meshes and one for the public mesh), `meshes.json` (the meshes it is in,
   with their secrets), `left.json` (the meshes it left, with their secrets,
   until they are forgotten), `devices.json` (the devices of its meshes it
-  has met, listed as Offline when they are not connected) and
-  `reputation.json` (strangers' trust scores). Each
+  has met, listed as Offline when they are not connected),
+  `reputation.json` (strangers' trust scores) and `marks.json` (the devices
+  set to Prefer or Never use). Each
   is sealed with the system's safe storage (`src/backup/sealed-file.js`):
   the Keychain on macOS, DPAPI on Windows, the keyring on Linux. Where the
   system has no safe storage, they stay plain JSON that only this user can

@@ -177,7 +177,9 @@ notes or AI memory never goes to a stranger's computer: with a file or picture
 attached in AI Chat, with something AI memory kept, or asked in P2PMD or
 PeerPad, it runs on your own devices or not at all, and PeerSky says so. With
 Run requests for others on, strangers'
-prompts run on your computer. On the public mesh, strangers see your IP
+prompts run on your computer. You can set any device, yours or a stranger's,
+to Prefer or Never use; that choice stays on your computer and is never
+sent. On the public mesh, strangers see your IP
 address, the kind of computer you have, its memory and graphics, the AI models
 on it and your version of PeerSky, but not its name or anything about its
 disk. A stranger's prompt never makes your computer read a model from its

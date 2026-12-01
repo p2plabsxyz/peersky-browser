@@ -1675,6 +1675,19 @@ html[data-theme="light"] .archive-hash {
   font-weight: 500;
 }
 
+/* Prefer, Normal or Never use, at the end of a device's row, and the mark
+   it shows in the row's details. */
+.aim-select.aim-mark {
+  flex: none;
+  min-width: 0;
+  width: 118px;
+}
+
+.aim-marked {
+  font-weight: 600;
+  color: var(--settings-text-primary);
+}
+
 .aim-mesh-list {
   margin-top: 4px;
 }

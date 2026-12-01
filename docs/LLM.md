@@ -1228,6 +1228,10 @@ A call rejects with a message a page can show:
   app not open, memory is short, no AI engine). Settings' Model row says the
   same. A page that is not PeerSky's own hears `One of your devices has a
   model but is not lending it now.`: it never learns a device's name.
+- `Studio has a model, but you set it to Never use. Change that in Settings
+  > AI / LLMs.` when the only devices with a model are set to Never use.
+  A page that is not PeerSky's own hears `One of your devices has a model,
+  but you set it to Never use.`
 - `None of your models can read pictures. Send the question without the
   picture.` when Automatic finds no model for a question with a picture.
 - `This model cannot read pictures. Choose one that can in Settings, or send
