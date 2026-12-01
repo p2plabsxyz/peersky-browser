@@ -1077,6 +1077,13 @@ describe('window.llm on the built-in engine', function () {
     // Why the person's own devices cannot run it stays in its own words.
     mesh.error = Object.assign(new Error('Studio has a model but lends nothing now'), { code: 'ERR_NO_ROUTE', plan: { cause: 'not-lending', idle: [{ name: 'Studio', why: 'off' }] } })
     expect(await said(notes, { messages })).to.equal('Studio has a model but is not lending it now (turned off).')
+    // The AI mesh found that only a stranger's device could run it, a model
+    // too big for theirs or one they do not have: said so on every page,
+    // never that memory is short.
+    mesh.error = Object.assign(new Error('This stays on your own devices, and none of them can run it now'), { code: 'ERR_NO_ROUTE', plan: { cause: 'own-only' } })
+    for (const page of [own, notes, pageEvent(SITE)]) expect(await said(page, { messages, private: true })).to.equal(module.OWN_ONLY)
+    mesh.plan = { ok: false, reason: 'not-enough-memory', cause: 'own-only', model: { name: 'Open 1B' }, need: { total: 1e9 } }
+    expect(await said(own, { messages, private: true }, 'llm-search-stream')).to.equal(module.OWN_ONLY)
     // Before a web search, nothing goes to the web either.
     mesh.plan = { ok: false, reason: 'no-model', model: null }
     expect(await said(own, { messages, private: true }, 'llm-search-stream')).to.equal(module.OWN_ONLY)

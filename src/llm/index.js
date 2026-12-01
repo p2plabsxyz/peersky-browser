@@ -206,6 +206,8 @@ export function friendlyMeshError (error, { names = true } = {}) {
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'not-lending') return new Error(names ? notLendingText(error.plan.idle) : NOT_LENDING_NOW)
   // The only ones that have a model are set to Never use.
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'never-used') return new Error(names ? neverUsedText(error.plan.idle) : NEVER_USED_NOW)
+  // It stays on the person's own devices, and only a stranger's could run it.
+  if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'own-only') return new Error(OWN_ONLY)
   if (error?.code === 'ERR_NO_ROUTE' && /No model to run/.test(error.message || '')) return new Error(NO_MODEL)
   // The device running the answer went away, before or after its first
   // words, and no other device has the model to carry it on. The SDK says
@@ -862,6 +864,7 @@ function noModelText (plan, { ownOnly = false } = {}) {
   if (plan?.ok !== false) return null
   if (plan.cause === 'not-lending') return notLendingText(plan.idle)
   if (plan.cause === 'never-used') return neverUsedText(plan.idle)
+  if (plan.cause === 'own-only') return OWN_ONLY
   if (plan.cause || (plan.reason !== 'no-model' && !(ownOnly && plan.reason === 'unknown-model'))) return null
   return ownOnly && publicUseOn(settingsManager.settings || {}) ? OWN_ONLY : plan.reason === 'no-model' ? NO_MODEL : null
 }
