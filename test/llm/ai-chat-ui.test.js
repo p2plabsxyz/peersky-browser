@@ -602,7 +602,8 @@ describe('AI Chat: the page', function () {
 
   // The chats kept 280 pixels in a 500 pixel page, and "1m ago" never moved.
   it('steps the chats aside on a narrow page, keeps to a column on a wide one, and tells the time again', function () {
-    expect(html).to.include('#messages, #message-form { padding-inline: max(1rem, calc((100% - 960px) / 2)); }')
+    expect(html).to.include('--column:    800px;')
+    expect(html).to.include('#messages, #message-form { padding-inline: max(1rem, calc((100% - var(--column)) / 2)); }')
     expect(html).to.match(/@media \(max-width: 700px\) \{\s+#chats-btn \{ display: inline-flex; margin-right: auto; \}\s+#sidebar \{ display: none; \}\s+#app\.chats-open #sidebar \{/)
     expect(html).to.include('<button type="button" id="chats-btn" class="icon-btn" aria-label="Chats" aria-expanded="false" aria-controls="sidebar" title="Chats">')
     // The narrow rules come after the header's own, or its gap would win.
