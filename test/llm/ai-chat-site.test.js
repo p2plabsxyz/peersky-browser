@@ -109,6 +109,11 @@ describe('AI Chat: a site in an answer', function () {
     expect(asksForSite('what is a good news site?')).to.equal(false)
     expect(asksForSite('how do I increase my site traffic')).to.equal(false)
     expect(asksForSite('Write a function that removes duplicates')).to.equal(false)
+    // In the phone's languages too, as its start card asks for one.
+    for (const asked of ['Створи сайт для кав\'ярні', 'Crie um site para a minha loja', 'میری دکان کے لیے ویب سائٹ بناؤ', 'আমার দোকানের জন্য একটা ওয়েবসাইট বানাও', 'माझ्या दुकानासाठी वेबसाइट बनव', 'Zrób stronę internetową dla sklepu', 'Fais un site web pour ma boulangerie']) {
+      expect(asksForSite(asked), asked).to.equal(true)
+    }
+    expect(asksForSite('Який сайт новин найкращий?')).to.equal(false)
     expect(SITE_RULES).to.include('one ```html code block')
     expect(SITE_RULES).to.not.match(/\u2014/)
     const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
