@@ -194,7 +194,7 @@ describe('AI Chat: a question first for the person\'s own plans', function () {
     expect(page).to.include("+ memory + facts + (askFirst ? '\\n\\n' + ASK_FIRST : ")
     // Not in every chat's prompt: small models then ask before everything.
     expect(page.slice(page.indexOf('const SYSTEM_PROMPT ='), page.indexOf('const APP_ID'))).to.not.include('ASK_FIRST')
-    expect(page).to.include('const search  = web && searchAvailable() && !fresh && !askFirst && !spoken;')
+    expect(page).to.include('const search  = web && searchAvailable() && !fresh && !askFirst && !spoken && !folder;')
   })
 
   it('has a few suggestions of that kind', function () {
@@ -279,7 +279,7 @@ describe('AI Chat: the first-time welcome', function () {
 
 describe('AI Chat: words on the page', function () {
   it('has no long dashes and names no search company', function () {
-    const files = ['index.html', 'llm-chat.js', 'attachments.js', 'files.js', 'office.js', 'zip.js', 'queue.js', 'start.js', 'model-menu.js', 'model-menu.css', 'app-welcome.js', 'web.js', 'route.js', 'repeat.js', 'voice.js', 'voice-mode.js', 'media.js', 'chats.js', 'file-view.js', 'msg-actions.js', 'dictation.js', 'agents-ui.js', 'README.md']
+    const files = ['index.html', 'llm-chat.js', 'attachments.js', 'files.js', 'office.js', 'zip.js', 'queue.js', 'start.js', 'model-menu.js', 'model-menu.css', 'app-welcome.js', 'web.js', 'route.js', 'repeat.js', 'voice.js', 'voice-mode.js', 'media.js', 'chats.js', 'file-view.js', 'msg-actions.js', 'dictation.js', 'agents-ui.js', 'folder.js', 'folder-ui.js', 'ask-card.js', 'README.md']
     for (const name of files) {
       const text = fs.readFileSync(path.join(APP, 'ai-chat', name), 'utf8')
       expect(text.includes('—'), name).to.equal(false)
@@ -493,9 +493,9 @@ describe('AI Chat: the page', function () {
   })
 
   it('sends a question with the globe off as a strict search, and turns the globe on when it searches', function () {
-    expect(page).to.include('const auto    = !search && searchAvailable() && !fresh && !askFirst;')
+    expect(page).to.include('const auto    = !search && searchAvailable() && !fresh && !askFirst && !folder;')
     expect(page).to.include('if (auto && webAsk) args.strict = true;')
-    expect(page).to.include('const opening = openChatStream(args, webAsk || !!linked);')
+    expect(page).to.include('const opening = folder ? openFolderStream({ chat: sessionId, messages: args.messages, model }) : openChatStream(args, webAsk || !!linked);')
     // A question that memory or PeerSky's privacy facts answer is not searched.
     expect(page).to.include('const webAsk = (search || auto || fileSearch) && !fromMemory && !facts;')
     expect(page).to.include("if (auto && chunk.search.step === 'searching' && !turnedOn) {")

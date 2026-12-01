@@ -170,6 +170,16 @@ To make one from a chat you already had: the three dots on that chat, then "Make
 
 When an agent wants to write a note or open a tab, or to search the web with words it has only from what PeerSky remembers about you, it stops and asks in the chat. The card shows the whole change: the note's name, whether it makes the note, adds to it or replaces it, and all of the text, or the whole address of the tab. Press "Allow" to let it, or "Don't allow" to say no. If you say no, the agent carries on without it. Going to another chat does not answer it: the ask waits, and that chat says "Waiting for you" in the list. Reading and other searches never ask. With "Don't ask for notes it made" on, in the editor under "Write your notes", it adds to notes it made itself without asking; anything else still asks.
 
+## AI Chat: work in a folder on your computer (make, edit or remove files)
+
+1. Open AI Chat (peersky://p2p/ai-chat/) on the computer.
+2. Name the folder in your message, such as "create index.html in ~/Documents/site", or press the folder button next to the paperclip and choose it.
+3. PeerSky asks "Allow AI Chat to read and change files in ...?" with the folder's whole path. Press "Allow for this chat".
+4. The folder shows above the message box. Ask for what you want made or changed.
+5. Before each file is made, changed or removed, AI Chat shows the whole new file, or the lines it takes out and puts in, or the file to remove. Press "Allow" or "Don't allow". A removed file goes to the Trash.
+
+The folder stays with that chat until you press the X on it, turn AI off or quit PeerSky. AI Chat can read the folder's text files without asking. It never opens your whole home folder or disk, system folders, hidden files, or PeerSky's own data, and nothing from the folder goes to the public mesh. The phone app has no folders.
+
 ## AI mesh: connect your devices
 
 The AI mesh lets your own computers and phones use each other's models, connected directly and encrypted.

@@ -49,6 +49,7 @@ import { shutdownVoice } from './llm/voice/index.js'
 import './llm/memory.js'
 import { aiChatStore } from './llm/chat-store-ipc.js'
 import { setupAgentsIpc } from './llm/agents/ipc.js'
+import { setupFolderIpc } from './llm/folder/ipc.js'
 import { upgradeBeforeReady, importOldChats } from './llm/ai-chat-upgrade.js'
 import { setupAutoUpdater, checkForUpdatesNow } from './auto-updater.js'
 import { urlFromArgv, queueLaunchUrl, startDeliveringLaunchUrls } from './launch-url.js'
@@ -632,6 +633,8 @@ app.whenReady().then(async () => {
   setupAiMeshIpc()
   // AI Chat's agents, for AI Chat alone (src/llm/agents/ipc.js).
   setupAgentsIpc()
+  // A folder AI Chat may work in, for one chat (src/llm/folder/ipc.js).
+  setupFolderIpc()
 
   userSession.on('will-download', handleDownload({ incognito: false }))
   incognitoReady = setupIncognitoSession().catch((error) => log.error('[startup] incognito session failed:', error?.stack || error))

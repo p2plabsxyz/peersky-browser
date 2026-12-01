@@ -541,6 +541,32 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
       sources: () => ipcRenderer.invoke('ai-agents-sources'),
       driveList: (drive, path) => ipcRenderer.invoke('ai-agents-drive-list', { drive: typeof drive === 'string' ? drive.slice(0, 64) : '', path: typeof path === 'string' ? path.slice(0, 1024) : '/' })
     })
+
+    // A folder for one of AI Chat's chats (src/llm/folder/ipc.js). Asking
+    // for one, and Allow on a change, go out only while the person is
+    // clicking or typing.
+    const active = () => navigator.userActivation?.isActive === true
+    const chat = (value) => typeof value === 'string' ? value.slice(0, 80) : ''
+    contextBridge.exposeInMainWorld('aiFolder', {
+      get: (sid) => ipcRenderer.invoke('ai-folder-get', { chat: chat(sid) }),
+      allow: (sid, path) => ipcRenderer.invoke('ai-folder-allow', { chat: chat(sid), path: typeof path === 'string' ? path.slice(0, 1024) : '', gesture: active() }),
+      pick: (sid) => ipcRenderer.invoke('ai-folder-allow', { chat: chat(sid), pick: true, gesture: active() }),
+      remove: (sid) => ipcRenderer.invoke('ai-folder-remove', { chat: chat(sid) }),
+      // { id, run }: id is read with _llmBridge.iteratorNext and ended with
+      // iteratorReturn, as a chat stream is.
+      run: async (args) => {
+        const { id: stream, run } = await ipcRenderer.invoke('ai-folder-run', {
+          chat: chat(args?.chat),
+          messages: Array.isArray(args?.messages) ? args.messages : [],
+          model: typeof args?.model === 'string' ? args.model.slice(0, 200) : ''
+        })
+        const localId = iteratorId++
+        iteratorMaps.set(localId, stream)
+        chatStreams.add(localId)
+        return { id: localId, run }
+      },
+      answer: (run, ask, allow) => ipcRenderer.invoke('ai-folder-answer', { run, ask: typeof ask === 'string' ? ask.slice(0, 128) : '', allow: allow === true && active() })
+    })
   }
 
   const script = document.createElement('script')

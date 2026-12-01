@@ -134,10 +134,10 @@ describe('AI Chat: web search steps', function () {
     const src = await readFile(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
     expect(src).to.match(/const fresh\s*=\s*hasFreshFiles\(\);/)
     // Not as an ordinary search, nor an ordinary strict one.
-    expect(src).to.match(/const search\s*=\s*web && searchAvailable\(\) && !fresh && !askFirst && !spoken;/)
-    expect(src).to.match(/const auto\s*=\s*!search && searchAvailable\(\) && !fresh && !askFirst;/)
+    expect(src).to.match(/const search\s*=\s*web && searchAvailable\(\) && !fresh && !askFirst && !spoken && !folder;/)
+    expect(src).to.match(/const auto\s*=\s*!search && searchAvailable\(\) && !fresh && !askFirst && !folder;/)
     // As a search with files, which the AI mesh's webSearch runs strictly.
-    expect(src).to.include('const fileSearch = fresh && searchAvailable() && !askFirst && !spoken;')
+    expect(src).to.include('const fileSearch = fresh && searchAvailable() && !askFirst && !spoken && !folder;')
     expect(src).to.match(/if \(fileSearch && webAsk\) \{\s*args\.strict = true;\s*args\.files = true;\s*\}/)
     // No longer said to stay off.
     expect(src).to.not.include("setWebNote(me.msgEl, 'files')")

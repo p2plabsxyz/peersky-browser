@@ -858,6 +858,51 @@ Reset P2P Data deletes the agents too.
 Backups, Link Device and the phone's sync carry no agents, as they carry
 no chats.
 
+## A folder for a chat
+
+On the desktop, a chat in AI Chat can work in a folder on your computer:
+make files there, change them and remove them. Name the folder in a
+message ("create index.html in ~/Documents/site"), or choose one with the
+folder button by the message box. Either way PeerSky asks first, in its own
+dialog over the tab, with the folder's whole path: "Allow AI Chat to read
+and change files in ...?" Allow for this chat, or Don't allow. A path in a
+message is never opened before you say yes. The folder shows above the
+message box; its X takes it away. It stays with that chat until you take
+it away, turn AI off or quit PeerSky.
+
+In such a chat the model can list the folder and read its text files
+without asking. Every change asks first, with the change on screen: a new
+file whole, an edit as the lines it takes out and puts in, a file to
+remove by its name. Allow or Don't allow, as an agent asks. A file it
+removes goes to the Trash. If the file changed after you were asked, it is
+left as it is. The answer lists what it did: "Made index.html", "Changed
+style.css", "Moved notes.txt to the Trash".
+
+What holds whatever the model writes, and whatever a file in the folder
+says:
+
+- All file work is in PeerSky's main process (`src/llm/folder/`), never in
+  the page. AI Chat's page alone can use it (`window.aiFolder`), and asks
+  for a folder only while you click or type.
+- Every path is resolved with its links and must stay inside the folder:
+  no `..`, no link that leads out, no absolute path elsewhere. On macOS and
+  Windows a name in other letters is the same name.
+- Never allowed: the whole disk, your home folder or a folder that holds
+  it, system folders (`/System`, `/Library`, `~/Library`, `/usr`, `/etc`,
+  Windows and Program Files and the like), hidden folders (`.ssh` and every
+  name starting with a dot, in the folder too), and PeerSky's own data and
+  files.
+- Text files only, at most 256 KB read and 128 KB written at a time, and at
+  most 200 names in one listing. Text with control or direction characters
+  is not written, so what you are shown is what is written.
+- Every turn of the model runs on your own devices, never the public mesh,
+  and so does every later question in a chat that worked in a folder.
+- AI off forgets every folder and stops what was working in one. An
+  incognito window, and an incognito chat, keep nothing: the folder goes
+  with the page.
+
+The phone has no folders.
+
 ## Services an answer points to
 
 An AI Chat question whose answer may point to a service (places, ways and
