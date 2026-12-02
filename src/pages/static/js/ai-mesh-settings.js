@@ -295,6 +295,14 @@ export function deviceStatus (peer) {
   return peer?.lan ? 'Online on the local network' : 'Online'
 }
 
+// The names of a device's models, at most this many: what its list's search
+// finds it by, beside its name.
+const SEARCH_MODELS = 32
+
+function modelNames (models) {
+  return (Array.isArray(models) ? models : []).filter(Boolean).slice(0, SEARCH_MODELS).map(modelLabel)
+}
+
 function modelsText (models) {
   const names = (Array.isArray(models) ? models : []).filter(Boolean).map(modelLabel)
   if (names.length === 0) return 'No models'
@@ -334,13 +342,85 @@ function markPart (mark) {
   return mark ? [{ text: MARK_WORDS[mark], mark }] : []
 }
 
+// The offline devices a mesh lists, at most: as many as the SDK keeps.
+const MAX_OFFLINE = 256
+
+// A device list longer than this gets a search box and pages of this many
+// rows, as Settings' lists of P2P data do (pagination.js). Ten rows fill
+// about one screen of Settings under a mesh's name; most people have a few
+// devices, and their lists look as before.
+export const LIST_LONG = 10
+
+// Text as a search compares it: no accents, no case.
+function searchable (text) {
+  return String(text ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+}
+
+/**
+ * One page of a device list (meshDevicesFor, publicDevices). A list of
+ * LIST_LONG devices or fewer shows whole, as before. A longer one is long:
+ * its search finds devices by name or by a model they have, every word typed
+ * in one or the other, and it shows LIST_LONG rows a page. It stays long
+ * while something is typed, so the box does not go from under the typing.
+ * page counts from 0 and stays in range as the list changes.
+ */
+export function listView (devices, { query = '', page = 0 } = {}) {
+  const all = Array.isArray(devices) ? devices : []
+  const words = searchable(query).split(/\s+/).filter(Boolean).slice(0, 8)
+  if (all.length <= LIST_LONG && words.length === 0) return { rows: all, long: false, query: false, total: all.length, found: all.length, page: 0, pages: 1 }
+  const found = words.length === 0
+    ? all
+    : all.filter((d) => {
+      const texts = [d?.name, ...(Array.isArray(d?.models) ? d.models : [])].map(searchable)
+      return words.every((word) => texts.some((text) => text.includes(word)))
+    })
+  const pages = Math.max(1, Math.ceil(found.length / LIST_LONG))
+  const at = Math.min(Math.max(0, Math.trunc(Number(page)) || 0), pages - 1)
+  return { rows: found.slice(at * LIST_LONG, (at + 1) * LIST_LONG), long: true, query: words.length > 0, total: all.length, found: found.length, page: at, pages }
+}
+
+// Under a long list's search box, while something is typed.
+export function foundText (view) {
+  if (!view?.query) return ''
+  if (view.found === 0) return 'No device has that name or model.'
+  return view.found === 1 ? '1 device matches.' : `${view.found} devices match.`
+}
+
+// Between a long list's page buttons: "11 to 20 of 34".
+export function rangeText (view) {
+  if (!view?.long || view.pages <= 1) return ''
+  const first = view.page * LIST_LONG + 1
+  return `${first} to ${Math.min(view.found, first + LIST_LONG - 1)} of ${view.found}`
+}
+
+// A list drawn already gets its rows again and, when it is long, its count
+// and its page buttons, set in place: the search box being typed in and the
+// page button pressed keep their focus. A button at the end of the pages
+// says so rather than turning disabled, which would drop the focus.
+export function drawRows (node, view, device) {
+  node?.querySelector(':scope > .aim-list')?.replaceChildren(...view.rows.map(device))
+  if (!view.long) return
+  const found = node.querySelector(':scope > .aim-list-tools > .aim-list-found')
+  if (found && found.textContent !== foundText(view)) found.textContent = foundText(view)
+  const pager = node.querySelector(':scope > .aim-pager')
+  if (!pager) return
+  pager.hidden = view.pages <= 1
+  const [back, range, next] = pager.children
+  if (range.textContent !== rangeText(view)) range.textContent = rangeText(view)
+  back.setAttribute('aria-disabled', String(view.page === 0))
+  next.setAttribute('aria-disabled', String(view.page >= view.pages - 1))
+}
+
 // The meshes and their devices, drawn again only where something changed.
 // The devices refresh every few seconds (round trips move), and only their
 // rows are drawn then: a mesh's name being typed keeps its box, its focus
 // and what is typed so far. hold: a device's menu is open, so its rows wait.
+// A card's view is its page of devices (listView); a long one has a search
+// box and page buttons, and turning long or short draws the card again.
 export function drawMeshList (list, cards, renaming, { card, device, hold = false }) {
-  const structure = JSON.stringify([cards.map((c) => [c.mesh.id, c.title, !!c.mesh.linked]), renaming || null])
-  const devices = JSON.stringify(cards.map((c) => c.devices))
+  const views = cards.map((c) => c.view || listView(c.devices))
+  const structure = JSON.stringify([cards.map((c, i) => [c.mesh.id, c.title, !!c.mesh.linked, views[i].long]), renaming || null])
+  const devices = JSON.stringify(views.map((v) => [v.rows, v.page, v.pages, v.found, v.query]))
   if (list.dataset.structure !== structure) {
     list.dataset.structure = structure
     list.dataset.devices = devices
@@ -349,7 +429,7 @@ export function drawMeshList (list, cards, renaming, { card, device, hold = fals
   }
   if (list.dataset.devices === devices || hold) return 'none'
   list.dataset.devices = devices
-  cards.forEach((c, i) => list.children[i]?.querySelector(':scope > .aim-list')?.replaceChildren(...c.devices.map(device)))
+  views.forEach((view, i) => drawRows(list.children[i], view, device))
   return 'devices'
 }
 
@@ -393,6 +473,7 @@ export function describeDevice (peer, { self = false } = {}) {
     ...(self ? { self: true } : { mark }),
     details: parts.map((part) => part.text).join(' · '),
     parts,
+    models: modelNames(peer?.models),
     lends,
     status: self ? 'This computer' : deviceStatus(peer),
     latency: self ? '' : formatLatency(peer?.rtt),
@@ -428,8 +509,8 @@ export function describeOfflineDevice (device) {
 }
 
 // This computer first, then the other devices of the person's meshes: the
-// ones online, then the ones offline. Strangers on the public mesh are not
-// listed.
+// ones online, then the ones offline, as many as the SDK keeps
+// (MAX_KNOWN_DEVICES). Strangers on the public mesh are not listed.
 export function meshDevices (status, { name = '' } = {}) {
   const local = status?.local || {}
   const share = status?.share || {}
@@ -447,7 +528,7 @@ export function meshDevices (status, { name = '' } = {}) {
   const online = new Set(peers.map((p) => p.id))
   const offline = (Array.isArray(status?.offline) ? status.offline : [])
     .filter((d) => d && typeof d.id === 'string' && !online.has(d.id))
-    .slice(0, 64)
+    .slice(0, MAX_OFFLINE)
     .map(describeOfflineDevice)
   return [{ id: status?.id || 'self', ...self }, ...peers, ...offline]
 }
@@ -485,6 +566,7 @@ export function describeStranger (peer, { online = true } = {}) {
     mark,
     details: parts.map((part) => part.text).join(' · '),
     parts,
+    models: lends ? modelNames(peer.models) : [],
     lends,
     status: online ? 'Online' : 'Not connected now',
     offline: !online,
@@ -495,9 +577,10 @@ export function describeStranger (peer, { online = true } = {}) {
 /**
  * The strangers' devices for the public mesh's list: the ones connected now,
  * then the ones marked here that are not, which are neither online nor the
- * person's own devices met before. At most `max`.
+ * person's own devices met before. At most `max`: the SDK connects to 32
+ * strangers at most and keeps 512 marks.
  */
-export function publicDevices (status, { max = 64 } = {}) {
+export function publicDevices (status, { max = 544 } = {}) {
   const peers = Array.isArray(status?.peers) ? status.peers : []
   const online = peers.filter((p) => p?.scope === 'public' && typeof p.id === 'string' && DEVICE_ID.test(p.id))
   const known = new Set([...peers, ...(Array.isArray(status?.offline) ? status.offline : [])].map((d) => d?.id))
@@ -1584,6 +1667,69 @@ function start () {
     )
   }
 
+  // The search and the page of each long device list: by mesh id, and
+  // 'public' for the strangers' devices.
+  const lists = new Map()
+  function listAt (key) {
+    if (!lists.has(key)) lists.set(key, { query: '', page: 0 })
+    return lists.get(key)
+  }
+
+  // The view of a list as searched and paged now, the page kept in range.
+  function viewOf (key, devices) {
+    const at = listAt(key)
+    const view = listView(devices, at)
+    at.page = view.page
+    return view
+  }
+
+  // A device list: its rows and, when it is long, a search box above them
+  // and page buttons below. label names the list for screen readers.
+  function listParts (key, view, label, row) {
+    const list = el('div', { class: 'aim-list' }, ...view.rows.map(row))
+    if (!view.long) return [list]
+    const at = listAt(key)
+    const turn = (step) => () => { at.page = Math.max(0, at.page + step); renderMesh() }
+    return [
+      el('div', { class: 'aim-list-tools' },
+        el('input', {
+          type: 'search',
+          class: 'aim-input aim-list-search',
+          value: at.query,
+          maxlength: '64',
+          placeholder: 'Search by name or model',
+          'aria-label': `Search ${label}`,
+          autocomplete: 'off',
+          spellcheck: 'false',
+          oninput: (event) => { at.query = event.target.value; at.page = 0; renderMesh() }
+        }),
+        el('span', { class: 'aim-list-found', role: 'status', text: foundText(view) })
+      ),
+      list,
+      el('div', { class: 'aim-pager', hidden: view.pages <= 1 },
+        el('button', { type: 'button', class: 'btn btn-secondary', text: 'Previous', 'aria-label': `Previous page of ${label}`, 'aria-disabled': String(view.page === 0), onclick: turn(-1) }),
+        el('span', { class: 'aim-pager-range', 'aria-live': 'polite', text: rangeText(view) }),
+        el('button', { type: 'button', class: 'btn btn-secondary', text: 'Next', 'aria-label': `Next page of ${label}`, 'aria-disabled': String(view.page >= view.pages - 1), onclick: turn(1) })
+      )
+    ]
+  }
+
+  // A device list in a box of its own, the public mesh's: drawn whole when it
+  // turns long or short, else only what changed, and not under an open menu.
+  function drawList (box, key, view, label, errorId) {
+    const row = (d) => deviceRow(d, errorId)
+    const shape = String(view.long)
+    const signature = JSON.stringify([view.rows, view.page, view.pages, view.found, view.query])
+    if (box.dataset.shape !== shape) {
+      box.dataset.shape = shape
+      box.dataset.signature = signature
+      box.replaceChildren(...listParts(key, view, label, row))
+    } else if (box.dataset.signature !== signature && !menuOpen(box)) {
+      box.dataset.signature = signature
+      drawRows(box, view, row)
+    }
+  }
+
   // A device's menu is open: its list is not drawn again under it.
   function menuOpen (list) {
     const active = document.activeElement
@@ -1608,7 +1754,7 @@ function start () {
   // One mesh: its name (or the box to rename it), what it is, its actions,
   // then its devices.
   function meshCard (card) {
-    const { mesh, title, devices } = card
+    const { mesh, title, view } = card
     let heading
     if (state.renaming === mesh.id) {
       heading = el('input', {
@@ -1636,7 +1782,7 @@ function start () {
         ),
         meshActions(mesh, title)
       ),
-      el('div', { class: 'aim-list' }, ...devices.map((d) => deviceRow(d)))
+      ...listParts(mesh.id, view, `the devices of ${title}`, (d) => deviceRow(d))
     )
   }
 
@@ -1687,11 +1833,10 @@ function start () {
     if (ready && meshes.length > 0) {
       if (state.renaming && !meshes.some((x) => x.id === state.renaming)) state.renaming = null
       setText('ai-mesh-summary', meshSummary(meshDevices(status, { name: m.name })))
-      const cards = meshes.map((mesh, index) => ({
-        mesh,
-        title: meshName(mesh, index, meshes.length),
-        devices: meshDevicesFor(status, mesh.id, { name: m.name })
-      }))
+      const cards = meshes.map((mesh, index) => {
+        const devices = meshDevicesFor(status, mesh.id, { name: m.name })
+        return { mesh, title: meshName(mesh, index, meshes.length), devices, view: viewOf(mesh.id, devices) }
+      })
       drawMeshList($('ai-mesh-list'), cards, state.renaming, { card: meshCard, device: (d) => deviceRow(d), hold: menuOpen($('ai-mesh-list')) })
     }
     if (ready && left.length > 0) {
@@ -1753,11 +1898,7 @@ function start () {
     const strangers = publicOn ? publicDevices(status) : []
     const box = $('ai-public-list')
     box.hidden = strangers.length === 0
-    const signature = JSON.stringify(strangers)
-    if (box.dataset.signature !== signature && !menuOpen(box)) {
-      box.dataset.signature = signature
-      box.replaceChildren(...strangers.map((d) => deviceRow(d, 'ai-public-error')))
-    }
+    drawList(box, 'public', viewOf('public', strangers), 'the strangers\' devices', 'ai-public-error')
 
     // Advanced
     const mode = $('ai-mode')

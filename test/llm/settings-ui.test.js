@@ -48,6 +48,11 @@ import {
   parseNumberField,
   planText,
   drawMeshList,
+  drawRows,
+  foundText,
+  listView,
+  LIST_LONG,
+  rangeText,
   codeProblem,
   quantRows,
   DEVICE_MARKS,
@@ -512,6 +517,104 @@ describe('Settings, AI: the mesh\'s devices', function () {
     expect(list.children[0]).to.not.equal(box)
   })
 
+  it('shows a short device list whole, and a long one by pages, found by name or model', function () {
+    const device = (i, models = []) => ({ id: String(i), name: `Desk ${String(i).padStart(2, '0')}`, models })
+    const few = Array.from({ length: LIST_LONG }, (_, i) => device(i))
+    expect(LIST_LONG).to.equal(10)
+    expect(listView(few)).to.deep.include({ rows: few, long: false, pages: 1 })
+    expect(listView(null)).to.deep.include({ rows: [], long: false })
+    const many = Array.from({ length: 34 }, (_, i) => device(i, i % 3 === 0 ? ['Qwen3.5-4B-Q4_K_M'] : ['Llama-3.2-1B']))
+    many[5] = { ...many[5], name: 'Café Mac' }
+    let view = listView(many)
+    expect(view).to.include({ long: true, query: false, total: 34, found: 34, page: 0, pages: 4 })
+    expect(view.rows).to.deep.equal(many.slice(0, 10))
+    expect(rangeText(view)).to.equal('1 to 10 of 34')
+    expect(foundText(view)).to.equal('')
+    view = listView(many, { page: 3 })
+    expect(view.rows).to.deep.equal(many.slice(30))
+    expect(rangeText(view)).to.equal('31 to 34 of 34')
+    // Out of range, or not a number: the nearest page.
+    expect(listView(many, { page: 99 }).page).to.equal(3)
+    expect(listView(many, { page: -2 }).page).to.equal(0)
+    expect(listView(many, { page: 'x' }).page).to.equal(0)
+    // By a model or a name, in any case and without accents; every word is
+    // found in one or the other.
+    view = listView(many, { query: 'QWEN' })
+    expect(view).to.include({ query: true, found: 12, pages: 2 })
+    expect(foundText(view)).to.equal('12 devices match.')
+    expect(rangeText(view)).to.equal('1 to 10 of 12')
+    expect(listView(many, { query: ' desk  07 ' }).rows).to.deep.equal([many[7]])
+    expect(foundText(listView(many, { query: 'desk 07' }))).to.equal('1 device matches.')
+    expect(listView(many, { query: 'desk 09 qwen' }).rows).to.deep.equal([many[9]])
+    expect(listView(many, { query: 'desk 10 qwen' }).found).to.equal(0)
+    expect(listView(many, { query: 'cafe' }).rows).to.deep.equal([many[5]])
+    expect(foundText(listView(many, { query: 'nothing here' }))).to.equal('No device has that name or model.')
+    expect(rangeText(listView(many, { query: 'nothing here' }))).to.equal('')
+    // A short list being searched keeps its box, so it does not go from
+    // under the typing; spaces alone are no search.
+    expect(listView(few, { query: 'desk 03' })).to.include({ long: true, found: 1 })
+    expect(listView(few, { query: '   ' }).long).to.equal(false)
+    // Hundreds of devices: one page of them is drawn.
+    const lots = Array.from({ length: 800 }, (_, i) => device(i, ['Qwen3.5-4B', 'Llama-3.2-1B']))
+    expect(listView(lots).rows).to.have.length(LIST_LONG)
+    expect(listView(lots, { query: 'qwen', page: 79 }).rows).to.have.length(LIST_LONG)
+  })
+
+  it('draws a long list\'s rows, count and page buttons in place, so the focus stays', function () {
+    const node = (cls, kids = []) => {
+      const n = { className: cls, children: kids, textContent: '', hidden: false, attrs: {} }
+      n.replaceChildren = (...k) => { n.children = k }
+      n.setAttribute = (k, v) => { n.attrs[k] = v }
+      n.querySelector = (sel) => {
+        const path = sel.replace(':scope > ', '').split(' > ').map((c) => c.slice(1))
+        let at = n
+        for (const cls of path) at = at?.children.find((c) => c.className === cls)
+        return at || null
+      }
+      return n
+    }
+    const many = Array.from({ length: 25 }, (_, i) => ({ id: String(i), name: `Desk ${i}` }))
+    const card = () => node('aim-mesh-card', [node('aim-item'), node('aim-list-tools', [node('aim-input'), node('aim-list-found')]), node('aim-list'), node('aim-pager', [node('btn'), node('aim-pager-range'), node('btn')])])
+    const list = node('list')
+    list.dataset = {}
+    const row = (d) => ({ row: d.id })
+    const cards = (view) => [{ mesh: { id: 'm1' }, title: 'Home', devices: many, view }]
+    expect(drawMeshList(list, cards(listView(many)), null, { card, device: row })).to.equal('all')
+    const box = list.children[0]
+    // The next page: the same card, its rows and its buttons set again.
+    expect(drawMeshList(list, cards(listView(many, { page: 2 })), null, { card, device: row })).to.equal('devices')
+    expect(list.children[0]).to.equal(box)
+    const [, tools, rows, pager] = box.children
+    expect(rows.children).to.deep.equal(['20', '21', '22', '23', '24'].map((id) => ({ row: id })))
+    expect(pager.children[1].textContent).to.equal('21 to 25 of 25')
+    expect(pager.children[0].attrs['aria-disabled']).to.equal('false')
+    expect(pager.children[2].attrs['aria-disabled']).to.equal('true')
+    // Typed in its box: what matches (1, 10 to 19 and 21), on two pages.
+    expect(drawMeshList(list, cards(listView(many, { query: 'desk 1' })), null, { card, device: row })).to.equal('devices')
+    expect(tools.children[1].textContent).to.equal('12 devices match.')
+    expect(pager.hidden).to.equal(false)
+    expect(drawMeshList(list, cards(listView(many, { query: 'desk 2' })), null, { card, device: row })).to.equal('devices')
+    expect(tools.children[1].textContent).to.equal('7 devices match.')
+    expect(pager.hidden).to.equal(true)
+    // Short again with nothing typed: the card is drawn as it was before.
+    expect(drawMeshList(list, cards(listView(many.slice(0, 3))), null, { card, device: row })).to.equal('all')
+    // Short lists are drawn with only their rows.
+    const plain = node('aim-mesh-card', [node('aim-list')])
+    drawRows(plain, listView(many.slice(0, 2)), row)
+    expect(plain.children[0].children).to.deep.equal([{ row: '0' }, { row: '1' }])
+  })
+
+  it('wires each mesh\'s list and the public one to the same search and pages', function () {
+    const page = read('static/js/ai-mesh-settings.js')
+    expect(page).to.match(/\.\.\.listParts\(mesh\.id, view, `the devices of \$\{title\}`, \(d\) => deviceRow\(d\)\)/)
+    expect(page).to.include('view: viewOf(mesh.id, devices)')
+    expect(page).to.include("drawList(box, 'public', viewOf('public', strangers), 'the strangers\\' devices', 'ai-public-error')")
+    expect(page).to.match(/type: 'search',[\s\S]*?'aria-label': `Search \$\{label\}`/)
+    expect(page).to.match(/'aria-live': 'polite', text: rangeText\(view\)/)
+    const html = read('settings.html')
+    expect(html).to.include('<div id="ai-public-list" class="setting-row aim-block aim-public-list" hidden></div>')
+  })
+
   it('says when a code is cut short, and when it is no code at all', function () {
     expect(codeProblem('aimesh1taeqyyzxwxobce1spybfp9pk5k9zcda49dnszz3pco7ndnha775z46e')).to.equal('')
     expect(codeProblem('aimesh1taeqyyzxwx')).to.equal('This AI mesh code is not whole. Copy all of it again from your other device.')
@@ -545,6 +648,7 @@ describe('Settings, AI: the mesh\'s devices', function () {
       mark: null,
       details: '64 GB · Lends 48 GB · gemma-4-E4B-it-Q4_0',
       parts: [{ text: '64 GB' }, { text: 'Lends 48 GB', lends: true }, { text: 'gemma-4-E4B-it-Q4_0' }],
+      models: ['gemma-4-E4B-it-Q4_0'],
       lends: true,
       status: 'Online on the local network',
       latency: '3 ms',
@@ -621,6 +725,7 @@ describe('Settings, AI: the mesh\'s devices', function () {
       mark: 'prefer',
       details: 'Lends models · Qwen3-8B-Q4_K_M · Score 62/100 · Preferred by you',
       parts: [{ text: 'Lends models', lends: true }, { text: 'Qwen3-8B-Q4_K_M' }, { text: 'Score 62/100' }, { text: 'Preferred by you', mark: 'prefer' }],
+      models: ['Qwen3-8B-Q4_K_M'],
       lends: true,
       status: 'Online',
       offline: false,
@@ -640,7 +745,8 @@ describe('Settings, AI: the mesh\'s devices', function () {
       ['Stranger bbbbbb', 'Online', 'Lends models · Qwen3-8B-Q4_K_M · Score 62/100'],
       ['Stranger dddddd', 'Not connected now', 'Never used']
     ])
-    expect(publicDevices({ peers: Array.from({ length: 80 }, (_, i) => ({ ...lender, id: i.toString(16).padStart(64, '0') })) })).to.have.length(64)
+    // As many as the SDK can have: 32 connected and 512 marked.
+    expect(publicDevices({ peers: Array.from({ length: 600 }, (_, i) => ({ ...lender, id: i.toString(16).padStart(64, '0') })) })).to.have.length(544)
     expect(publicDevices(null)).to.deep.equal([])
   })
 

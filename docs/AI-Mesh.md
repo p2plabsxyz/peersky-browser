@@ -67,7 +67,10 @@ red, with why: turned off, on battery, Low Power Mode, too warm, app not
 open, memory is short or no AI engine), its models, Online on the local
 network when it is reached over it (Wi-Fi or a cable) or else Online, and the
 round trip to it in milliseconds. A device of the mesh that is not
-connected now shows Offline. When only devices that lend nothing have a
+connected now shows Offline. A list of more than 10 devices gets a search
+box (by name or by a model a device has) and shows 10 devices a page, with
+Previous and Next, as Settings' lists of P2P data do; a shorter one shows
+whole. When only devices that lend nothing have a
 model, AI Chat and the Model row say which and why, such as "Studio has a
 model but is not lending it now (on battery)." The list refreshes every 5
 seconds while the section shows,
@@ -307,9 +310,10 @@ them lend models, such as "This computer sees 12 devices on the public mesh
 now. 3 of them lend models." That is the devices it is connected to, at most
 32, not how many the public mesh has. Each one is listed under the switches
 as Stranger and the start of its key, with what it lends, its score as it
-stands (0 to 100) and the same menu as your devices. A stranger set to
-Never use is never sent a request, and its requests to this computer are
-refused as if Run requests for others were off. One set to Prefer is picked
+stands (0 to 100) and the same menu as your devices, with a search box and
+pages past 10. A stranger set to Never use is never sent a request, and its
+requests to this computer are refused as if Run requests for others were
+off. One set to Prefer is picked
 first among strangers, at a score of 95, and is still a stranger: it is used
 only with Use public devices when mine can't on, only when none of your own
 devices can run the request, and never for the requests below. Strangers

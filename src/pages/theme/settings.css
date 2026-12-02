@@ -1692,6 +1692,47 @@ html[data-theme="light"] .archive-hash {
   margin-top: 4px;
 }
 
+/* The strangers' devices, spaced as before they could be searched. */
+.aim-public-list > .aim-list > * + * {
+  margin-top: 10px;
+}
+
+/* A long device list: a search box above its rows, page buttons below. */
+.aim-list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 4px;
+}
+
+.aim-list-search {
+  width: 240px;
+}
+
+.aim-list-found,
+.aim-pager-range {
+  font-size: 0.8rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.aim-pager[hidden] {
+  display: none;
+}
+
+.aim-pager .btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* Create a mesh and Join a mesh, below the meshes or the note on how to
    start. */
 .aim-mesh-add,
