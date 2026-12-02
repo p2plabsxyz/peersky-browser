@@ -625,25 +625,23 @@ describe('AI Chat: the page', function () {
   // measured: every word wrapped, and the empty box stood 160 pixels tall
   // until a reload.
   it('measures the message box again when its width changes, and never while it has none', function () {
-    const at = page.indexOf('function autoResize() {')
+    // The measuring itself is msg-actions.js growingBox (its own test).
+    expect(page).to.include('const promptSize    = growingBox(promptBox);')
+    const at = page.indexOf('let promptWidth = 0;')
     const code = page.slice(at, page.indexOf('function hasInput() {'))
-    expect(code).to.include("if (!promptBox.clientWidth) return;\n  promptBox.style.height = 'auto';\n  promptBox.style.height = Math.min(promptBox.scrollHeight, 160) + 'px';")
-    expect(code).to.include('new ResizeObserver(() => {\n    const width = promptBox.clientWidth;\n    if (width === promptWidth) return;\n    promptWidth = width;\n    autoResize();\n  }).observe(promptBox);')
-    // Run with a box that has no width, then one that has: only the second sets a height.
-    const box = { clientWidth: 0, scrollHeight: 4000, style: { height: '' } }
+    expect(code).to.include('new ResizeObserver(() => {\n    const width = promptBox.clientWidth;\n    if (width === promptWidth) return;\n    promptWidth = width;\n    promptSize.fit();\n  }).observe(promptBox);')
+    // Run with a box whose width changes, then whose height does: only the first measures it.
+    const box = { clientWidth: 0 }
     const observers = []
-    const run = new Function('promptBox', 'ResizeObserver', code.slice(0, code.lastIndexOf('}') + 1) + '\nreturn autoResize;') // eslint-disable-line no-new-func
-    const autoResize = run(box, class { constructor (fn) { observers.push(fn) } observe () {} })
-    autoResize()
-    expect(box.style.height).to.equal('')
+    let fits = 0
+    const run = new Function('promptBox', 'promptSize', 'ResizeObserver', code) // eslint-disable-line no-new-func
+    run(box, { fit: () => fits++ }, class { constructor (fn) { observers.push(fn) } observe () {} })
     box.clientWidth = 700
-    box.scrollHeight = 29
     observers[0]()
-    expect(box.style.height).to.equal('29px')
+    expect(fits).to.equal(1)
     // Its own change of height is no change of width: nothing is measured twice.
-    box.scrollHeight = 999
     observers[0]()
-    expect(box.style.height).to.equal('29px')
+    expect(fits).to.equal(1)
   })
 
   it('follows an answer down only while the person is at the bottom, with Jump to latest', function () {

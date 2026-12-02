@@ -555,7 +555,10 @@ A long message of the person's, past 600 characters or 12 lines (PeerChat's
 rule), shows its first lines with Read more, and Show less after it, in AI
 Chat's own chats and an agent's alike (`msg-actions.js` `foldLong`). Answers
 never fold: they are what was asked for, and they are read as they come.
-Copy, Edit and the PDF take the whole message.
+Copy, Edit and the PDF take the whole message. The message box and the box
+Edit opens grow with the words; Expand by them (in the edit box always, in
+the message box once its words fill it) makes the box tall for long words,
+and Collapse makes it small again, as sending does (`growingBox`).
 
 Models run on the person's own devices, so answers can take longer than
 with cloud AI. When no words have

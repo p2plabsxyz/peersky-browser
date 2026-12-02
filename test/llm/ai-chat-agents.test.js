@@ -242,7 +242,7 @@ describe('AI Chat: agents in words', function () {
   it('keeps each agent chat\'s draft its own, as AI Chat\'s own chats do, a new one not sent yet included', function () {
     const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
     expect(ui).to.include("import { store } from './store.js';")
-    expect(ui).to.include("promptBox.addEventListener('input', () => { resize(); updateSend(); keepDraft(); });")
+    expect(ui).to.include("promptBox.addEventListener('input', () => { promptSize.fit(); updateSend(); keepDraft(); });")
     expect(body(ui, 'function keepDraft()')).to.include('store.setDraft(draftKey(fresh, open.chatId), promptBox.value)')
     const enter = body(ui, 'async function enter(')
     expect(enter).to.include('const id = chatId || fresh.get(agentId) || newChatId();')
@@ -251,7 +251,7 @@ describe('AI Chat: agents in words', function () {
     // Sent from the box, it and that chat's draft are empty; refused, what
     // was typed comes back. Voice mode, Retry and an edit leave the box be.
     const send = body(ui, 'async function send(')
-    expect(send).to.include("if (typeof given !== 'string') {\n    promptBox.value = '';\n    resize();\n    store.setDraft(draftKey(fresh, chatId), '');\n  }")
+    expect(send).to.include("if (typeof given !== 'string') {\n    promptBox.value = '';\n    promptSize.set(false);\n    store.setDraft(draftKey(fresh, chatId), '');\n  }")
     expect(send).to.include('const key = draftKey(fresh, chatId);\n        if (!store.draft(key)) store.setDraft(key, text);')
   })
 

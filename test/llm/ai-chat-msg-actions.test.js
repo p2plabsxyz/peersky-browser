@@ -1,10 +1,11 @@
 // What a message has under it (src/pages/p2p/ai-chat/msg-actions.js), the
 // same in AI Chat's own chats and an agent's: Read more, Copy, Edit and its
-// box, Retry, and Read aloud. A small stand-in for the page's elements.
+// box, Retry, and Read aloud, and the message boxes that grow and expand.
+// A small stand-in for the page's elements.
 
 import { expect } from 'chai'
 import fs from 'fs'
-import { copyButton, editAction, foldLong, isLongMessage, readAloudButton, retryButton, READ_MORE_CHARS, READ_MORE_LINES } from '../../src/pages/p2p/ai-chat/msg-actions.js'
+import { copyButton, editAction, foldLong, growingBox, isLongMessage, readAloudButton, retryButton, READ_MORE_CHARS, READ_MORE_LINES } from '../../src/pages/p2p/ai-chat/msg-actions.js'
 
 class El {
   constructor (tag) {
@@ -82,7 +83,7 @@ describe('AI Chat: what a message has under it', function () {
     expect(edit.area.classList.contains('open')).to.equal(false)
     edit.button.click()
     const [box, buttons] = edit.area.children
-    const [send, cancel] = buttons.children
+    const [, send, cancel] = buttons.children
     expect(edit.area.classList.contains('open')).to.equal(true)
     expect(box.value).to.equal('What is Dune?')
     expect(box.focused).to.equal(true)
@@ -97,6 +98,64 @@ describe('AI Chat: what a message has under it', function () {
     cancel.click()
     expect(edit.area.classList.contains('open')).to.equal(false)
     expect(sent.length).to.equal(1)
+  })
+
+  // His words: "Expand input box option when i edit the ai-chat message".
+  it('the edit box grows with the words up to a limit, and Expand makes it tall until it closes', function () {
+    const edit = editAction(() => 'A long question', () => {})
+    const [box, buttons] = edit.area.children
+    const [expand] = buttons.children
+    box.clientWidth = 600
+    box.scrollHeight = 900
+    edit.button.click()
+    expect(box.style.height).to.equal('320px')
+    expect(expand.hidden).to.equal(false)
+    expect(expand.getAttribute('aria-label')).to.equal('Expand')
+    expand.click()
+    expect(box.classList.contains('big')).to.equal(true)
+    // Tall by its CSS, whatever it holds.
+    expect(box.style.height).to.equal('')
+    expect(expand.getAttribute('aria-label')).to.equal('Collapse')
+    expect(expand.querySelector('.icon').style.values['--icon']).to.equal('url(./assets/svg/arrows-angle-contract.svg)')
+    expect(box.focused).to.equal(true)
+    // Its Send and Cancel stay in view.
+    expect(expand.scrolled).to.equal(1)
+    // Typing keeps it tall; closing gives the next edit the usual box.
+    for (const fn of box.listeners.input) fn()
+    expect(box.style.height).to.equal('')
+    edit.close()
+    expect(box.classList.contains('big')).to.equal(false)
+    expect(expand.getAttribute('aria-label')).to.equal('Expand')
+    box.scrollHeight = 40
+    edit.button.click()
+    expect(box.style.height).to.equal('40px')
+    // Short words: Expand is still there in the edit box.
+    expect(expand.hidden).to.equal(false)
+  })
+
+  it('the message box shows Expand only once its words fill it, and never measures a box with no width', function () {
+    const box = new El('textarea')
+    const size = growingBox(box)
+    box.clientWidth = 0
+    box.scrollHeight = 4000
+    size.fit()
+    expect(box.style.height).to.equal(undefined)
+    box.clientWidth = 700
+    box.scrollHeight = 29
+    size.fit()
+    expect(box.style.height).to.equal('29px')
+    expect(size.button.hidden).to.equal(true)
+    box.scrollHeight = 400
+    size.fit()
+    expect(box.style.height).to.equal('160px')
+    expect(size.button.hidden).to.equal(false)
+    size.button.click()
+    expect(box.classList.contains('big')).to.equal(true)
+    // Sent: back to its usual size, and Expand goes with the words.
+    box.scrollHeight = 29
+    size.set(false)
+    expect(box.style.height).to.equal('29px')
+    expect(size.button.hidden).to.equal(true)
   })
 
   // His words: "Read more for longer length message in ai-chat".
@@ -214,6 +273,19 @@ describe('AI Chat: what a message has under it', function () {
     expect(page).to.match(/\.msg-bubble\.msg-collapsed \{[^}]*max-height: 15em; overflow: hidden;/)
     expect(page).to.include('.msg-bubble.msg-collapsed { max-height: none; -webkit-mask-image: none; mask-image: none; }')
     expect(page).to.include('#sidebar, #message-form, .msg-actions, .msg-edit-area, .msg-read-more, #drop-overlay,')
+    // Both message boxes grow and expand the same way.
+    expect(chat).to.include('const promptSize    = growingBox(promptBox);')
+    expect(chat).to.include('micBtn.before(promptSize.button);')
+    expect(agents).to.include('const promptSize = growingBox(promptBox);')
+    for (const code of [chat, agents]) {
+      expect(code).to.include('promptSize.set(false);')
+      expect(code).to.not.match(/Math\.min\(promptBox\.scrollHeight/)
+    }
+    expect(page).to.include('.msg-edit-textarea.big, #promptBox.big, .ag-prompt.big { height: 60vh; max-height: none; }')
+    expect(page).to.include('.box-expand[hidden] { display: none; }')
+    for (const icon of ['arrows-angle-expand', 'arrows-angle-contract']) {
+      expect(fs.existsSync(new URL(`../../src/pages/p2p/ai-chat/assets/svg/${icon}.svg`, import.meta.url))).to.equal(true)
+    }
   })
 
   it('is the one set both chats use: an agent\'s chat builds none of its own', function () {
@@ -231,7 +303,7 @@ describe('AI Chat: what a message has under it', function () {
     expect(agents).to.include("actions.append(copyButton(() => msg.text), retry, readAloudButton(div, () => (msg.failed ? '' : msg.text), say));")
     expect(agents).to.include('send(words, { again: { at: placeOf(div), text: words } });')
     expect(agents).to.include("send('', { again: { at: placeOf(div) } });")
-    expect(agents).to.include('composer.append(promptBox, micBtn, voiceBtn, sendBtn);')
+    expect(agents).to.include('composer.append(promptBox, promptSize.button, micBtn, voiceBtn, sendBtn);')
     expect(agents).to.include('send: (text) => send(text, { voice: true }),')
   })
 })
