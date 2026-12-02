@@ -175,7 +175,8 @@ their answers are honest. A stranger's computer is used only when none of your
 own devices can run the prompt. A question that carries your files, pictures,
 notes or AI memory never goes to a stranger's computer: with a file or picture
 attached in AI Chat, with something AI memory kept, or asked in P2PMD or
-PeerPad, it runs on your own devices or not at all, and PeerSky says so. With
+PeerPad, it runs on your own devices or not at all, and so does the rest of
+that chat in AI Chat, and PeerSky says so. With
 Run requests for others on, strangers'
 prompts run on your computer. You can set any device, yours or a stranger's,
 to Prefer or Never use; that choice stays on your computer and is never

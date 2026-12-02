@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import fs from 'node:fs'
-import { asksPrivacy, keepsOwn, privacyFacts } from '../../src/pages/p2p/ai-chat/privacy.js'
+import { asksPrivacy, keepsOwn, keptOwn, privacyFacts } from '../../src/pages/p2p/ai-chat/privacy.js'
 
 // "How secure are you?" got "I do not store personal data indefinitely or
 // share your information without your explicit consent", as if there were
@@ -41,6 +41,23 @@ describe('AI Chat: questions about privacy and security', function () {
     expect(policy).to.include('PeerSky sends DuckDuckGo the question and a few search words your model writes')
     expect(policy).to.include("gets a small map from OpenStreetMap: PeerSky sends the place's name")
     expect(policy).to.include('With it on, your prompts can run on your other devices in the mesh')
+  })
+
+  // An answer given with memory says what memory said ("your dog is
+  // Biscuit"), and the next question in the chat sends it along. Sent with
+  // no memory of its own, that question went to a stranger's device.
+  it('keeps the rest of a chat off the public mesh once one of its answers stayed on the person\'s own devices', function () {
+    expect(keptOwn([{ dataset: { role: 'user' } }, { _own: true }])).to.equal(true)
+    expect(keptOwn([{ _memoryFrom: ['Studio'] }])).to.equal(true)
+    expect(keptOwn([{ _attached: [{ name: 'contract.pdf' }] }])).to.equal(true)
+    expect(keptOwn([{ _own: false, _memoryFrom: null, _attached: [] }, {}, null])).to.equal(false)
+    expect(keptOwn()).to.equal(false)
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include('if (usedFolder(chat) || keptOwn(chat)) args.private = true;')
+    expect(page).to.include('if (args.private) msgEl._own = true;')
+    // Kept with the chat, and read back when it opens again.
+    expect(page).to.include('if (m._own) rec.own = true;')
+    expect(page).to.include('if (extra?.own === true) div._own = true;')
   })
 
   it('keeps a question with files, pictures or lines from AI memory off the public mesh', function () {

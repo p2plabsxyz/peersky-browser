@@ -413,7 +413,7 @@ describe('a folder AI Chat may work in', function () {
       const read = (file) => fs.readFileSync(new URL(`../../src/${file}`, import.meta.url), 'utf8')
       const page = read('pages/p2p/ai-chat/llm-chat.js')
       expect(page).to.include('const folder  = builtin ? folderFor(sessionId) : null;')
-      expect(page).to.include('if (usedFolder(chat)) args.private = true;')
+      expect(page).to.include('if (usedFolder(chat) || keptOwn(chat)) args.private = true;')
       // The folder named in a message is asked about first, before any wait.
       const send = page.slice(page.indexOf('async function send('), page.indexOf('function markQueued('))
       expect(send.indexOf('await offerFolder(')).to.be.above(-1).and.to.be.below(send.indexOf('await reading'))
