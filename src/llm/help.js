@@ -123,6 +123,10 @@ const APPS = new Set(['p2pmd', 'peerchat', 'peertunes', 'peerpad', 'hyperdrive',
   'torrent', 'web3', 'linkdevice', 'burntabs'].map(stem))
 const NAMES = new Set([...APPS, ...['peersky', 'webtorrent', 'magnet', 'ipfs', 'ipns', 'hyper', 'holesail', 'p2p'].map(stem)])
 
+// A question that points at a picture or file it came with ("this image",
+// "the attached PDF"), not at anything of PeerSky's.
+const POINTS_AT_FILE = /\b(?:this|that|these|those|attached|the\s+attached)\s+(?:attached\s+)?(?:images?|pictures?|photos?|pics?|screenshots?|pdfs?|files?|documents?|docs?|attachments?|scans?)\b/i
+
 // Two words for one name, written apart or together. The joined name is
 // added beside the words, so "link my phone" still matches "link" and "phone".
 const ALIASES = [
@@ -425,7 +429,7 @@ function score (index, section, words) {
  * names nothing ("how do I leave it?"), but only to rank sections the
  * question's own words already match.
  */
-export function searchHelp (index, question, { context = '', maxBytes = MAX_DOCS_BYTES } = {}) {
+export function searchHelp (index, question, { context = '', maxBytes = MAX_DOCS_BYTES, files = false } = {}) {
   if (!index?.sections?.length || maxBytes < MIN_DOCS_BYTES) return []
   const own = [...new Set(terms(String(question || '').slice(0, MAX_QUESTION_CHARS)))].slice(0, MAX_QUESTION_TERMS)
   if (!own.length) return []
@@ -434,6 +438,10 @@ export function searchHelp (index, question, { context = '', maxBytes = MAX_DOCS
   // "what's my cat's name?" matched "draw a cat" in AI Chat's docs, and AI
   // Chat then left out the memory that answers it.
   if (!named && asksAboutSelf(question)) return []
+  // So is one about its own picture or file: "describe this image" matched
+  // the Local AI steps ("describe a new note"), and docs sent with a picture
+  // led a model away from the picture.
+  if (!named && (files || POINTS_AT_FILE.test(String(question || '')))) return []
   const carried = named || !context
     ? []
     : [...new Set(terms(String(context).slice(0, MAX_QUESTION_CHARS)))].filter((w) => NAMES.has(w))
@@ -543,6 +551,16 @@ export function loadHelpIndex (root = APP_ROOT) {
   return loaded.get(root)
 }
 
+// Whether the person's last message carries a picture (any part not text).
+function withPictures (messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m?.role !== 'user') continue
+    return Array.isArray(m.content) && m.content.some((part) => part && typeof part === 'object' && part.type !== 'text')
+  }
+  return false
+}
+
 function textOf (content) {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
@@ -584,7 +602,7 @@ export async function withPeerskyHelp (messages, { contextTokens = 8192, answerT
     const free = (contextTokens - answer - estimateTokens(messages)) * 4 - Buffer.byteLength(extra + DOCS_INTRO) - 8
     const maxBytes = Math.min(MAX_DOCS_BYTES, free)
     if (maxBytes >= MIN_DOCS_BYTES) {
-      const picks = searchHelp(await loadHelpIndex(root), users[0], { context: users[1] || '', maxBytes })
+      const picks = searchHelp(await loadHelpIndex(root), users[0], { context: users[1] || '', maxBytes, files: withPictures(messages) })
       if (picks.length) extra += '\n\n' + DOCS_INTRO + '\n\n' + picks.map((p) => p.text).join('\n\n')
     }
   }
@@ -615,5 +633,5 @@ export async function asksAboutPeersky (messages, { root = APP_ROOT } = {}) {
     if (messages[i]?.role === 'user') users.push(textOf(messages[i].content))
   }
   if (!users[0]?.trim() || askedToMake(users[0]) || askedToSearch(users[0])) return false
-  return searchHelp(await loadHelpIndex(root), users[0], { context: users[1] || '' }).length > 0
+  return searchHelp(await loadHelpIndex(root), users[0], { context: users[1] || '', files: withPictures(messages) }).length > 0
 }

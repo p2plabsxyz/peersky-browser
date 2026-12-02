@@ -130,6 +130,22 @@ describe('PeerSky help in AI Chat: the docs', function () {
     }
   })
 
+  it('adds no docs to a question about its own picture or file, unless it names PeerSky', async function () {
+    for (const question of ['describe this image', 'summarize this pdf', 'what does the attached document say?', 'translate these photos']) {
+      expect(added(await withPeerskyHelp(chat(question), { root: ROOT })), question).to.equal(SHORT_ANSWERS)
+      expect(await asksAboutPeersky(chat(question), { root: ROOT }), question).to.equal(false)
+    }
+    // A picture sent with the words: they are about the picture.
+    const picture = [{ role: 'system', content: SYSTEM }, { role: 'user', content: [{ type: 'text', text: 'describe a new note' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }] }]
+    expect(added(await withPeerskyHelp(picture, { root: ROOT }))).to.equal(SHORT_ANSWERS)
+    expect(await asksAboutPeersky(picture, { root: ROOT })).to.equal(false)
+    // Naming PeerSky's app still gets its docs, picture or not.
+    const named = [{ role: 'system', content: SYSTEM }, { role: 'user', content: [{ type: 'text', text: 'how do I make slides in P2PMD?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }] }]
+    expect(added(await withPeerskyHelp(named, { root: ROOT }))).to.not.equal(SHORT_ANSWERS)
+    expect(added(await withPeerskyHelp(chat('how do I share my files in Hyperdrive?'), { root: ROOT }))).to.not.equal(SHORT_ANSWERS)
+    expect(added(await withPeerskyHelp(chat('describe a new note'), { root: ROOT }))).to.not.equal(SHORT_ANSWERS)
+  })
+
   it('reads a follow-up with the app the question before it named, but only on its own words', async function () {
     const before = [{ role: 'user', content: 'how does PeerChat work?' }, { role: 'assistant', content: 'It is a chat.' }]
     const leave = added(await withPeerskyHelp(chat('how do I leave a room?', before), { root: ROOT }))
