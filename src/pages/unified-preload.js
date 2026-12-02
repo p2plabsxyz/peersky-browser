@@ -69,6 +69,8 @@ function pathOf (href) {
 const isHyperdriveViews = pageProtocol === 'peersky:' && pageHost === 'p2p' &&
   /^\/hyperdrive\/(files|photos|videos|viewer)(\/|$)/.test(pathOf(url))
 const isAiChatApp = pageProtocol === 'peersky:' && pageHost === 'p2p' && /^\/ai-chat(\/|$)/.test(pagePath)
+// The pages that keep and read what AI remembers (src/llm/memory.js).
+const isMemoryPage = isSettings || (pageProtocol === 'peersky:' && pageHost === 'p2p' && /^\/(ai-chat|p2pmd|peerpad)(\/|$)/.test(pagePath))
 
 // PeerSky's own P2P apps hear when their tab goes behind another one and comes
 // back (the tab bar's tellTabShown): a tab's page reads its window's
@@ -456,11 +458,11 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     })
   })
 
-  // LLM Memory: PeerSky's own pages only. isInternal also covers a trusted
-  // external host, local files and P2P pages get here too, and an app added
-  // under peersky://myapps came from somewhere else: none of them should read
-  // the whole history.
-  if (pageProtocol === 'peersky:' && !isUserP2PApp) {
+  // LLM Memory: the pages of PeerSky's own that use it, AI Chat, P2PMD,
+  // PeerPad and Settings. No other page reads the whole history: not a
+  // website, a P2P page or an app added under peersky://myapps, nor one of
+  // PeerSky's own that shows what strangers wrote, such as PeerChat.
+  if (isMemoryPage) {
     contextBridge.exposeInMainWorld('llmMemory', {
       add: (entry) => ipcRenderer.invoke('llm-memory-add', entry),
       list: (opts) => ipcRenderer.invoke('llm-memory-list', opts || {}),

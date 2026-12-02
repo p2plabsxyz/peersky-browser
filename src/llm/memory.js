@@ -3,7 +3,7 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import settingsManager from '../settings-manager.js'
 import { getIncognitoSession } from '../session.js'
-import { isOwnPeerskyPage, isPeerskyAppPage } from '../backup/ipc-caller.js'
+import { isPeerskyAppPage, isPeerskyPage } from '../backup/ipc-caller.js'
 import { readSealedJson, writeSealedJson } from '../backup/sealed-file.js'
 import { aiChatStore } from './chat-store-ipc.js'
 import { agentStore } from './agents/home.js'
@@ -187,10 +187,15 @@ export async function dropAgentExchanges ({ agentId, chatId, entries = [] } = {}
   return dropEntries(drop, (e) => e?.appId === AGENT_APP && e.meta?.agent === agentId)
 }
 
-// The memory holds every chat with the AI. The preload hands it to PeerSky's
-// own pages only, and this holds even if another page got hold of it.
-function assertOwnPage (event) {
-  if (!isOwnPeerskyPage(event?.senderFrame?.url)) throw new Error('Forbidden')
+// The memory holds every chat with the AI. The preload hands it to the pages
+// of PeerSky's own that use it, and this holds even if another page got hold
+// of it: PeerChat and the Wiki show what strangers wrote, and need none.
+function isMemoryPage (url) {
+  return isPeerskyPage(url, 'settings') || ['ai-chat', 'p2pmd', 'peerpad'].some((app) => isPeerskyAppPage(url, 'p2p', app))
+}
+
+function assertMemoryPage (event) {
+  if (!isMemoryPage(event?.senderFrame?.url)) throw new Error('Forbidden')
 }
 
 // An incognito window keeps nothing and reads nothing of what is kept, as
@@ -202,7 +207,7 @@ function incognito (event) {
 // ── IPC Handlers ────────────────────────────────────────────────────────────
 
 ipcMain.handle('llm-memory-add', async (event, entry) => {
-  assertOwnPage(event)
+  assertMemoryPage(event)
   // Nothing new to keep while AI is off; what is kept stays.
   if (settingsManager.settings?.llm?.enabled !== true) return { ok: false, reason: 'ai_off' }
   if (!isMemoryEnabled()) return { ok: false, reason: 'memory_disabled' }
@@ -234,7 +239,7 @@ ipcMain.handle('llm-memory-add', async (event, entry) => {
 })
 
 ipcMain.handle('llm-memory-list', async (event, opts = {}) => {
-  assertOwnPage(event)
+  assertMemoryPage(event)
   if (!isMemoryEnabled() || incognito(event)) return []
 
   const data = await load()
@@ -258,7 +263,7 @@ ipcMain.handle('llm-memory-list', async (event, opts = {}) => {
 })
 
 ipcMain.handle('llm-memory-list-sessions', async (event, opts = {}) => {
-  assertOwnPage(event)
+  assertMemoryPage(event)
   if (!isMemoryEnabled() || incognito(event)) return []
 
   const data = await load()
@@ -301,7 +306,7 @@ ipcMain.handle('llm-memory-list-sessions', async (event, opts = {}) => {
 })
 
 ipcMain.handle('llm-memory-clear', async (event, opts = {}) => {
-  assertOwnPage(event)
+  assertMemoryPage(event)
   opts = opts && typeof opts === 'object' ? opts : {}
   const data = await load()
   const all = !opts.appId && !opts.sessionId
@@ -370,7 +375,7 @@ export function clearedAtFor (data, appId) {
 }
 
 ipcMain.handle('llm-memory-cleared-at', async (event, opts) => {
-  assertOwnPage(event)
+  assertMemoryPage(event)
   try {
     return clearedAtFor(await load(), opts && typeof opts === 'object' ? opts.appId : '')
   } catch {
@@ -426,7 +431,7 @@ ipcMain.handle('llm-memory-drop', async (event, args) => {
 })
 
 ipcMain.handle('llm-memory-enabled', async (event) => {
-  assertOwnPage(event)
+  assertMemoryPage(event)
   return isMemoryEnabled() && !incognito(event)
 })
 
@@ -436,7 +441,7 @@ ipcMain.handle('llm-memory-enabled', async (event) => {
 // the AI mesh off, "Share memory with my meshes" off (this computer is then
 // out of the pool) or from an incognito window, and nothing of it is saved.
 ipcMain.handle('llm-memory-devices', async (event, opts = {}) => {
-  assertOwnPage(event)
+  assertMemoryPage(event)
   const off = devicesOff(event)
   if (off) return { items: [], reason: off }
   const question = opts && typeof opts.question === 'string' ? opts.question.slice(0, 4000) : ''
@@ -450,9 +455,9 @@ ipcMain.handle('llm-memory-devices', async (event, opts = {}) => {
 })
 
 // Whether llm-memory-devices asks the other devices now, for AI Chat to say
-// so while it waits for them. Only PeerSky's own pages ask.
+// so while it waits for them. Only the pages that use memory ask.
 ipcMain.handle('llm-memory-devices-on', (event) => {
-  assertOwnPage(event)
+  assertMemoryPage(event)
   return devicesOff(event) === ''
 })
 

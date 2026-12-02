@@ -163,10 +163,13 @@ describe('the AI memory', function () {
     expect(await call('peersky://settings/', 'llm-memory-enabled')).to.equal(true)
   })
 
-  it('refuses an app added under peersky://myapps, a website, and a frame that is gone', async function () {
+  it('refuses an app added under peersky://myapps, a website, a page that does not use it, and a frame that is gone', async function () {
     const call = await loadMemory()
     await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 's1', role: 'user', content: 'a private question' })
-    for (const url of ['peersky://myapps/notes/index.html', 'peersky://MyApps/notes/', 'https://site.example/', `hyper://${'a'.repeat(52)}/`, 'file:///tmp/page.html', null]) {
+    // Nor PeerSky's own pages that do not use it: PeerChat and the Wiki show
+    // what strangers wrote.
+    for (const url of ['peersky://myapps/notes/index.html', 'peersky://MyApps/notes/', 'https://site.example/', `hyper://${'a'.repeat(52)}/`, 'file:///tmp/page.html', null,
+      'peersky://p2p/peerchat/', 'peersky://p2p/wiki/', 'peersky://p2p/hyperdrive/', 'peersky://p2p/peertunes/', 'peersky://home/', 'peersky://history/', 'peersky://p2p/ai-chatter/', 'peersky://settings.example/']) {
       for (const channel of CHANNELS) {
         let error = null
         try {
@@ -237,10 +240,15 @@ describe('the AI memory', function () {
     expect(preload.match(/llm-memory-drop/g)).to.have.length(2)
   })
 
-  it('is handed by the preload to none but PeerSky\'s own pages', async function () {
+  it('is handed by the preload to none but the pages that use it', async function () {
     const preload = await readFile(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
-    expect(preload).to.match(/if \(pageProtocol === 'peersky:' && !isUserP2PApp\) \{\s*contextBridge\.exposeInMainWorld\('llmMemory'/)
+    expect(preload).to.include("const isMemoryPage = isSettings || (pageProtocol === 'peersky:' && pageHost === 'p2p' && /^\\/(ai-chat|p2pmd|peerpad)(\\/|$)/.test(pagePath))")
+    expect(preload).to.match(/if \(isMemoryPage\) \{\s*contextBridge\.exposeInMainWorld\('llmMemory'/)
     expect(preload.match(/exposeInMainWorld\('llmMemory'/g)).to.have.length(1)
+    const call = await loadMemory()
+    for (const url of ['peersky://settings/llm', 'peersky://p2p/ai-chat/', 'peersky://p2p/p2pmd/peers.html', 'peersky://p2p/peerpad/']) {
+      expect(await call(url, 'llm-memory-enabled'), url).to.equal(true)
+    }
   })
 
   it('reads nothing of what is kept to an incognito window, as it keeps nothing from one', async function () {

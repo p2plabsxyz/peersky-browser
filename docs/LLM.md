@@ -1359,11 +1359,12 @@ that answers it later keeps it then.
 
 ### `window.llmMemory`
 
-Available to PeerSky's own pages only: the built-in pages and the apps under
-`peersky://p2p/`. An app added under `peersky://myapps/` came from somewhere
-else, so it cannot read or clear the memory, and neither can other pages
-that get `window.llm`. The main process checks the calling page too
-(`src/llm/memory.js`).
+Available to the pages of PeerSky's own that use it: AI Chat, P2PMD and
+PeerPad under `peersky://p2p/`, and Settings. PeerSky's other pages, some of
+which show what strangers wrote (PeerChat, the Wiki), get none. An app added
+under `peersky://myapps/` came from somewhere else, so it cannot read or
+clear the memory, and neither can other pages that get `window.llm`. The
+main process checks the calling page too (`src/llm/memory.js`).
 
 #### Check if enabled
 

@@ -182,7 +182,7 @@ describe('AI Chat: voice mode', function () {
     expect(src).to.include('if (job.pack) Promise.resolve(v.cancelDownload(job.pack)).catch(() => {})')
     expect(src).to.include("// Everything is here: voice mode starts.\n    parts.setup.hidden = true\n    setState('starting')\n    start()")
     const preload = fs.readFileSync(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
-    const mine = preload.slice(preload.indexOf('...(isAiChatApp && {'), preload.indexOf('// LLM Memory: PeerSky\'s own pages only.'))
+    const mine = preload.slice(preload.indexOf('...(isAiChatApp && {'), preload.indexOf('// LLM Memory:'))
     expect(mine).to.include("download: (pack) => ipcRenderer.invoke('voice-download', typeof pack === 'string' ? pack.slice(0, 64) : ''),")
     expect(mine).to.include("cancelDownload: (pack) => ipcRenderer.invoke('voice-download-cancel', typeof pack === 'string' ? pack.slice(0, 64) : ''),")
     expect(mine).to.include("onDownload: (callback) => createEventListener('voice-download-progress', callback)")
