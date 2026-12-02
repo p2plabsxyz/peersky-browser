@@ -346,6 +346,28 @@ describe('AI Chat: recalling what the person asked, on any device', function () 
     expect(memoryContext(rivers, 'rivers')).to.equal('')
   })
 
+  // "/recall dog" found nothing: only words of four letters or more counted.
+  it('finds a short word people type ("dog", "cat", "car"), and never a filler one', function () {
+    const pets = [
+      ...exchange('ai-chat', 'My dog is called Biscuit and he loves the beach.', 'Biscuit sounds lovely!', 1),
+      ...exchange('ai-chat', 'Fix my car battery that keeps dying', 'Check the alternator and the terminals.', 2),
+      ...exchange('ai-chat', 'My son plays the sax in a jazz band', 'That sounds fun.', 3),
+      ...exchange('ai-chat', 'Plan a day trip to Kyoto', 'Start at Fushimi Inari.', 4)
+    ]
+    const asked = (question) => pickMemory(pets, question).filter((i) => i.role === 'user').map((i) => i.text)
+    expect(asked('dog')).to.deep.equal(['My dog is called Biscuit and he loves the beach.'])
+    expect(asked("my dog's vet is closed")).to.deep.equal(['My dog is called Biscuit and he loves the beach.'])
+    expect(asked('car')).to.deep.equal(['Fix my car battery that keeps dying'])
+    expect(asked('sax')).to.deep.equal(['My son plays the sax in a jazz band'])
+    expect(memoryContext(pets, 'Any tips for the beach with my dog?')).to.include('Biscuit')
+    // Three letters that say nothing of a topic, or with a digit, are not words of one.
+    for (const question of ['hey', 'what day is it today?', 'fix the bug in my code', 'give me a fun fact', 'how old are you?', 'add 2 and 3']) {
+      expect(asked(question), question).to.deep.equal([])
+    }
+    expect(wantsMemory('hey')).to.equal(false)
+    expect(wantsMemory('dog')).to.equal(true)
+  })
+
   it('keeps a question with its answer, whatever their times, and gives both one time', function () {
     const items = pickMemory(rivers, 'Name the rivers again')
     expect(items.map((i) => [i.role, i.text])).to.deep.equal([['user', 'Name three rivers.'], ['assistant', 'The Nile, the Amazon and the Yangtze.']])
