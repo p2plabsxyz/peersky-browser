@@ -70,7 +70,15 @@ round trip to it in milliseconds. A device of the mesh that is not
 connected now shows Offline. A list of more than 10 devices gets a search
 box (by name or by a model a device has) and shows 10 devices a page, with
 Previous and Next, as Settings' lists of P2P data do; a shorter one shows
-whole. When only devices that lend nothing have a
+whole.
+
+A device keeps its id when it is renamed, so it is listed once, by its new
+name, online or offline. A row with an old name is another device id: one
+set up again with new keys (P2P data reset, a reinstall), or `peer-llm` run
+in a terminal on the same computer, which takes the computer's name too.
+A device that runs peer-llm itself says peer-llm in its row, and an offline
+device has Remove, which takes it off this computer's list until it
+connects again. When only devices that lend nothing have a
 model, AI Chat and the Model row say which and why, such as "Studio has a
 model but is not lending it now (on battery)." The list refreshes every 5
 seconds while the section shows,

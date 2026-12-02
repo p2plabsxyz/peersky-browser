@@ -764,6 +764,11 @@ export function setupAiMeshIpc () {
     if (typeof id !== 'string' || !MESH_ID.test(id) || !MARKS.has(mark)) throw new Error('No such device or choice')
     return call('markDevice', id, mark === 'normal' ? null : mark)
   })
+  // An offline device of the person's off this computer's list, by its id.
+  handle('ai-mesh-forget-device', (id) => {
+    if (typeof id !== 'string' || !MESH_ID.test(id)) throw new Error('No such device')
+    return call('forgetDevice', id)
+  })
   handle('ai-mesh-read-code', () => {
     const text = (clipboard.readText() || '').trim().replace(/\s+/g, '')
     return CODE.test(text) ? text : null

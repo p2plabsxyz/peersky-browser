@@ -1108,6 +1108,7 @@ try {
         rejoin: (id) => ipcRenderer.invoke('ai-mesh-rejoin', id),
         forget: (id) => ipcRenderer.invoke('ai-mesh-forget', id),
         mark: (id, mark) => ipcRenderer.invoke('ai-mesh-mark', id, mark),
+        forgetDevice: (id) => ipcRenderer.invoke('ai-mesh-forget-device', id),
         readCode: () => ipcRenderer.invoke('ai-mesh-read-code'),
         searchModels: (query) => ipcRenderer.invoke('ai-mesh-models-search', query),
         modelFiles: (repo) => ipcRenderer.invoke('ai-mesh-models-files', repo),

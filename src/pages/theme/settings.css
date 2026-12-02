@@ -1688,6 +1688,10 @@ html[data-theme="light"] .archive-hash {
   color: var(--settings-text-primary);
 }
 
+.aim-forget {
+  flex: none;
+}
+
 .aim-mesh-list {
   margin-top: 4px;
 }

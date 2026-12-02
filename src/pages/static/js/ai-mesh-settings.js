@@ -342,6 +342,13 @@ function markPart (mark) {
   return mark ? [{ text: MARK_WORDS[mark], mark }] : []
 }
 
+// A device that runs peer-llm itself, the command in a terminal or an app on
+// the SDK with no name of its own, says so: on a computer that also runs
+// PeerSky it is a device of its own, with the computer's name too.
+function appPart (app) {
+  return typeof app === 'string' && /^peer-llm(?:[-/]|$)/.test(app) ? [{ text: 'peer-llm' }] : []
+}
+
 // The offline devices a mesh lists, at most: as many as the SDK keeps.
 const MAX_OFFLINE = 256
 
@@ -463,6 +470,7 @@ export function describeDevice (peer, { self = false } = {}) {
   const lending = lends ? (budget > 0 ? `Lends ${formatBytes(budget)}` : 'Lends memory') : why ? `Not lending: ${why}` : 'Not lending'
   const mark = self ? null : markOf(peer)
   const parts = [
+    ...(self ? [] : appPart(peer?.app)),
     total > 0 ? { text: formatBytes(total) } : null,
     { text: lending, lends },
     { text: modelsText(peer?.models) },
@@ -489,18 +497,21 @@ export function describeDevice (peer, { self = false } = {}) {
 }
 
 // A device of the person's meshes that cannot be reached now (the SDK's
-// offline()): its name and the plain word, nothing it brings.
+// offline()): its name and the plain word, nothing it brings. It can be
+// taken off the list (forget), as one that made new keys never comes back.
 export function describeOfflineDevice (device) {
   const mark = markOf(device)
+  const parts = [...appPart(device?.app), ...markPart(mark)]
   return {
     id: typeof device?.id === 'string' ? device.id : '',
     name: plainName(device?.name) || 'Unnamed device',
     mark,
-    details: mark ? MARK_WORDS[mark] : '',
-    parts: markPart(mark),
+    details: parts.map((part) => part.text).join(' · '),
+    parts,
     lends: false,
     status: 'Offline',
     offline: true,
+    forget: true,
     latency: '',
     memory: 0,
     shared: 0,
@@ -1663,8 +1674,37 @@ function start () {
         el('div', { text: d.status }),
         d.latency ? el('div', { class: 'aim-item-desc', text: d.latency }) : null
       ),
-      d.self ? null : markMenu(d, errorId)
+      d.self ? null : markMenu(d, errorId),
+      d.forget ? forgetButton(d, errorId) : null
     )
+  }
+
+  // Off this computer's list: an offline device that will not come back,
+  // such as one set up again with new keys. It shows again if it connects.
+  function forgetButton (d, errorId) {
+    if (typeof d.id !== 'string' || !DEVICE_ID.test(d.id)) return null
+    return el('button', {
+      type: 'button',
+      class: 'btn btn-secondary aim-forget',
+      text: 'Remove',
+      title: 'Takes it off this list. It shows again if it connects.',
+      'aria-label': `Remove ${d.name} from this list`,
+      onclick: (event) => forgetDevice(d.id, event.currentTarget, errorId)
+    })
+  }
+
+  async function forgetDevice (id, button, errorId) {
+    setText(errorId, '')
+    button.disabled = true
+    try {
+      await api.forgetDevice(id)
+      toast('Removed from this list')
+    } catch (err) {
+      setText(errorId, cleanError(err))
+      button.disabled = false
+    } finally {
+      refresh(true)
+    }
   }
 
   // The search and the page of each long device list: by mesh id, and

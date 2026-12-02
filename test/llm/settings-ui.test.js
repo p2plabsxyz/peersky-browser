@@ -775,6 +775,38 @@ describe('Settings, AI: the mesh\'s devices', function () {
 
   // A device of the mesh that cannot be reached now shows as Offline, after
   // the ones online, and brings nothing to what the mesh holds.
+  // A renamed device keeps its id: the list has it once, by its new name.
+  // The row left with an old name is another id, such as peer-llm in a
+  // terminal on the same computer, which takes the computer's name too: it
+  // says peer-llm, and an offline one can be removed.
+  it('says which devices run peer-llm, and offers Remove on an offline one', function () {
+    const mesh = 'm'.repeat(64)
+    const status = {
+      id: 'me',
+      name: 'MacBook Air',
+      peers: [{ ...studio, meshes: [mesh] }, { ...studio, id: 'e'.repeat(64), name: 'Pi', app: 'peer-llm-cli', meshes: [mesh] }],
+      offline: [{ id: 'f'.repeat(64), name: 'Akhileshs MacBook Air', app: 'peer-llm-cli', meshes: [mesh] }, { id: 'p'.repeat(64), name: 'Phone', app: 'peersky-mobile/1.1.0', meshes: [mesh], mark: 'never' }]
+    }
+    const devices = meshDevicesFor(status, mesh)
+    expect(devices.map((d) => [d.name, d.status, d.details.split(' · ')[0]])).to.deep.equal([
+      ['MacBook Air', 'This computer', 'Not lending'],
+      ['Studio', deviceStatus(studio), '64 GB'],
+      ['Pi', deviceStatus(studio), 'peer-llm'],
+      ['Akhileshs MacBook Air', 'Offline', 'peer-llm'],
+      ['Phone', 'Offline', 'Never used']
+    ])
+    expect(devices[2].parts[0]).to.deep.equal({ text: 'peer-llm' })
+    expect(devices.map((d) => !!d.forget)).to.deep.equal([false, false, false, true, true])
+    expect(describeOfflineDevice({ id: 'g'.repeat(64), name: 'x', app: 'peersky-desktop/1.2.0' }).details).to.equal('')
+    expect(describeOfflineDevice({ id: 'g'.repeat(64), name: 'x', app: 'peer-llmish' }).details).to.equal('')
+    expect(describeOfflineDevice({ id: 'g'.repeat(64), name: 'x', app: 'peer-llm' }).details).to.equal('peer-llm')
+    // The page draws Remove only on such a row, named for screen readers.
+    const page = read('static/js/ai-mesh-settings.js')
+    expect(page).to.include('d.forget ? forgetButton(d, errorId) : null')
+    expect(page).to.match(/'aria-label': `Remove \$\{d\.name\} from this list`/)
+    expect(page).to.include('await api.forgetDevice(id)')
+  })
+
   it('lists a device that is not reachable now as Offline', function () {
     const status = {
       id: 'me',
@@ -799,6 +831,9 @@ describe('Settings, AI: the mesh\'s devices', function () {
     expect(meshSummary(devices)).to.equal('2 devices, 84 GB together')
     expect(meshSummary(meshDevices({ ...status, peers: [] }))).to.equal('Only this computer is online now.')
     expect(describeOfflineDevice({ id: 'x', name: '' }).name).to.equal('Unnamed device')
+    // Each can be taken off the list.
+    expect(devices.slice(2).map((d) => d.forget)).to.deep.equal([true, true])
+    expect(devices.slice(0, 2).map((d) => d.forget)).to.deep.equal([undefined, undefined])
   })
 
   // Several meshes at once: each lists its own devices, online and offline.

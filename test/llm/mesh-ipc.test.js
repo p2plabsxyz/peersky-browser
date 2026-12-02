@@ -19,7 +19,7 @@ const CODE = 'aimesh1' + 'ybndrfg8ejkmcpqxot1uwisza345h769'.repeat(2).slice(0, 5
 const STOPPED = 'AI stopped. It starts again on the next request.'
 const CHANNELS = [
   'ai-mesh-status', 'ai-mesh-create', 'ai-mesh-join', 'ai-mesh-invite', 'ai-mesh-leave', 'ai-mesh-read-code',
-  'ai-mesh-rename', 'ai-mesh-rejoin', 'ai-mesh-forget', 'ai-mesh-mark',
+  'ai-mesh-rename', 'ai-mesh-rejoin', 'ai-mesh-forget', 'ai-mesh-mark', 'ai-mesh-forget-device',
   'ai-mesh-models-search', 'ai-mesh-models-files', 'ai-mesh-models-recommended', 'ai-mesh-models-download',
   'ai-mesh-models-cancel', 'ai-mesh-models-remove', 'ai-mesh-models-import', 'ai-mesh-plan',
   'ai-mesh-models-projector', 'ai-mesh-models-add-projector', 'ai-mesh-models-unfinished', 'ai-mesh-models-discard'
@@ -349,6 +349,18 @@ describe('the AI mesh in the main process', function () {
         expect(error.message, `${JSON.stringify(bad)} ${JSON.stringify(mark)}`).to.equal('No such device or choice')
       }
       expect(m.calls('markDevice').map((c) => c.args)).to.deep.equal([[id, 'never'], [id, 'prefer'], [id, null]])
+    })
+
+    it('takes only a device, by its id, off the list of offline ones', async function () {
+      const id = 'b'.repeat(64)
+      const m = await loadMesh({ answers: { forgetDevice: (device) => device === id } })
+      m.mesh.setupAiMeshIpc()
+      expect(await m.handle('ai-mesh-forget-device', id)).to.equal(true)
+      for (const bad of ['mesh-1', '', null, 7, 'A'.repeat(64), `${id}x`, ['x'], { id }]) {
+        const error = await rejection(m.handle('ai-mesh-forget-device', bad))
+        expect(error.message, JSON.stringify(bad)).to.equal('No such device')
+      }
+      expect(m.calls('forgetDevice').map((c) => c.args)).to.deep.equal([[id]])
     })
 
     it('import a .gguf file the person picks, and nothing when they cancel', async function () {
@@ -1187,6 +1199,7 @@ describe('the AI mesh in the main process', function () {
         expect(error.message, channel).to.equal(m.mesh.AI_OFF)
       }
       expect((await rejection(m.handle('ai-mesh-mark', 'b'.repeat(64), 'never'))).message).to.equal(m.mesh.AI_OFF)
+      expect((await rejection(m.handle('ai-mesh-forget-device', 'b'.repeat(64)))).message).to.equal(m.mesh.AI_OFF)
       const chat = await rejection(m.mesh.aiMeshChat({ messages }).next())
       expect(chat.code).to.equal('ERR_AI_OFF')
       expect(m.forks).to.have.length(0)

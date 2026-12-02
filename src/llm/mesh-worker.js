@@ -20,7 +20,8 @@ import { cleanWaiting } from './waiting.js'
 const CALLS = new Set([
   'status', 'create', 'join', 'invite', 'leave', 'rename', 'rejoin', 'forget', 'setPublic', 'configure', 'setNetwork',
   'searchModels', 'modelFiles', 'recommended', 'download', 'cancelDownload', 'removeModel', 'unfinishedDownloads', 'discardDownload',
-  'importModel', 'plan', 'projector', 'addProjector', 'models', 'imageModels', 'askMemory', 'agentModel', 'markDevice'
+  'importModel', 'plan', 'projector', 'addProjector', 'models', 'imageModels', 'askMemory', 'agentModel', 'markDevice',
+  'forgetDevice'
 ])
 // How long a question to the person's other devices waits for them.
 const ASK_MEMORY_MS = 2500
@@ -306,6 +307,7 @@ async function call (method, args = []) {
     // Prefer, Never use or Normal (null) for a device: kept by the SDK, in
     // this computer's sealed state only.
     case 'markDevice': return mesh.markDevice(args[0], args[1])
+    case 'forgetDevice': return mesh.forgetDevice(args[0])
     case 'configure': {
       const next = args[0] || {}
       if (next.name !== undefined || next.share || next.scheduler || next.meshMemory) {
