@@ -184,6 +184,34 @@ describe('AI Chat\'s store', function () {
     expect(fs.readdirSync(path.join(dir, 'media'))).to.have.length(LIMITS.mediaItems)
   })
 
+  it('keeps the copies of pictures sent with questions sealed, deletes them with their chat, and gives them room of their own', async function () {
+    let t = 1000
+    const store = createChatStore(dir, { now: () => ++t, stateDelay: 0 })
+    const made = { id: 'made-0001', kind: 'image', prompt: 'a lighthouse' }
+    await store.putMedia({ record: made, type: 'image/png', bytes: Buffer.from('png') })
+    const sent = { id: 'sent-0001', kind: 'sent', width: 1024, height: 768 }
+    expect(await store.putMedia({ record: sent, type: 'image/jpeg', bytes: Buffer.from('JPEG marrowquillsent') })).to.equal(true)
+    // A copy is a JPEG and nothing else.
+    expect(await store.putMedia({ record: { id: 'sent-0002', kind: 'sent' }, type: 'image/png', bytes: Buffer.from('png') })).to.equal(false)
+    await store.saveChat('chat1', [{ role: 'user', content: 'What is this?', files: [{ name: 'photo.jpg', kind: 'image', media: 'sent-0001' }] }, { role: 'assistant', content: 'A red car.' }])
+    await store.saveState()
+    expect(onDisk(dir, 'marrowquillsent')).to.equal(false)
+    const again = createChatStore(dir, { now: () => ++t, stateDelay: 0 })
+    expect((await again.getMedia('sent-0001')).record).to.deep.equal(sent)
+    // Copies past their own limit go, the oldest first; a picture AI Chat made stays.
+    for (let i = 2; i <= LIMITS.sentItems + 1; i++) {
+      await again.putMedia({ record: { id: `sent-${String(i).padStart(4, '0')}`, kind: 'sent' }, type: 'image/jpeg', bytes: Buffer.from([i]) })
+    }
+    expect(await again.getMedia('sent-0001')).to.equal(null)
+    expect(await again.getMedia('sent-0002')).to.not.equal(null)
+    expect(await again.getMedia('made-0001')).to.not.equal(null)
+    await again.saveChat('chat2', [{ role: 'user', content: '', files: [{ name: 'a.jpg', kind: 'image', media: 'sent-0002' }] }])
+    expect(await again.deleteChat('chat2')).to.equal(true)
+    expect(await again.getMedia('sent-0002')).to.equal(null)
+    expect(fs.existsSync(path.join(dir, 'media', 'sent-0002.bin'))).to.equal(false)
+    expect(await again.getMedia('sent-0003')).to.not.equal(null)
+  })
+
   it('never starts over on a key that will not open', async function () {
     const store = createChatStore(dir)
     await store.saveChat('chat1', CHAT)

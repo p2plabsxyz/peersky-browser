@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import { promises as fs, mkdirSync, writeFileSync, renameSync, rmSync } from 'fs'
 import path from 'path'
 import { readSealedJson, writeSealedJson } from '../backup/sealed-file.js'
-import { MAX_BYTES, MAX_ITEMS, MAX_ITEM_BYTES, TYPES, cleanMedia, overLimit } from '../pages/p2p/ai-chat/media.js'
+import { MAX_BYTES, MAX_ITEMS, MAX_ITEM_BYTES, SENT_LIMITS, TYPES, cleanMedia, overLimit } from '../pages/p2p/ai-chat/media.js'
 
 // AI Chat's chats, kept by PeerSky and not by the page: every message, the
 // draft in each chat's message box, the names given to chats, the pinned
@@ -23,7 +23,8 @@ import { MAX_BYTES, MAX_ITEMS, MAX_ITEM_BYTES, TYPES, cleanMedia, overLimit } fr
 //   state.bin           the chat shown last, drafts, names, pins, and an
 //                       index of the chats and pictures kept
 //   chats/<chat id>.bin a chat's messages
-//   media/<id>.bin      a picture, audio file or map, with its record
+//   media/<id>.bin      a picture, audio file or map, with its record, or the
+//                       copy of a picture sent with a question ('sent')
 //
 // Each file is named in what it encrypts (the AES-GCM extra data), so a file
 // moved to another name does not open.
@@ -44,7 +45,10 @@ export const LIMITS = Object.freeze({
   // Pictures, audio and maps: as many as AI Chat kept in its own database.
   mediaItems: MAX_ITEMS,
   mediaBytes: MAX_BYTES,
-  itemBytes: MAX_ITEM_BYTES
+  itemBytes: MAX_ITEM_BYTES,
+  // Copies of pictures sent with questions: room of their own.
+  sentItems: SENT_LIMITS.maxItems,
+  sentBytes: SENT_LIMITS.maxBytes
 })
 
 // A chat's id as AI Chat makes them, and the draft of the next new chat
@@ -125,7 +129,7 @@ export function cleanState (value) {
     if (isChatId(id) && Number.isFinite(at)) state.chats[id] = at
   }
   for (const [id, item] of Object.entries(plainObject(value.media) ? value.media : {})) {
-    if (isMediaId(id) && plainObject(item) && Number.isFinite(item.at) && Number.isFinite(item.size)) state.media[id] = { at: item.at, size: item.size }
+    if (isMediaId(id) && plainObject(item) && Number.isFinite(item.at) && Number.isFinite(item.size)) state.media[id] = { at: item.at, size: item.size, ...(item.kind === 'sent' && { kind: 'sent' }) }
   }
   return state
 }
@@ -162,12 +166,14 @@ function toBuffer (bytes) {
   return null
 }
 
-// The media ids a chat's messages show: pictures and audio, and maps.
+// The media ids a chat's messages show: pictures and audio, maps, and the
+// copies of the pictures its questions went with.
 function mediaIn (messages) {
   const ids = new Set()
   for (const m of Array.isArray(messages) ? messages : []) {
     if (isMediaId(m?.media?.id)) ids.add(m.media.id)
     if (isMediaId(m?.map?.id)) ids.add(m.map.id)
+    for (const f of Array.isArray(m?.files) ? m.files : []) if (isMediaId(f?.media)) ids.add(f.media)
   }
   return ids
 }
@@ -442,8 +448,12 @@ export function createChatStore (dir, { now = () => Date.now(), stateDelay = STA
       head.writeUInt32BE(meta.length)
       const sealed = encrypt(key, `media:${rec.id}`, Buffer.concat([head, meta, data]))
       await queue(`media:${rec.id}`, () => writeFile(mediaFile(rec.id), sealed))
-      state.media[rec.id] = { at: when, size: data.length }
-      await removeMedia(overLimit(Object.entries(state.media).map(([id, item]) => ({ id, ...item }))))
+      state.media[rec.id] = { at: when, size: data.length, ...(rec.kind === 'sent' && { kind: 'sent' }) }
+      const items = Object.entries(state.media).map(([id, item]) => ({ id, ...item }))
+      await removeMedia([
+        ...overLimit(items.filter((item) => item.kind !== 'sent')),
+        ...overLimit(items.filter((item) => item.kind === 'sent'), { maxItems: LIMITS.sentItems, maxBytes: LIMITS.sentBytes })
+      ])
       saveStateSoon()
       return true
     },

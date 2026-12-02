@@ -3,11 +3,13 @@ import { expect } from 'chai'
 import { FileProblem, problemLines } from '../../src/pages/p2p/ai-chat/files.js'
 import { FILES_WEB_RESERVE, MIN_PAGES_TOKENS, WEB_RESERVE } from '../../src/pages/p2p/ai-chat/web.js'
 import {
-  MAX_CHAT_THUMB_CHARS, MAX_FILE_BYTES, MAX_LOCAL_BYTES, MAX_PARTS, MAX_REMOTE_BYTES, MAX_THUMB_CHARS, MIN_PICTURE_SIDE, PICTURE_SIDE,
-  budgetFor, cleanAttached, cleanName, cutText, firstKept, decodeText, extensionOf, fileBlock, fileKind, fileNoteLines, messageContent, nameList,
-  passagesOf, pickPassages, pictureSide, pictureTokens, planFiles, questionTerms, scaledSize, sizeText, sniff, textTokens, typeText,
+  EARLIER_PICTURES, KEPT_SIDE, MAX_CHAT_THUMB_CHARS, MAX_FILE_BYTES, MAX_LOCAL_BYTES, MAX_PARTS, MAX_REMOTE_BYTES, MAX_THUMB_CHARS, MIN_PICTURE_SIDE, PICTURE_SIDE,
+  budgetFor, cleanAttached, cleanName, cutText, earlierNote, firstKept, decodeText, extensionOf, fileBlock, fileKind, fileNoteLines, messageContent, nameList,
+  passagesOf, pickPassages, pictureSide, pictureTokens, picturesAgain, planFiles, questionTerms, scaledSize, sizeText, sniff, textTokens, typeText,
   utf8Length, withThumbsWithin
 } from '../../src/pages/p2p/ai-chat/attachments.js'
+import { SENT_LIMITS, TYPES, cleanMedia } from '../../src/pages/p2p/ai-chat/media.js'
+import { keptOwn } from '../../src/pages/p2p/ai-chat/privacy.js'
 import { createStore } from '../../src/pages/p2p/ai-chat/store.js'
 
 const bytes = (...list) => new Uint8Array(list.flat())
@@ -295,6 +297,71 @@ function paper () {
   }
   return out.trim()
 }
+
+describe('AI Chat: a follow-up about a picture sent earlier', function () {
+  const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+  const pic = (name) => ({ name, kind: 'image' })
+
+  it('sends again the newest few pictures of earlier questions, the latest question first', function () {
+    expect(EARLIER_PICTURES).to.equal(4)
+    const a = [pic('a1.jpg'), { name: 'n.pdf', kind: 'pdf' }, pic('a2.jpg')]
+    const b = [pic('b1.jpg')]
+    const c = [{ name: 'c.txt', kind: 'text' }, pic('c1.jpg'), pic('c2.jpg')]
+    const picked = picturesAgain([a, b, c])
+    expect([...picked].map((f) => f.name)).to.deep.equal(['c1.jpg', 'c2.jpg', 'b1.jpg', 'a1.jpg'])
+    expect(picked.has(a[2])).to.equal(false)
+    expect(picturesAgain([[{ name: 'x.txt', kind: 'text' }], undefined, []]).size).to.equal(0)
+    // At the size kept, four fit beside a short chat in what most models read at once.
+    expect(4 * pictureTokens(KEPT_SIDE, 768)).to.be.below(budgetFor({ contextTokens: 8192, usedTokens: 800 }).tokens)
+  })
+
+  it('tells the model which earlier files did not go, so it answers from what it said about them', function () {
+    expect(earlierNote([])).to.equal('')
+    expect(earlierNote([pic('photo.jpg')])).to.equal('[Earlier picture photo.jpg was not sent again; if asked about it, answer from what you said before]')
+    expect(earlierNote([pic('a.jpg'), pic('b.png')])).to.equal('[Earlier pictures a.jpg and b.png were not sent again; if asked about them, answer from what you said before]')
+    expect(earlierNote([pic('a.jpg'), { name: 'notes.pdf', kind: 'pdf' }])).to.equal('[Earlier files a.jpg and notes.pdf were not sent again; if asked about them, answer from what you said before]')
+    // In the question's text, before the question.
+    expect(messageContent('What colour was the car?', [], earlierNote([pic('car.jpg')]))).to.equal('[Earlier picture car.jpg was not sent again; if asked about it, answer from what you said before]\n\nWhat colour was the car?')
+    const parts = messageContent('', [{ kind: 'image', name: 'new.png', dataUrl: 'data:image/png;base64,AA' }], earlierNote([pic('old.jpg')]))
+    expect(parts[0].text).to.equal('[Earlier picture old.jpg was not sent again; if asked about it, answer from what you said before]\n\nPictures, in the order they come: new.png\n\nWhat is in this picture?')
+    expect(page).to.include('note = earlierNote(unsent.map(u => u.a));')
+    // Searched as a question with files is: for its words alone, the pages
+    // found buried the picture.
+    expect(page).to.include('const fresh   = hasFreshFiles() || sendsPicturesAgain(chat);')
+    expect(page).to.include("content: m.dataset.role === 'user' ? messageContent(texts[i], taken.get(m) || [], m === last ? note : '') : texts[i]")
+  })
+
+  it('tells the person when one of those pictures could not go, in the note under the question', function () {
+    expect(fileNoteLines({ gone: ['photo.jpg'] })).to.deep.equal(['photo.jpg from earlier is no longer kept, so the model went by what it said about it.'])
+    expect(fileNoteLines({ gone: ['a.jpg', 'b.jpg'] })).to.deep.equal(['a.jpg and b.jpg from earlier are no longer kept, so the model went by what it said about them.'])
+    expect(fileNoteLines({ noVision: ['photo.jpg'] })).to.deep.equal(['photo.jpg: this model does not read pictures, so it was left out.'])
+  })
+
+  it('keeps a copy of each picture sent, at the size models read, with the chat and by id only', function () {
+    expect(KEPT_SIDE).to.equal(1024)
+    expect(cleanMedia({ id: 'abc-1234', kind: 'sent', width: 1024, height: 768 })).to.deep.equal({ id: 'abc-1234', kind: 'sent', width: 1024, height: 768 })
+    expect(TYPES.sent.test('image/jpeg')).to.equal(true)
+    expect(TYPES.sent.test('image/png')).to.equal(false)
+    expect(SENT_LIMITS.maxItems * 300 * 1024).to.be.at.most(SENT_LIMITS.maxBytes)
+    // A kept chat names the copy, never holds it, and only a picture names one.
+    expect(cleanAttached([
+      { name: 'car.jpg', kind: 'image', media: 'lx2-abc123', dataUrl: 'data:image/jpeg;base64,AAAA' },
+      { name: 'odd.jpg', kind: 'image', media: '../key.json' },
+      { name: 'n.txt', kind: 'text', media: 'lx2-abc124' }
+    ])).to.deep.equal([{ name: 'car.jpg', kind: 'image', media: 'lx2-abc123' }, { name: 'odd.jpg', kind: 'image' }, { name: 'n.txt', kind: 'text' }])
+    // Not for an incognito chat, which keeps nothing.
+    expect(page).to.include("media: f.kind === 'image' && !isIncognito(chat) ? mediaId() : undefined")
+    expect(page).to.include("putMedia({ id, kind: 'sent', width: c.width, height: c.height }, c.bytes, 'image/jpeg')")
+    // Read back only as such a copy, else the small copy the chat shows.
+    expect(page).to.include("const source = got?.kind === 'sent' ? got.blob : a.thumb;")
+    // A chat with a picture stays on the person's own devices, whether it
+    // goes again or not: the answers tell of it.
+    expect(keptOwn([{ _attached: cleanAttached([{ name: 'car.jpg', kind: 'image', media: 'lx2-abc123' }]) }, { dataset: { role: 'assistant' } }])).to.equal(true)
+    // Memory keeps a question's file names, never a picture or its copy.
+    expect(page).to.include("await saveToMemory('user', bubbleText(m.querySelector('.msg-bubble')), sessionId, { files: (m._attached || []).map(f => f.name), ts });")
+    expect(page).to.include('if (files?.length) meta.files = files.slice(0, 50).map(name => String(name).slice(0, 200));')
+  })
+})
 
 describe('AI Chat: the parts of a long file that matter', function () {
   const PAPER = paper()

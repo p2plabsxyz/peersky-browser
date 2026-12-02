@@ -458,6 +458,26 @@ pictures' small copies, at most 2 MB of them a chat, the newest first
 tab, so a chat opened again later shows a picture's small copy and a file's
 name and size.
 
+A follow-up ("what colour was the car?") sends the pictures of earlier
+questions again, the newest four (`attachments.js` `EARLIER_PICTURES`): at
+1,024 pixels a photo takes 1,000 to 1,400 tokens, so four fit beside a short
+chat in 8,192 tokens, drawn smaller when there is less room. Each picture
+sent is also kept with the chat as a JPEG at most 1,024 pixels on its longer
+side (`media.js` kind `sent`, locked like the chats, at most 200 copies and
+64 MB apart from what AI Chat made, deleted with its chat and by Clear
+memory, none for an incognito chat), so a chat opened again, or after a
+restart, sends them too; with the copy gone, its small copy goes. An
+earlier file that does not go (past the newest four, a model that reads no
+pictures, no room, or a file whose text stayed in the tab) is named to the
+model first in the question, "[Earlier picture photo.jpg was not sent
+again; if asked about it, answer from what you said before]", so it answers
+from what it said and never that it cannot see the picture. One of the
+newest four that could not go is said under the question too. Such a
+follow-up is searched as a question with files is, only when it asks for
+something on the web about them: searched for its own words, the pages
+found buried the picture. A chat whose questions carried any file stays on
+the person's own devices, sent again or not.
+
 Under the question, one short line each says what the model did not see
 whole: "This PDF is long, so the model read the parts that best match your
 question (about 3 of 9 pages).", the files that did not fit (each named

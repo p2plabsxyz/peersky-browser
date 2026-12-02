@@ -132,7 +132,8 @@ describe('AI Chat: web search steps', function () {
   it('searches a question with files only as the model decides, having seen them, globe on or off', async function () {
     const { readFile } = await import('node:fs/promises')
     const src = await readFile(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
-    expect(src).to.match(/const fresh\s*=\s*hasFreshFiles\(\);/)
+    // A follow-up that sends earlier pictures again counts as one.
+    expect(src).to.match(/const fresh\s*=\s*hasFreshFiles\(\) \|\| sendsPicturesAgain\(chat\);/)
     // Not as an ordinary search, nor an ordinary strict one.
     expect(src).to.match(/const search\s*=\s*web && searchAvailable\(\) && !fresh && !askFirst && !spoken && !folder;/)
     expect(src).to.match(/const auto\s*=\s*!search && searchAvailable\(\) && !fresh && !askFirst && !folder;/)
