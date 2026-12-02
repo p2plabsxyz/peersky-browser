@@ -146,6 +146,21 @@
               <input type="hidden" id="clock-format" value="24h">
             </div>
           </div>
+
+          <!-- Shown only while AI is on: with AI off the switch stays off and
+               says so (settings.js showAiBarSetting). -->
+          <div class="setting-row">
+            <div class="setting-label">
+              <div>Show Local AI bar on home page</div>
+              <p class="aim-hint" id="show-ai-bar-note" hidden>Can't turn on while AI is off. Turn on AI in <a href="peersky://settings/llm" id="show-ai-bar-llm" class="archive-note-link">AI / LLMs</a> first.</p>
+            </div>
+            <div class="setting-control">
+              <label class="toggle-label">
+                <input type="checkbox" id="show-ai-bar" class="toggle-input" checked aria-label="Show Local AI bar on home page" aria-describedby="show-ai-bar-note">
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+          </div>
         </section>
       </div>
 

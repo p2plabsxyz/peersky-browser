@@ -127,7 +127,9 @@ PeerTunes (peersky://p2p/peertunes/) is a music player for your own music, with 
 1. Open Settings (the gear at the right end of the top bar), then "AI / LLMs".
 2. Next to "Model", click "Get models".
 3. Under "Recommended for this computer", click "Download", or search with "Search Hugging Face". "Use a .gguf file" adds one you have.
-4. Open AI Chat (peersky://p2p/ai-chat/). "Automatic" in the model menu picks a model for each question.
+4. Open AI Chat (peersky://p2p/ai-chat/), or type a question in the "Search or chat with local AI" bar on the home page. "Automatic" in the model menu picks a model for each question.
+
+The home page's bar shows while AI is on. Settings, "Appearance", "Show Local AI bar on home page" hides it.
 
 "Another server" in the same section uses a server such as Ollama instead.
 

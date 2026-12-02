@@ -423,6 +423,9 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     // (src/llm/image) and voice (src/llm/voice). No other page has these,
     // and the main process checks the caller for each.
     ...(isAiChatApp && {
+      // The question typed in the home page's Local AI bar before this tab
+      // came here, once, or null (src/llm/home-ask.js).
+      homeQuestion: () => ipcRenderer.invoke('ai-chat-home-question'),
       intent: (text) => ipcRenderer.invoke('llm-intent', typeof text === 'string' ? text.slice(0, 4000) : ''),
       webIcons: (hosts) => ipcRenderer.invoke('llm-web-icons', Array.isArray(hosts) ? hosts.filter((h) => typeof h === 'string').slice(0, 12) : []),
       webMap: (question, options) => ipcRenderer.invoke('llm-web-map', typeof question === 'string' ? question.slice(0, 400) : '', { reply: options?.reply === true }),
@@ -832,7 +835,7 @@ function createSettingsAPI (pageContext) {
     // Limited API for home pages - clock, wallpaper, and pinned P2P apps
     return {
       get: (key) => {
-        const allowedKeys = ['showClock', 'wallpaper', 'clockFormat', 'pinnedP2PApps']
+        const allowedKeys = ['showClock', 'showAiBar', 'wallpaper', 'clockFormat', 'pinnedP2PApps']
         if (!allowedKeys.includes(key)) {
           throw new Error(`Access denied: Home pages can only access: ${allowedKeys.join(', ')}`)
         }
@@ -1076,6 +1079,7 @@ try {
       onThemeChanged: (callback) => createEventListener('theme-changed', callback),
       onSearchEngineChanged: (callback) => createEventListener('search-engine-changed', callback),
       onShowClockChanged: (callback) => createEventListener('show-clock-changed', callback),
+      onShowAiBarChanged: (callback) => createEventListener('show-ai-bar-changed', callback),
       onClockFormatChanged: (callback) => createEventListener('clock-format-changed', callback),
       onWallpaperChanged: (callback) => createEventListener('wallpaper-changed', callback),
       readCSS: cssAPI.readCSS,
@@ -1241,6 +1245,10 @@ try {
       getClockFormatSync: () => clockFormat,
       getWallpaperUrl: () => ipcRenderer.invoke('settings-get-wallpaper-url'),
       onShowClockChanged: (callback) => createEventListener('show-clock-changed', callback),
+      onShowAiBarChanged: (callback) => createEventListener('show-ai-bar-changed', callback),
+      // The Local AI bar's question, for AI Chat in this tab to ask
+      // (src/llm/home-ask.js). 32000 characters, as on the phone.
+      askAI: (question) => ipcRenderer.invoke('home-ask-ai', typeof question === 'string' ? question.slice(0, 32000) : ''),
       onPinnedAppsChanged: (callback) => createEventListener('pinned-apps-changed', callback),
       onClockFormatChanged: (callback) => createEventListener('clock-format-changed', callback),
       onWallpaperChanged: (callback) => createEventListener('wallpaper-changed', callback),

@@ -20,6 +20,20 @@ const LLM_MEDIA_FIELDS = [
 
 // Memory Saver State
 let memoryExclusionsList = []
+
+// Whether the Local AI bar shows on the home page, as saved. It shows only
+// while AI is on, so with AI off the switch shows off whatever this is.
+let aiBarWanted = true
+
+const isAiOff = () => document.documentElement.dataset.peerskyAi === 'off'
+
+function showAiBarSetting () {
+  const toggle = document.getElementById('show-ai-bar')
+  const note = document.getElementById('show-ai-bar-note')
+  if (toggle) toggle.checked = aiBarWanted && !isAiOff()
+  if (note && !isAiOff()) note.hidden = true
+}
+
 function renderExclusionList () {
   const container = document.getElementById('exclusion-list-container')
   if (!container) return
@@ -349,6 +363,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       eventCleanupFunctions.push(cleanup3)
     }
 
+    if (settingsAPI.onShowAiBarChanged) {
+      eventCleanupFunctions.push(settingsAPI.onShowAiBarChanged((showAiBar) => {
+        aiBarWanted = showAiBar !== false
+        showAiBarSetting()
+      }))
+    }
+    document.addEventListener('peersky-ai-change', showAiBarSetting)
+
     if (settingsAPI.onClockFormatChanged) {
       const cleanupFormat = settingsAPI.onClockFormatChanged((format) => {
         const clockFormatToggle = document.getElementById('clock-format')
@@ -631,6 +653,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     await saveSettingToBackend('clockFormat', e.target.value)
   })
 
+  // With AI off the switch does not move: it says why instead.
+  const showAiBar = document.getElementById('show-ai-bar')
+  showAiBar?.addEventListener('click', (e) => {
+    if (!isAiOff()) return
+    e.preventDefault()
+    document.getElementById('show-ai-bar-note').hidden = false
+  })
+  showAiBar?.addEventListener('change', async (e) => {
+    aiBarWanted = e.target.checked
+    await saveSettingToBackend('showAiBar', aiBarWanted)
+  })
+  document.getElementById('show-ai-bar-llm')?.addEventListener('click', (e) => {
+    e.preventDefault()
+    navigateToSection('llm')
+  })
+
   verticalTabs?.addEventListener('change', async (e) => {
     const enabled = e.target.checked
     console.log('Vertical tabs changed:', enabled)
@@ -878,6 +916,8 @@ function populateFormFields (settings) {
   if (showClock && typeof settings.showClock === 'boolean') {
     showClock.checked = settings.showClock
   }
+  aiBarWanted = settings.showAiBar !== false
+  showAiBarSetting()
   if (clockFormat && settings.clockFormat) {
     clockFormat.value = settings.clockFormat
   }
@@ -1011,6 +1051,7 @@ async function saveSettingToBackend (key, value) {
       customSearchTemplate: 'Custom template updated successfully!',
       theme: 'Theme updated successfully!',
       showClock: 'Clock setting updated successfully!',
+      showAiBar: 'Local AI bar setting updated successfully!',
       clockFormat: 'Clock format updated successfully!',
       wallpaper: 'Wallpaper updated successfully!',
       verticalTabs: 'Vertical tabs setting updated successfully!',
@@ -1035,6 +1076,7 @@ async function saveSettingToBackend (key, value) {
       customSearchTemplate: 'Failed to save custom template',
       theme: 'Failed to save theme setting',
       showClock: 'Failed to save clock setting',
+      showAiBar: 'Failed to save Local AI bar setting',
       wallpaper: 'Failed to save wallpaper setting',
       verticalTabs: 'Failed to save vertical tabs setting'
     }

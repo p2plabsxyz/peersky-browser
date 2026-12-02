@@ -72,6 +72,8 @@ const DEFAULT_SETTINGS = {
   customSearchTemplate: 'https://duckduckgo.com/?q=%s',
   theme: 'dark',
   showClock: true,
+  // The Local AI bar on the home page, shown while AI is on.
+  showAiBar: true,
   clockFormat: '24h',
   // Tabs down the side, kept open, since v1.
   verticalTabs: true,
@@ -933,6 +935,7 @@ class SettingsManager {
           'violet'
         ].includes(v),
       showClock: (v) => typeof v === 'boolean',
+      showAiBar: (v) => typeof v === 'boolean',
       clockFormat: (v) => ['12h', '24h'].includes(v),
       verticalTabs: (v) => typeof v === 'boolean',
       keepTabsExpanded: (v) => typeof v === 'boolean',
@@ -985,6 +988,7 @@ class SettingsManager {
     this.applySettingChange('theme', this.settings.theme)
     this.applySettingChange('searchEngine', this.settings.searchEngine)
     this.applySettingChange('showClock', this.settings.showClock)
+    this.applySettingChange('showAiBar', this.settings.showAiBar)
     this.applySettingChange('clockFormat', this.settings.clockFormat)
     this.applySettingChange('verticalTabs', this.settings.verticalTabs)
     this.applySettingChange('keepTabsExpanded', this.settings.keepTabsExpanded)
@@ -1016,6 +1020,8 @@ class SettingsManager {
         })
       } else if (key === 'showClock') {
         sendToAllPages('show-clock-changed', value)
+      } else if (key === 'showAiBar') {
+        sendToOwnPages('show-ai-bar-changed', value)
       } else if (key === 'clockFormat') {
         sendToAllPages('clock-format-changed', value)
       } else if (key === 'wallpaper') {

@@ -150,6 +150,24 @@ describe('the AI switch in the main process', function () {
     expect(m.manager.settings.searchEngine).to.equal('brave')
   })
 
+  // The home page's Local AI bar shows while AI is on, unless Settings >
+  // Appearance turns it off: on for a new profile and an older one alike.
+  it('has the Local AI bar on by default, and tells only PeerSky\'s own pages when it moves', async function () {
+    expect((await loadManager()).manager.settings.showAiBar).to.equal(true)
+    const m = await loadManager({ ...OLD, llm: llm(true) })
+    expect(m.manager.settings.showAiBar).to.equal(true)
+    for (const value of ['false', 0, null, undefined]) {
+      let refused = false
+      try { await m.set('showAiBar', value) } catch { refused = true }
+      expect(refused, String(value)).to.equal(true)
+    }
+    await m.set('showAiBar', false)
+    expect(m.saved().showAiBar).to.equal(false)
+    const told = m.sent.filter(([, channel]) => channel === 'show-ai-bar-changed')
+    expect(told).to.deep.equal([['peersky://home/', 'show-ai-bar-changed', false], ['peersky://p2p/p2pmd/', 'show-ai-bar-changed', false]])
+    expect((await loadManager(m.saved())).manager.settings.showAiBar).to.equal(false)
+  })
+
   it('answers a website or an app under peersky://myapps nothing', async function () {
     const m = await loadManager({ ...OLD, llm: llm(true) })
     expect(m.syncFrom('https://example.com/')).to.equal(null)

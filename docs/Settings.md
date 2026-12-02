@@ -65,6 +65,7 @@ All settings-related functionality in Peersky flows through a unified preload an
 - `onWallpaperChanged(cb)`
 - `onSearchEngineChanged(cb)`
 - `onShowClockChanged(cb)`
+- `onShowAiBarChanged(cb)`
 - `onClockFormatChanged(cb)`
 
 ---
@@ -98,6 +99,14 @@ Each section is built using simple HTML blocks styled with internal and theme-pr
 
 - Toggle visibility via `settings.set('showClock', boolean)`
 - Switch between 12-hour and 24-hour formats via `settings.set('clockFormat', '12h' | '24h')`
+
+### Local AI bar
+
+The home page's search bar for AI Chat, as on the phone's home screen: a question typed there opens AI Chat in the same tab, which asks it in a new chat with web search on, or, with no model yet, leaves it in the message box. The robot at its start opens AI Chat with nothing asked.
+
+- Shown while AI is on and `settings.set('showAiBar', boolean)` is on (on by default), live via `show-ai-bar-changed` and the page's `peersky-ai-change` event.
+- With AI off the bar is gone, and Show Local AI bar on home page stays off: a click says it cannot turn on while AI is off, and the choice is kept for when AI is on again.
+- The question goes through the main process (`src/llm/home-ask.js`): only `peersky://home` can leave one (`home-ask-ai`), only AI Chat in the same tab can take it (`ai-chat-home-question`), once, within 30 seconds, while AI is on. It is never written to disk.
 
 ### Search Engine
 
