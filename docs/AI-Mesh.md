@@ -3,7 +3,12 @@
 The AI mesh pools a person's devices into one AI computer. Each device runs
 models for the others, connected directly, and a model too big for any one
 of them can be split across several. It is under AI mesh in Settings > AI /
-LLMs (`peersky://settings/llm`), and it is off until it is turned on.
+LLMs (`peersky://settings/llm`), and it is on unless it is turned off. Until
+a mesh is made or joined it connects to no other device, and the public mesh
+stays off until it is turned on. A profile that saved the switch keeps it as
+it was: the whole of `aiMesh` is written down, so a saved off cannot be told
+from the earlier default. One from PeerSky 1.0, which had no AI mesh, starts
+with it on.
 
 It is built on [`@p2plabs/peer-llm`](https://github.com/p2plabsxyz/peer-llm).
 The mesh is the built-in engine's: the engine, its models and the local API
@@ -13,10 +18,10 @@ the person's other devices.
 
 ## Setting it up
 
-On one computer, turn on Connect this computer with your other devices and
-choose Create a mesh. Add a device opens with the mesh's code, as a QR code
-and as text with Copy code. On each other device, turn the same switch on,
-choose Join a mesh and paste the code, by hand or with Paste. PeerSky Mobile
+On one computer, under Connect this computer with your other devices (on
+unless it was turned off), choose Create a mesh. Add a device opens with the
+mesh's code, as a QR code and as text with Copy code. On each other device,
+with the same switch on, choose Join a mesh and paste the code, by hand or with Paste. PeerSky Mobile
 scans the QR code instead. A phone uses the mesh's models and runs none
 itself.
 

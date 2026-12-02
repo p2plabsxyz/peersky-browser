@@ -107,7 +107,7 @@ async function loadMesh ({ settings = {}, battery = false, packaged = false, ans
   const env = {
     settings: {
       llm: { enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true },
-      aiMesh: { ...AI_MESH_DEFAULTS },
+      aiMesh: { ...AI_MESH_DEFAULTS, enabled: false },
       ...settings
     },
     answers: { status: { meshes: [], peers: [] }, ...answers },
@@ -421,7 +421,7 @@ describe('the AI mesh in the main process', function () {
         { llm: { enabled: true, provider: 'custom' } },
         // The built-in engine with no model yet and the mesh off.
         { llm: { enabled: true, provider: 'builtin' } },
-        { llm: { enabled: true, provider: 'builtin' }, aiMesh: { ...AI_MESH_DEFAULTS, api: false } }
+        { llm: { enabled: true, provider: 'builtin' }, aiMesh: { ...AI_MESH_DEFAULTS, enabled: false, api: false } }
       ]) {
         const m = await loadMesh({ settings })
         m.mesh.setupAiMeshIpc()
@@ -453,7 +453,7 @@ describe('the AI mesh in the main process', function () {
       await api.addModel()
       expect(await api.mesh.shouldRun()).to.equal(true)
       // Not with the local API off, nor with AI off or on another server.
-      expect(await api.mesh.shouldRun({ ...api.env.settings, aiMesh: { ...AI_MESH_DEFAULTS, api: false } })).to.equal(false)
+      expect(await api.mesh.shouldRun({ ...api.env.settings, aiMesh: { ...AI_MESH_DEFAULTS, enabled: false, api: false } })).to.equal(false)
       expect(await api.mesh.shouldRun({ ...api.env.settings, llm: { enabled: false, provider: 'builtin' } })).to.equal(false)
       expect(await api.mesh.shouldRun({ ...api.env.settings, llm: { enabled: true, provider: 'custom' } })).to.equal(false)
       await api.mesh.warmupAiMesh()

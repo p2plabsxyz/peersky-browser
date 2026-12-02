@@ -155,7 +155,8 @@ come from PeerSky's AI engine and not from a tab. Settings also asks Hugging
 Face once, for each model you downloaded from it, whether that model has a
 file to read pictures.
 
-The AI mesh is off until you turn it on. With it on, your prompts can run on
+The AI mesh is on unless you turn it off, and it connects to no other device
+until you make or join a mesh. With it on, your prompts can run on
 your other devices in the mesh instead of this computer, and their prompts can
 run on yours: the device that runs a prompt reads it. If that device stops
 partway through an answer, the prompt and the answer so far go to another

@@ -4,7 +4,9 @@
 
 export const AI_MESH_DEFAULTS = Object.freeze({
   // Join the private mesh this device is in, and the public one if asked.
-  enabled: false,
+  // On for a new profile: until a mesh is made or joined it connects to no
+  // other device, and the public mesh stays off.
+  enabled: true,
   // How this device shows to the other devices in its mesh.
   name: '',
   // Run requests from the other devices of the mesh.

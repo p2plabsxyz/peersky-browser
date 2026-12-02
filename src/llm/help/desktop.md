@@ -193,10 +193,10 @@ The folder stays with that chat until you press the X on it, turn AI off or quit
 
 The AI mesh lets your own computers and phones use each other's models, connected directly and encrypted.
 
-1. In Settings, "AI / LLMs", turn on "Connect this computer with your other devices".
+1. In Settings, "AI / LLMs", check that "Connect this computer with your other devices" is on. It is unless you turned it off.
 2. On the first computer, type a name and click "Create a mesh".
 3. On the mesh, click "Add a device": it shows a QR code and a code, with "Copy code".
-4. On another computer: turn on the same switch, click "Join a mesh", paste the code and click "Join". On a phone: Settings, "Local AI", "Join your mesh", then scan the QR code.
+4. On another computer: with the same switch on, click "Join a mesh", paste the code and click "Join". On a phone: Settings, "Local AI", "Join your mesh", then scan the QR code.
 
 Share the code only with your own devices.
 

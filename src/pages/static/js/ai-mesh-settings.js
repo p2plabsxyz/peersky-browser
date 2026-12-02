@@ -12,7 +12,7 @@
 // As src/llm/mesh-settings.js, which the page cannot import. The test checks
 // the two stay alike.
 export const AI_MESH_DEFAULTS = Object.freeze({
-  enabled: false,
+  enabled: true,
   name: '',
   share: true,
   shareStage: true,

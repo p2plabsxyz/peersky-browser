@@ -9,9 +9,9 @@ import { AI_MESH_DEFAULTS, mergeAiMesh, validateAiMesh } from '../../src/llm/mes
 const OLD_LLM = { enabled: false, baseURL: 'http://127.0.0.1:11434/', apiKey: 'ollama', model: 'qwen2.5-coder:3b', memoryEnabled: false }
 
 describe('the aiMesh settings', function () {
-  it('start with the mesh off, lending on when it is on, on battery too, and the local API on', function () {
+  it('start with the mesh on, lending on, on battery too, the public mesh off and the local API on', function () {
     expect(AI_MESH_DEFAULTS).to.deep.equal({
-      enabled: false,
+      enabled: true,
       name: '',
       share: true,
       shareStage: true,
@@ -96,8 +96,8 @@ describe('the aiMesh settings', function () {
         expect(mergeAiMesh(saved), String(saved)).to.deep.equal(AI_MESH_DEFAULTS)
       }
       const merged = mergeAiMesh(null)
-      merged.enabled = true
-      expect(AI_MESH_DEFAULTS.enabled).to.equal(false)
+      merged.enabled = false
+      expect(AI_MESH_DEFAULTS.enabled).to.equal(true)
       expect(mergeAiMesh(null)).to.not.equal(mergeAiMesh(null))
     })
 
@@ -170,14 +170,28 @@ describe('loading settings with the built-in engine', function () {
   // Saved by PeerSky 1.0: the v1 tab move is done, so only the AI move saves.
   const v1 = (rest) => ({ theme: 'dark', onboardingCompleted: true, tabLayoutV1: true, ...rest })
 
-  it('a new profile starts with AI on, the built-in engine, memory on and the mesh off', async function () {
+  it('a new profile starts with AI on, the built-in engine, memory on and the mesh on, its sharing off', async function () {
     const { manager, written } = await loadManager(undefined)
     const settings = await manager.loadSettings()
-    expect(settings.llm).to.include({ enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true })
+    expect(settings.llm).to.include({ enabled: true, provider: 'builtin', builtinModel: '', memoryEnabled: true, meshMemory: false })
     expect(settings.llmBuiltinV2).to.equal(true)
     expect(settings.aiMesh).to.deep.equal(AI_MESH_DEFAULTS)
+    expect(settings.aiMesh).to.include({ enabled: true, pluggedInOnly: false, publicUse: false, publicServe: false })
     expect(written.at(-1)).to.include({ llmBuiltinV2: true })
     expect(written.at(-1).llm).to.include({ provider: 'builtin', enabled: true })
+    expect(written.at(-1).aiMesh).to.include({ enabled: true })
+  })
+
+  // Every profile has its whole aiMesh written down, so a saved off cannot
+  // be told from the old default: it stays as it is. One from PeerSky 1.0,
+  // which had no AI mesh, gets the mesh on as a new profile does.
+  it('keeps the mesh switch a profile saved, and turns it on for one from before the mesh', async function () {
+    for (const enabled of [false, true]) {
+      const { manager } = await loadManager(v1({ llmBuiltinV2: true, aiMesh: { ...AI_MESH_DEFAULTS, enabled } }))
+      expect((await manager.loadSettings()).aiMesh.enabled, String(enabled)).to.equal(enabled)
+    }
+    const { manager } = await loadManager(v1({ llm: { ...OLD_LLM } }))
+    expect((await manager.loadSettings()).aiMesh).to.deep.equal(AI_MESH_DEFAULTS)
   })
 
   it('a profile that never set up AI moves to the built-in engine with AI and memory on, once', async function () {

@@ -275,10 +275,10 @@ describe('Settings, AI: what the page saves for the AI mesh', function () {
     unread.failGets = 2
     const blind = createAiMeshSettings({ get: unread.get, set: unread.set })
     let failed = null
-    await blind.save({ enabled: true }).catch((err) => { failed = err })
+    await blind.save({ enabled: false }).catch((err) => { failed = err })
     expect(failed?.message).to.equal('The AI mesh settings could not be read.')
     expect(unread.sets).to.deep.equal([])
-    expect(blind.value.enabled).to.equal(false)
+    expect(blind.value.enabled).to.equal(true)
   })
 
   it('offers the memory limits the main process takes', function () {

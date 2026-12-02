@@ -62,9 +62,9 @@ Ollama. The AI mesh comes after both.
 PeerSky runs llama.cpp from a process of its own, the AI mesh worker
 (`src/llm/mesh-worker.js`), so a crash in it never takes the browser down.
 The worker starts on first use: a chat, Get models in Settings, or the AI
-mesh turned on. At launch it starts only when the AI mesh is on, or when AI
-is on with the built-in engine, the local API is on and a model is on this
-computer. It stops when PeerSky quits. When and how it starts again is in
+mesh turned on. At launch it starts only when the AI mesh is on, as it is for
+a new profile, or when AI is on with the built-in engine, the local API is on
+and a model is on this computer. It stops when PeerSky quits. When and how it starts again is in
 [AI-Mesh.md](AI-Mesh.md#the-worker).
 
 For a model a request needs, the worker starts llama.cpp's `llama-server`,
