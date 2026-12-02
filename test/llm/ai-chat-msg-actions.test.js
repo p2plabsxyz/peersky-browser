@@ -1,10 +1,10 @@
 // What a message has under it (src/pages/p2p/ai-chat/msg-actions.js), the
-// same in AI Chat's own chats and an agent's: Copy, Edit and its box,
-// Retry, and Read aloud. A small stand-in for the page's elements.
+// same in AI Chat's own chats and an agent's: Read more, Copy, Edit and its
+// box, Retry, and Read aloud. A small stand-in for the page's elements.
 
 import { expect } from 'chai'
 import fs from 'fs'
-import { copyButton, editAction, readAloudButton, retryButton } from '../../src/pages/p2p/ai-chat/msg-actions.js'
+import { copyButton, editAction, foldLong, isLongMessage, readAloudButton, retryButton, READ_MORE_CHARS, READ_MORE_LINES } from '../../src/pages/p2p/ai-chat/msg-actions.js'
 
 class El {
   constructor (tag) {
@@ -17,18 +17,24 @@ class El {
     this.textContent = ''
     this.value = ''
     this.title = ''
+    this.hidden = false
+    this.parent = null
     const el = this
     this.classList = {
       add: (c) => { if (!el.classList.contains(c)) el.className = `${el.className} ${c}`.trim() },
       remove: (c) => { el.className = el.className.split(' ').filter((x) => x !== c).join(' ') },
-      contains: (c) => el.className.split(' ').includes(c)
+      contains: (c) => el.className.split(' ').includes(c),
+      toggle: (c, on = !el.classList.contains(c)) => { if (on) el.classList.add(c); else el.classList.remove(c); return on }
     }
   }
 
   setAttribute (k, v) { this.attributes[k] = String(v) }
   getAttribute (k) { return this.attributes[k] }
-  append (...nodes) { this.children.push(...nodes) }
-  appendChild (node) { this.children.push(node); return node }
+  append (...nodes) { for (const node of nodes) this.appendChild(node) }
+  appendChild (node) { this.children.push(node); node.parent = this; return node }
+  after (node) { const at = this.parent.children.indexOf(this); this.parent.children.splice(at + 1, 0, node); node.parent = this.parent }
+  remove () { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null }
+  scrollIntoView () { this.scrolled = (this.scrolled || 0) + 1 }
   addEventListener (type, fn) { (this.listeners[type] ||= []).push(fn) }
   click () { for (const fn of this.listeners.click || []) fn({ target: this }) }
   focus () { this.focused = true }
@@ -93,6 +99,52 @@ describe('AI Chat: what a message has under it', function () {
     expect(sent.length).to.equal(1)
   })
 
+  // His words: "Read more for longer length message in ai-chat".
+  it('a long message of the person\'s is folded with Read more, by PeerChat\'s rule', function () {
+    expect(READ_MORE_CHARS).to.equal(600)
+    expect(READ_MORE_LINES).to.equal(12)
+    expect(isLongMessage('x'.repeat(600))).to.equal(false)
+    expect(isLongMessage('x'.repeat(601))).to.equal(true)
+    expect(isLongMessage(Array(12).fill('line').join('\n'))).to.equal(false)
+    expect(isLongMessage(Array(13).fill('line').join('\n'))).to.equal(true)
+    expect(isLongMessage(null)).to.equal(false)
+    expect(isLongMessage({ length: 9999 })).to.equal(false)
+
+    const message = new El('div')
+    const bubble = new El('div')
+    message.append(bubble, new El('div'))
+    const long = 'word '.repeat(200)
+    bubble.textContent = long
+    foldLong(bubble, long)
+    const more = message.children[1]
+    expect(more.className).to.equal('msg-read-more')
+    expect(bubble.classList.contains('msg-collapsed')).to.equal(true)
+    expect(more.textContent).to.equal('Read more')
+    expect(more.getAttribute('aria-expanded')).to.equal('false')
+    expect(more.getAttribute('aria-controls')).to.equal(bubble.id)
+    more.click()
+    expect(bubble.classList.contains('msg-collapsed')).to.equal(false)
+    expect(more.textContent).to.equal('Show less')
+    expect(more.getAttribute('aria-expanded')).to.equal('true')
+    more.click()
+    expect(bubble.classList.contains('msg-collapsed')).to.equal(true)
+    expect(bubble.scrolled).to.equal(1)
+    // Only what shows is cut: the words are all there for Copy and Edit.
+    expect(bubble.textContent).to.equal(long)
+    // Folded again after an edit, once; unfolded when it is short now.
+    foldLong(bubble, long)
+    expect(message.children.filter((c) => c.className === 'msg-read-more').length).to.equal(1)
+    foldLong(bubble, 'Short now')
+    expect(message.children.includes(more)).to.equal(false)
+    expect(bubble.classList.contains('msg-collapsed')).to.equal(false)
+    // A short one gets nothing.
+    const plain = new El('div')
+    message.append(plain)
+    foldLong(plain, 'Hi')
+    expect(plain.classList.contains('msg-collapsed')).to.equal(false)
+    expect(message.children.filter((c) => c.className === 'msg-read-more').length).to.equal(0)
+  })
+
   it('Retry runs what it was given', function () {
     let runs = 0
     const btn = retryButton(() => runs++)
@@ -142,6 +194,26 @@ describe('AI Chat: what a message has under it', function () {
     await tick()
     expect(spoken.length).to.equal(1)
     delete window._llmBridge
+  })
+
+  it('folds the person\'s own long messages in both chats, never an answer, and prints them whole', function () {
+    const read = (name) => fs.readFileSync(new URL(`../../src/pages/p2p/ai-chat/${name}`, import.meta.url), 'utf8')
+    const agents = read('agents-ui.js')
+    const chat = read('llm-chat.js')
+    const page = read('index.html')
+    // AI Chat's own: as drawn, after an edit, and when voice mode adds to the question.
+    expect(chat).to.include("if (role === 'user') foldLong(bubble, content);")
+    expect(chat).to.include('function setQuestion(bubble, text) {\n  setBubble(bubble, text);\n  foldLong(bubble, text);\n}')
+    expect(chat).to.include('setQuestion(bubble, newContent);')
+    expect(chat).to.include("setQuestion(msgEl.querySelector('.msg-bubble'), text);")
+    // An agent's: as drawn and after an edit.
+    expect(agents).to.include('  foldLong(bubble, text);\n  return div;')
+    expect(agents).to.include('bubble.replaceChildren(again.text);\n      foldLong(bubble, again.text);')
+    expect((chat + agents).match(/foldLong\(/g).length).to.equal(4)
+    // Folded by CSS only; a printed chat shows it all, with no Read more.
+    expect(page).to.match(/\.msg-bubble\.msg-collapsed \{[^}]*max-height: 15em; overflow: hidden;/)
+    expect(page).to.include('.msg-bubble.msg-collapsed { max-height: none; -webkit-mask-image: none; mask-image: none; }')
+    expect(page).to.include('#sidebar, #message-form, .msg-actions, .msg-edit-area, .msg-read-more, #drop-overlay,')
   })
 
   it('is the one set both chats use: an agent\'s chat builds none of its own', function () {

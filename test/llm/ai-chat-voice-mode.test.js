@@ -222,7 +222,8 @@ describe('AI Chat: a spoken question that grows', function () {
   it('joins the last spoken question and starts its answer over, so one answer stays', function () {
     expect(page).to.include('  add: addToQuestion,')
     expect(join).to.include('if (!text || !msgEl?._voice || (run && run.sessionId !== currentSessionId)) return false;')
-    expect(join).to.include("setBubble(msgEl.querySelector('.msg-bubble'), text);")
+    // As any question of the person's: a long one folds with Read more.
+    expect(join).to.include("setQuestion(msgEl.querySelector('.msg-bubble'), text);")
     expect(join).to.include("run.reason = 'restart';\n    run.controller.abort();")
     // An answer written but not said yet goes too.
     expect(join).to.include('for (const m of els.slice(at + 1)) m.remove();')

@@ -551,6 +551,12 @@ saved to its own chat; messages that waited there get their answer when the
 person comes back. A message whose files were still being read stays in its
 own box when the person switches before they are.
 
+A long message of the person's, past 600 characters or 12 lines (PeerChat's
+rule), shows its first lines with Read more, and Show less after it, in AI
+Chat's own chats and an agent's alike (`msg-actions.js` `foldLong`). Answers
+never fold: they are what was asked for, and they are read as they come.
+Copy, Edit and the PDF take the whole message.
+
 Models run on the person's own devices, so answers can take longer than
 with cloud AI. When no words have
 come 10 seconds after sending (20 seconds for the first answer on the page,
