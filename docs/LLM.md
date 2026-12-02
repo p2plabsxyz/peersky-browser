@@ -774,7 +774,10 @@ read and it stays there, with Jump to latest to go back.
 
 **Make one.** Press the plus by "Agents" (New agent) and fill in:
 
-- **Name and picture**: an emoji or one of the app icons.
+- **Name and picture**: an emoji or one of the app icons. Clicking the
+  emoji field, or the face beside it, opens every emoji PeerChat has, found
+  by what is typed in the field ("cat"); an emoji typed or pasted there is
+  the picture as it is (`emoji-picker.js`).
 - **Instructions**: in plain words, what it is for, how it should answer,
   what it should never do.
 - **What it knows**: P2PMD notes, files or folders in a drive of yours,
