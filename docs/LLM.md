@@ -671,7 +671,11 @@ blocks of their own (`site.js`). AI Chat shows it under the answer
   only, a server per site (IPC `ai-chat-site-open`, AI Chat only, AI on).
   The random name keeps the site from the local API and Ollama, which let
   pages at `localhost` and `127.0.0.1` in, and from `window.llm`, which
-  PeerSky offers `localhost`. The servers close when AI Chat's page goes.
+  PeerSky offers `localhost`. It loads its own files and nothing from other
+  sites, as the preview does (a Content-Security-Policy of `default-src
+  'self'` plus its inline scripts and styles), so a site a web page talked
+  the model into cannot send what the chat holds anywhere when it opens.
+  The servers close when AI Chat's page goes.
 - Publish: to Hyper with a title, as PeerPad asks for one, into a folder
   named by it in the drive `ai-chat-sites`, or to IPFS, through PeerPad's
   `share.js`, the same PUT to the hyper:// and ipfs:// handlers PeerPad and

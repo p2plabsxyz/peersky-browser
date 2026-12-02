@@ -14,6 +14,9 @@
 //
 // Its preview in the chat is a sandboxed frame that loads nothing and goes
 // nowhere: guardPreviews keeps a frame in AI Chat from leaving its page.
+// Served, it loads its own files and nothing from anywhere else either
+// (SITE_CSP): a site a web page talked the model into could otherwise send
+// what the chat holds to another site the moment it opens.
 
 import crypto from 'node:crypto'
 import http from 'node:http'
@@ -29,6 +32,8 @@ export const NOT_A_SITE = 'This site is too big, or has a file name PeerSky cann
 // Sites one AI Chat page keeps open at once; the oldest closes past this.
 export const MAX_OPEN = 8
 const HOST = '127.0.0.1'
+// The preview's rule (site.js PREVIEW_CSP), with the site's own files.
+export const SITE_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; form-action 'none'; base-uri 'none'"
 
 const isAiChatUrl = (url) => isPeerskyAppPage(url, 'p2p', 'ai-chat')
 
@@ -49,6 +54,9 @@ export async function serveSite (site) {
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
         'Cross-Origin-Resource-Policy': 'same-origin',
+        'Content-Security-Policy': SITE_CSP,
+        // Nor a name looked up to say something.
+        'X-DNS-Prefetch-Control': 'off',
         ...(status === 405 ? { Allow: 'GET, HEAD' } : {})
       })
       res.end(req.method === 'HEAD' ? undefined : body)

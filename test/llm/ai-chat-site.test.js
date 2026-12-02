@@ -212,7 +212,18 @@ describe('AI Chat: a site opened in its own window', function () {
       expect(index.headers['content-type']).to.equal('text/html; charset=utf-8')
       expect(index.headers['cache-control']).to.equal('no-store')
       expect(index.headers['x-content-type-options']).to.equal('nosniff')
+      // It loads its own files and nothing from anywhere else, as its
+      // preview: an <img> or fetch() to another site would carry the chat.
+      expect(index.headers['content-security-policy']).to.be.a('string').and.equal(mod.SITE_CSP)
+      expect(index.headers['x-dns-prefetch-control']).to.equal('off')
+      const rules = mod.SITE_CSP.split(';').map((r) => r.trim().split(/\s+/))
+      expect(rules.find(([name]) => name === 'default-src')).to.deep.equal(['default-src', "'self'"])
+      for (const [name, ...sources] of rules) {
+        const allowed = ['form-action', 'base-uri'].includes(name) ? ["'none'"] : ["'self'", "'unsafe-inline'", 'data:', 'blob:']
+        expect(sources.every((s) => allowed.includes(s)), name).to.equal(true)
+      }
       expect((await get('/css/style.css')).headers['content-type']).to.equal('text/css; charset=utf-8')
+      expect((await get('/css/style.css')).headers['content-security-policy']).to.equal(mod.SITE_CSP)
       expect((await get('/index.html')).status).to.equal(200)
       // Outside the site, or a file it does not have: nothing.
       expect((await get('/../../etc/passwd')).status).to.equal(404)
