@@ -247,8 +247,10 @@ These show while the mesh is on.
 `shareStage`, which has no switch, set to false in `settings.json` keeps
 running requests for others but stops lending memory to their splits.
 
-This computer runs at most two requests for other devices at once, and a
-device that finds it busy goes elsewhere. The requests one model runs share
+This computer runs at most two requests for other devices at once, or for
+the person's own devices as many as its model runs at once when that is
+more (up to 8, by the memory free when the model loads), and a device that
+finds it busy goes elsewhere. The requests one model runs share
 its context: a request starts when it fits beside the ones running, and
 otherwise waits its turn, so two long ones no longer fail together.
 

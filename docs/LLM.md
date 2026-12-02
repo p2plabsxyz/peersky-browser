@@ -71,9 +71,11 @@ For a model a request needs, the worker starts llama.cpp's `llama-server`,
 which listens on 127.0.0.1 only, on a random port, behind a random key. One
 model is loaded at a time: asking for another unloads the first when it is
 idle, and while the first is still answering, the request goes to another
-device that has the model, or fails as busy. `llama-server` answers two
-requests at once, which share the context length (8192 tokens unless
-Context length, under the AI mesh's Advanced, says otherwise). After 5
+device that has the model, or fails as busy. `llama-server` answers 2 to 8
+requests at once, as many as this computer's free memory holds when it
+loads the model, and they share the context length (8192 tokens unless
+Context length, under the AI mesh's Advanced, says otherwise), which grows
+by half for each one past 2. After 5
 minutes without a request it lets go of the model's memory, and loads it
 again with the next one. With the AI mesh off, chats run on this computer
 and the engine talks to no one; searching and downloading models goes to
