@@ -388,6 +388,7 @@
   },
   "overrides": {
     "bare-dgram": "1.0.1",
+    "cross-spawn": "^7.1.0",
     "electron-chrome-web-store": {
       "adm-zip": "^0.6.1"
     },
