@@ -447,7 +447,7 @@ describe('AI Chat: a question about the person is answered from what they said o
       '- The person said: "My dog is called Biscuit and she is a beagle."\n' +
       '- The person said: "I am allergic to peanuts."\n' +
       '- The person said: "My name is Priya and I live in Lisbon."\n' +
-      'Their question is about themselves. Answer it from what they said, starting with "You".')
+      'Their question is about themselves. Tell them what they said about it, in one full sentence that starts with "Your" or "You".')
     // Their own words alone: not the answers, an ask or a question.
     expect(text).to.not.include('assistant:')
     expect(text).to.not.include('user:')
@@ -471,7 +471,7 @@ describe('AI Chat: a question about the person is answered from what they said o
     const long = text.split('\n').find((line) => line.includes('very'))
     expect(long).to.match(/^- The person said: "I am very .*…"$/)
     expect(long.length).to.be.below(330)
-    expect(text.endsWith('\nTheir question is about themselves. Answer it from what they said, starting with "You".')).to.equal(true)
+    expect(text.endsWith('\nTheir question is about themselves. Tell them what they said about it, in one full sentence that starts with "Your" or "You".')).to.equal(true)
     // Any other question keeps the lines it had.
     expect(memoryContext(said, 'Where near Pune did we plan the hiking trip?')).to.include('user: Plan a hiking trip near Pune')
   })
