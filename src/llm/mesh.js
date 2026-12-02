@@ -45,7 +45,7 @@ export const DEFAULT_MESH_LAN_PORT = 49801
 const CODE = /^aimesh1[a-z0-9]{40,80}$/i
 const MESH_ID = /^[0-9a-f]{64}$/
 // What the person can set a device to in its menu: the SDK's marks, and
-// Normal for none.
+// Auto for none (its value is still 'normal').
 const MARKS = new Set(['prefer', 'never', 'normal'])
 
 function meshId (id) {

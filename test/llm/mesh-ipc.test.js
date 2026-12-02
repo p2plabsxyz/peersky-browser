@@ -337,7 +337,7 @@ describe('the AI mesh in the main process', function () {
       expect(m.calls('forget')).to.have.length(1)
     })
 
-    it('mark only a device by its id, as Prefer, Never use or Normal', async function () {
+    it('mark only a device by its id, as Prefer, Never use or Auto', async function () {
       const id = 'b'.repeat(64)
       const m = await loadMesh({ answers: { markDevice: (device, mark) => (mark ? [{ id: device, mark }] : []) } })
       m.mesh.setupAiMeshIpc()

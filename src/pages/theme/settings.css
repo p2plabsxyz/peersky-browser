@@ -1675,7 +1675,7 @@ html[data-theme="light"] .archive-hash {
   font-weight: 500;
 }
 
-/* Prefer, Normal or Never use, at the end of a device's row, and the mark
+/* Prefer, Auto or Never use, at the end of a device's row, and the mark
    it shows in the row's details. */
 .aim-select.aim-mark {
   flex: none;

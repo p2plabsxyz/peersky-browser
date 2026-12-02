@@ -51,6 +51,7 @@ import {
   codeProblem,
   quantRows,
   DEVICE_MARKS,
+  MARK_HINT,
   describeStranger,
   publicDevices,
   publicText
@@ -581,8 +582,9 @@ describe('Settings, AI: the mesh\'s devices', function () {
     expect(self.details).to.equal('16 GB · Not lending: on battery · No models')
   })
 
-  it('shows the person\'s mark on a device, and offers Prefer, Normal and Never use', function () {
-    expect(DEVICE_MARKS.map((m) => [m.value, m.label])).to.deep.equal([['prefer', 'Prefer'], ['normal', 'Normal'], ['never', 'Never use']])
+  it('shows the person\'s mark on a device, and offers Prefer, Auto and Never use', function () {
+    expect(DEVICE_MARKS.map((m) => [m.value, m.label])).to.deep.equal([['prefer', 'Prefer'], ['normal', 'Auto'], ['never', 'Never use']])
+    expect(MARK_HINT).to.equal('Prefer: picked first when it is about as fast as the others. Auto: picked by speed and memory. Never use: nothing from this computer runs on it.')
     expect(describeDevice({ ...studio, mark: 'prefer' })).to.include({ mark: 'prefer', details: '64 GB · Lends 48 GB · gemma-4-E4B-it-Q4_0 · Preferred by you' })
     expect(describeDevice({ ...studio, mark: 'never' }).parts.at(-1)).to.deep.equal({ text: 'Never used', mark: 'never' })
     // A mark it does not know is no mark.

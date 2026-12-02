@@ -75,8 +75,9 @@ and when the mesh says something changed. Strangers on the public mesh are
 never listed here.
 
 Each device but this computer has a menu at the end of its row: Prefer,
-Normal (the default) or Never use. Its row then says "Preferred by you" or
-"Never used". Never use: nothing from this computer runs on that device (no
+Auto (the default: picked by speed and memory) or Never use. Its row then
+says "Preferred by you" or "Never used". Never use: nothing from this
+computer runs on that device (no
 chat, split, picture, agent or Automatic pick), and a split this computer
 runs lets go of the memory it holds there. That device can still use this
 one. Prefer: the device is picked first whenever it can run the request

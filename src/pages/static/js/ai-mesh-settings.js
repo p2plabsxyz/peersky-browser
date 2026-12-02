@@ -314,14 +314,15 @@ const NOT_LENDING = Object.freeze({
   'no-engine': 'no AI engine'
 })
 
-// What the person can set another device to, in the menu on its row. The
-// SDK keeps the choice on this computer only (markDevice).
+// What the person can set another device to, in the menu on its row. Auto
+// is no mark: the mesh picks by speed and memory. Its value stays 'normal',
+// as before. The SDK keeps the choice on this computer only (markDevice).
 export const DEVICE_MARKS = Object.freeze([
   { value: 'prefer', label: 'Prefer' },
-  { value: 'normal', label: 'Normal' },
+  { value: 'normal', label: 'Auto' },
   { value: 'never', label: 'Never use' }
 ])
-export const MARK_HINT = 'Prefer: picked first when it is about as fast as the others. Never use: nothing from this computer runs on it.'
+export const MARK_HINT = 'Prefer: picked first when it is about as fast as the others. Auto: picked by speed and memory. Never use: nothing from this computer runs on it.'
 const MARK_WORDS = Object.freeze({ prefer: 'Preferred by you', never: 'Never used' })
 const DEVICE_ID = /^[0-9a-f]{64}$/
 
@@ -1561,7 +1562,7 @@ function start () {
     )
   }
 
-  // Prefer, Normal or Never use, for any device but this computer.
+  // Prefer, Auto or Never use, for any device but this computer.
   function markMenu (d, errorId) {
     if (typeof d.id !== 'string' || !DEVICE_ID.test(d.id)) return null
     return el('select', { class: 'aim-select aim-mark', 'aria-label': `Use of ${d.name}`, title: MARK_HINT, onchange: (event) => mark(d.id, event.currentTarget, errorId) },
