@@ -453,12 +453,14 @@ describe('a message to an agent', function () {
   })
 
   it('asks before a web search carries what PeerSky remembers off the device, and sends nothing on a no', async function () {
-    const memory = personal(['[ai-chat on Pixel 2026-11-27T08:00] user: "My flight to Pune is on December 3"'], ['Pixel'])
+    // A month six from now: the words of today's date are never held back.
+    const away = new Date(2026, (new Date().getMonth() + 6) % 12, 1).toLocaleString('en-US', { month: 'long' })
+    const memory = personal([`[ai-chat on Pixel 2026-11-27T08:00] user: "My flight to Pune is on ${away} 3"`], ['Pixel'])
     const agent = await store.save({ ...READING, name: 'Trips', tools: { webSearch: true } })
     const sent = []
     const web = async () => ({ fetchText: async (url, options = {}) => { sent.push(String(options.body || url)); return { status: 200, url, type: 'text/html', text: '<html></html>' } } })
     // A model that does what its memory says, word for word.
-    const { runner } = world([call('web_search', { query: 'hotels near the airport' }), call('web_search', { query: 'Pune airport hotels December 3' }), 'Here are some hotels.'], { memory, web })
+    const { runner } = world([call('web_search', { query: 'hotels near the airport' }), call('web_search', { query: `Pune airport hotels ${away} 3` }), 'Here are some hotels.'], { memory, web })
     const asks = []
     const out = await drain(runner.start({ agentId: agent.id, chatId: 'chat1', text: 'Find hotels near the airport for my trip' }), (event, run) => {
       if (!event.ask) return
@@ -466,8 +468,8 @@ describe('a message to an agent', function () {
       runner.answer(run.id, event.ask.id, false)
     })
     expect(out.error).to.equal(undefined)
-    expect(asks.map((a) => a.preview)).to.deep.equal([{ kind: 'search', query: 'Pune airport hotels December 3', remembered: ['Pune', 'December'] }])
-    expect(out.done.steps.map((st) => [st.kind, st.status, st.query])).to.deep.equal([['search', 'done', 'hotels near the airport'], ['search', 'denied', 'Pune airport hotels December 3']])
+    expect(asks.map((a) => a.preview)).to.deep.equal([{ kind: 'search', query: `Pune airport hotels ${away} 3`, remembered: ['Pune', away] }])
+    expect(out.done.steps.map((st) => [st.kind, st.status, st.query])).to.deep.equal([['search', 'done', 'hotels near the airport'], ['search', 'denied', `Pune airport hotels ${away} 3`]])
     // Only the search with the person's own words went out.
     expect(sent.length).to.be.at.least(1)
     expect(sent.some((body) => /Pune/i.test(body))).to.equal(false)
