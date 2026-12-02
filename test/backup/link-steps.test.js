@@ -98,6 +98,16 @@ describe('Link Device steps', function () {
     expect(html).to.contain('.ld-steps-item[data-state="done"][data-open] .ld-steps-body { display: block; }')
   })
 
+  // The old phone's data goes once a new phone is linked, in the words the
+  // phone uses for its Remove my data row.
+  it('says linking a new phone where it says what happens to the old one', async function () {
+    const html = await read('pages/backup.html')
+    expect(html).to.contain('<p class="ld-note" id="ld-device-phone-note" hidden>Linking a new phone? Remove your data from the old one first,')
+    const about = await read('pages/p2p/peerchat/about.html')
+    expect(about).to.contain('Linking a new phone is a deliberate step:')
+    expect(html + about).not.to.match(/Moving to a new phone/)
+  })
+
   // A pairing code in Receive here switched to Send from here without a word.
   it('asks before switching when a code or link is for the other way', async function () {
     const html = await read('pages/backup.html')
