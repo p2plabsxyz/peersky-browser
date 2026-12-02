@@ -10,7 +10,7 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { askedToMake } from '@p2plabs/peer-llm/intent'
-import { askedToSearch } from '@p2plabs/peer-llm/web'
+import { askedToSearch, asksAboutSelf } from '@p2plabs/peer-llm/web'
 
 // The app's own folder: the repository in development, app.asar when packaged.
 const APP_ROOT = fileURLToPath(new URL('../../', import.meta.url))
@@ -430,6 +430,10 @@ export function searchHelp (index, question, { context = '', maxBytes = MAX_DOCS
   const own = [...new Set(terms(String(question || '').slice(0, MAX_QUESTION_CHARS)))].slice(0, MAX_QUESTION_TERMS)
   if (!own.length) return []
   const named = own.some((w) => NAMES.has(w))
+  // A question about the person that names nothing of PeerSky's is theirs:
+  // "what's my cat's name?" matched "draw a cat" in AI Chat's docs, and AI
+  // Chat then left out the memory that answers it.
+  if (!named && asksAboutSelf(question)) return []
   const carried = named || !context
     ? []
     : [...new Set(terms(String(context).slice(0, MAX_QUESTION_CHARS)))].filter((w) => NAMES.has(w))

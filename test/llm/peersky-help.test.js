@@ -435,6 +435,13 @@ describe('PeerSky help in AI Chat: the help\'s steps', function () {
       'how do I make a group chat on WhatsApp', 'how do i treat a burn on my hand', 'what is the weather in Paris today?',
       'what is the latest news about the Mars mission?'
     ]) expect(await labels(question), question).to.deep.equal([])
+    // A question about the person is theirs, whatever words of the docs it
+    // has ("draw a cat in the snow"); one that names an app is the app's.
+    for (const question of ["what's my cat's name?", 'what is my cat called?', 'who is my sister?']) {
+      expect(await labels(question), question).to.deep.equal([])
+      expect(await asksAboutPeersky(chat(question), { root: ROOT }), question).to.equal(false)
+    }
+    expect((await labels('what is my name in PeerChat?')).length).to.be.above(0)
     expect(await asksAboutPeersky(chat('search the web for how to make a group in peerchat'), { root: ROOT })).to.equal(false)
     expect(DOCS_INTRO).to.include('offer to search the web')
     expect(DOCS_INTRO).to.include('Never answer with other apps or projects that have the same name.')

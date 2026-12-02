@@ -481,6 +481,11 @@ describe('AI Chat: a question about the person is answered from what they said o
     expect(saidOfSelf(said, "What is my dog's name?")).to.deep.equal([])
     expect(saidOfSelf(said, 'Where do I live?')).to.deep.equal([])
     expect(saidOfSelf(said, 'What am I allergic to?')).to.deep.equal([])
+    // Nor one that names a thing never spoken of here: another device may
+    // have it, and the model reads theirs too. Listed, the dog was the answer.
+    expect(saidOfSelf(said, "What is my cat's name?")).to.deep.equal([])
+    expect(saidOfSelf(said, 'Who is my sister?')).to.deep.equal([])
+    expect(saidOfSelf(said, 'What is my name?')).to.have.length(3)
     // Nor any other question, nor with nothing said.
     expect(saidOfSelf(said, 'Plan a hiking trip near Pune.')).to.deep.equal([])
     expect(saidOfSelf(said.slice(6), 'What do you know about me?')).to.deep.equal([])
