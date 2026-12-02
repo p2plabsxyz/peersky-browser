@@ -22,7 +22,8 @@ It is laid out as Link Device on the phone, so the two read the same:
   link as a QR code, Copy link, the six characters both screens show, how long
   the link works, and Stop sending, which stops serving it at once
   (`backup-identity-stop`). Copy code instead marks the first step done, as
-  scanning does. A code or link given in the wrong tab asks first ("Looks like
+  scanning does, and it stays done while that code works (an hour), the
+  dialog closed and opened again; clicking it shows the code again. A code or link given in the wrong tab asks first ("Looks like
   you want to send from this device") and switches only on Switch. One that
   is neither, `hyper://abcd` say, is turned down at its field with "This link
   is not valid." (or "This code is not valid."), as it is typed and on Enter,

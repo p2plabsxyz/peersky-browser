@@ -208,6 +208,8 @@
     .ld-steps-aside { font-size: 0.8rem; color: var(--settings-text-secondary); display: inline-flex; gap: 6px; align-items: center; }
     .ld-steps-body { margin-top: 8px; }
     .ld-steps-item:not([data-state="current"]) .ld-steps-body { display: none; }
+    .ld-steps-item[data-state="done"][data-open] .ld-steps-body { display: block; }
+    .ld-steps-head[role="button"] { cursor: pointer; }
     .ld-steps-body > .ld-note:last-child { margin-bottom: 0; }
     .ld-done { padding: 8px 0 4px; text-align: center; }
     .ld-dialog .ld-done-icon { display: block; margin: 4px auto 10px; color: var(--ld-done); }

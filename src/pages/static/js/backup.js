@@ -312,10 +312,13 @@ const sync = {
   direction: 'receive',
   pairing: null, // { code, expiresAt }
   pairingRenewed: false,
-  // Receive here moves to its second step once the person goes to scan or
-  // paste what the other device shows: this computer cannot see the other
-  // device take its code.
+  // Receive here moves to its second step once the person copies the code or
+  // goes to scan or paste what the other device shows: this computer cannot
+  // see the other device take its code.
   receiveStep: 1,
+  // That code, so its step stays done while it works, the window closed and
+  // opened again.
+  pairingTaken: '',
   target: '', // the other device's pairing code, to send to
   packing: false,
   sending: null, // { address, code, expiresAt, toPhone, saysTook, included, sent }
@@ -419,7 +422,38 @@ function renderSync () {
   show('ld-send-working', sync.packing)
   renderSending()
   renderLives()
+  renderCodeStep()
 }
+
+// The code stays while it works: its step, done, opens again with a click to
+// copy it or show it to scan, until the other device's link is in.
+const codeStep = $('ld-receive-steps').querySelector('[data-step="1"]')
+const codeStepHead = codeStep.querySelector('.ld-steps-head')
+
+function renderCodeStep () {
+  const reopens = sync.direction === 'receive' && receiveStep() === 2
+  if (!reopens) codeStep.removeAttribute('data-open')
+  if (reopens) {
+    codeStepHead.setAttribute('role', 'button')
+    codeStepHead.setAttribute('tabindex', '0')
+    codeStepHead.setAttribute('aria-expanded', String(codeStep.hasAttribute('data-open')))
+  } else {
+    for (const name of ['role', 'tabindex', 'aria-expanded']) codeStepHead.removeAttribute(name)
+  }
+}
+
+function toggleCodeStep () {
+  if (codeStepHead.getAttribute('role') !== 'button') return
+  codeStep.toggleAttribute('data-open')
+  renderCodeStep()
+}
+
+codeStepHead.addEventListener('click', toggleCodeStep)
+codeStepHead.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  toggleCodeStep()
+})
 
 function renderSending () {
   const current = sync.sending
@@ -489,7 +523,12 @@ $('ld-tab-send').addEventListener('click', () => setDirection('send'))
 function toReceiveStepTwo () {
   if (sync.direction !== 'receive' || sync.receiveStep !== 1) return
   sync.receiveStep = 2
+  sync.pairingTaken = sync.pairing?.code || ''
   renderSync()
+}
+
+function codeStillTaken () {
+  return Boolean(sync.pairing) && sync.pairingTaken === sync.pairing.code && Date.now() <= sync.pairing.expiresAt
 }
 
 $('ld-receive-input').addEventListener('focus', toReceiveStepTwo)
@@ -541,6 +580,7 @@ async function takeCode (text) {
     if (sync.direction !== 'receive' && !await askSwitch('receive')) return
     clearCodeFields()
     sync.receiveStep = 2
+    sync.pairingTaken = sync.pairing?.code || ''
     setDirection('receive')
     receive(value)
     return
@@ -888,7 +928,7 @@ $('ld-sync-open').addEventListener('click', () => {
     sync.done = null
     sync.direction = 'receive'
   }
-  if (!sync.sending && !sync.working && !sync.incoming) sync.receiveStep = 1
+  if (!sync.sending && !sync.working && !sync.incoming) sync.receiveStep = codeStillTaken() ? 2 : 1
   if (!sync.pairing || Date.now() > sync.pairing.expiresAt) {
     $('ld-pairing-qr').hidden = true
     $('ld-pairing-loading').hidden = false

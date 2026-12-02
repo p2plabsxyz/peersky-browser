@@ -72,6 +72,32 @@ describe('Link Device steps', function () {
     expect(page).to.contain('sync.receiveStep = 1\n    loadPairing(true)')
   })
 
+  // He copied the code, went back and came again, and the first step was to
+  // do once more though the code was the same.
+  it('keeps the first step done while its code works, and opens it again with a click', async function () {
+    const page = await read('pages/static/js/backup.js')
+    const step = page.slice(page.indexOf('function toReceiveStepTwo'), page.indexOf("$('ld-receive-input').addEventListener('focus'"))
+    expect(step).to.contain("sync.receiveStep = 2\n  sync.pairingTaken = sync.pairing?.code || ''")
+    expect(step).to.contain('return Boolean(sync.pairing) && sync.pairingTaken === sync.pairing.code && Date.now() <= sync.pairing.expiresAt')
+    const open = page.slice(page.indexOf("$('ld-sync-open').addEventListener"), page.indexOf('function closeSync'))
+    expect(open).to.contain('if (!sync.sending && !sync.working && !sync.incoming) sync.receiveStep = codeStillTaken() ? 2 : 1')
+    // A link pasted or scanned is the code having gone too.
+    const take = page.slice(page.indexOf('async function takeCode'), page.indexOf('async function checkTyped'))
+    expect(take).to.contain("sync.receiveStep = 2\n    sync.pairingTaken = sync.pairing?.code || ''")
+
+    // Done and waiting for the other device's link, the first step is a
+    // button that shows its code again, and hides it.
+    const code = page.slice(page.indexOf('function renderCodeStep'), page.indexOf('function renderSending'))
+    expect(code).to.contain("const reopens = sync.direction === 'receive' && receiveStep() === 2")
+    expect(code).to.contain("if (!reopens) codeStep.removeAttribute('data-open')")
+    expect(code).to.contain("codeStepHead.setAttribute('aria-expanded', String(codeStep.hasAttribute('data-open')))")
+    expect(code).to.contain("codeStep.toggleAttribute('data-open')")
+    expect(code).to.contain("if (event.key !== 'Enter' && event.key !== ' ') return")
+    expect(page).to.contain('  renderLives()\n  renderCodeStep()\n}')
+    const html = await read('pages/backup.html')
+    expect(html).to.contain('.ld-steps-item[data-state="done"][data-open] .ld-steps-body { display: block; }')
+  })
+
   // A pairing code in Receive here switched to Send from here without a word.
   it('asks before switching when a code or link is for the other way', async function () {
     const html = await read('pages/backup.html')
