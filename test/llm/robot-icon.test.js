@@ -50,3 +50,26 @@ describe("PeerSky's robot", function () {
     expect(source('p2p/peerpad/styles.css')).to.include(`--icon-robot: ${SHARED};`)
   })
 })
+
+describe('the Local AI bar on the home page', function () {
+  const css = source('theme/home.css')
+  const rule = (selector) => {
+    const start = css.indexOf(`\n${selector} {`)
+    expect(start, selector).to.be.greaterThan(-1)
+    return css.slice(start, css.indexOf('\n}', start))
+  }
+
+  it('sits on a soft shadow all round it, in every theme', function () {
+    expect(rule('.ai-home-bar')).to.include('box-shadow: var(--ai-bar-shadow);')
+    expect(rule('.ai-home-bar')).to.include('--ai-bar-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 4px 36px rgba(0, 0, 0, 0.6);')
+    expect(css).to.include('--ai-bar-shadow: 0 2px 6px rgba(31, 42, 68, 0.2), 0 4px 36px rgba(31, 42, 68, 0.4);')
+  })
+
+  it('is the one thing in the middle of the page, so it is centred to the pixel', function () {
+    expect(rule('.home-background')).to.match(/display: flex;\s+align-items: center;\s+justify-content: center;/)
+    expect(rule('ai-home-bar')).not.to.match(/margin|left:|right:|transform|position/)
+    // Everything else on the page sits on top, out of the bar's row.
+    expect(rule('.peerbar')).to.match(/position: absolute;[\s\S]*left: 50%;\s+transform: translateX\(-50%\);/)
+    expect(rule('.top-right-controls')).to.include('position: absolute;')
+  })
+})

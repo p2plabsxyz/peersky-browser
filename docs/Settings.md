@@ -102,7 +102,7 @@ Each section is built using simple HTML blocks styled with internal and theme-pr
 
 ### Local AI bar
 
-The home page's search bar for AI Chat, as on the phone's home screen: a question typed there opens AI Chat in the same tab, which asks it in a new chat with web search on, or, with no model yet, leaves it in the message box. The robot at its start opens AI Chat with nothing asked.
+The home page's search bar for AI Chat, as on the phone's home screen: a question typed there opens AI Chat in the same tab, which asks it in a new chat with web search on, or, with no model yet, leaves it in the message box. The robot at its start opens AI Chat with nothing asked. The bar sits in the middle of the page on a soft shadow that reads over any wallpaper.
 
 The robot is PeerSky's own, drawn for it in one colour that follows the text: `src/pages/static/assets/svg/robot.svg`. Settings > AI / LLMs and the Local AI buttons of P2PMD and PeerPad draw that one file.
 

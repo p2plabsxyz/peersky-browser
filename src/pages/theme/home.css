@@ -57,9 +57,10 @@ body.wallpaper-drawn::before {
   z-index: 1;
 }
 
-/* The Local AI bar, as on the phone's home screen: a light bar lifted by a
-   soft shadow, with no line around it, a step lighter than the page on a dark
-   theme. Wider here, with the window. */
+/* The Local AI bar, as on the phone's home screen: a light bar with no line
+   around it, a step lighter than the page on a dark theme, on a soft shadow
+   that spreads evenly round it so it reads over any wallpaper and sits in the
+   middle of the page, not a little low. Wider here, with the window. */
 ai-home-bar {
   display: block;
   width: min(760px, calc(100vw - 48px));
@@ -72,7 +73,7 @@ ai-home-bar[hidden] {
 
 .ai-home-bar {
   --ai-bar-background: #323236;
-  --ai-bar-shadow: rgba(0, 0, 0, 0.4);
+  --ai-bar-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 4px 36px rgba(0, 0, 0, 0.6);
   --ai-bar-text: #ffffff;
   --ai-bar-muted: #9ca3af;
   box-sizing: border-box;
@@ -84,7 +85,7 @@ ai-home-bar[hidden] {
   padding: 0 8px 0 16px;
   border-radius: 28px;
   background: var(--ai-bar-background);
-  box-shadow: 0 4px 12px var(--ai-bar-shadow);
+  box-shadow: var(--ai-bar-shadow);
   color: var(--ai-bar-text);
   font-family: system-ui, -apple-system, sans-serif;
 }
@@ -95,7 +96,7 @@ ai-home-bar[hidden] {
 [data-theme="yellow"] .ai-home-bar,
 [data-theme="violet"] .ai-home-bar {
   --ai-bar-background: #ffffff;
-  --ai-bar-shadow: rgba(31, 42, 68, 0.12);
+  --ai-bar-shadow: 0 2px 6px rgba(31, 42, 68, 0.2), 0 4px 36px rgba(31, 42, 68, 0.4);
   --ai-bar-text: #1f2a44;
   --ai-bar-muted: #687086;
 }
