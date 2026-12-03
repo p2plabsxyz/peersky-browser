@@ -4,7 +4,7 @@ import http from 'node:http'
 import esmock from 'esmock'
 import { EventEmitter } from 'node:events'
 import {
-  MAX_SITE_BYTES, MAX_SITE_FILES, PREVIEW_CSP, PREVIEW_SANDBOX, RUN_SANDBOX, SITE_RULES, asksForSite, cleanSite, siteDocument, siteFolder, siteHasScripts, siteOf, sitePath, siteRecord
+  MAX_SITE_BYTES, MAX_SITE_FILES, PREVIEW_CSP, PREVIEW_SANDBOX, RUN_SANDBOX, SITE_RULES, asksForSite, cleanSite, siteDocument, siteFolder, siteHasScripts, siteOf, sitePath, sitePublishFolder, siteRecord
 } from '../../src/pages/p2p/ai-chat/site.js'
 
 const fence = (lang, text) => '```' + lang + '\n' + text + '\n```'
@@ -100,6 +100,17 @@ describe('AI Chat: a site in an answer', function () {
     expect(siteFolder('दैनिक सुविचार')).to.equal(siteFolder('दैनिक सुविचार'))
     expect(siteFolder('दैनिक सुविचार')).to.not.equal(siteFolder('आजचा सुविचार'))
     expect(siteFolder('')).to.equal('site')
+  })
+
+  // Published again with the same title, a site went to the same folder:
+  // its first link showed the second site, with the first one's other files.
+  it('publishes to Hyper in a folder of its own each time, by the title and the time', function () {
+    expect(sitePublishFolder('Daily Positive Suvichar!', 1764000000000)).to.equal('daily-positive-suvichar-' + (1764000000000).toString(36))
+    expect(sitePublishFolder('Bakery', 1)).to.not.equal(sitePublishFolder('Bakery', 2))
+    // A folder the upload takes (peerpad/share.js publish).
+    for (const title of ['x'.repeat(200), 'दैनिक सुविचार', '']) expect(sitePublishFolder(title)).to.match(/^[a-z0-9][a-z0-9-]{0,79}$/)
+    const card = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/site-card.js', import.meta.url), 'utf8')
+    expect(card).to.include("const folder = via === 'hyper' ? sitePublishFolder(named) : siteFolder(named || sitePageTitle(site));")
   })
 
   it('tells the model how to write a site only when one is asked for', function () {
