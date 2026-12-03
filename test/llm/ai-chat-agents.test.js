@@ -8,7 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_AGENTS, AGENT_STYLES, agentTools } from '@p2plabs/peer-llm/agent'
 import {
-  STARTING, STYLES, SWITCHES, WORDS, ago, askWords, blankAgent, canChange, deniedNote, draftKey, knowsLabel, linkOf, mayDo, memoryFromText, mergeSteps, modelLabel, modelNote, newChatDraft, saveProblem, short, sideChats, stepLine
+  STARTING, STYLES, SWITCHES, WORDS, ago, askWords, blankAgent, canChange, deniedNote, draftKey, knowsLabel, linkOf, mayDo, memoryFromText, mergeSteps, modelLabel, modelNote, newChatDraft, saveProblem, short, sideChats, stepLine, withStarter
 } from '../../src/pages/p2p/ai-chat/agents.js'
 import { isChatId } from '../../src/llm/chat-store.js'
 
@@ -273,6 +273,20 @@ describe('AI Chat: agents in words', function () {
     const send = body(ui, 'async function send(')
     expect(send).to.include("if (typeof given !== 'string') {\n    promptBox.value = '';\n    promptSize.set(false);\n    store.setDraft(draftKey(fresh, chatId), '');\n  }")
     expect(send).to.include('const key = draftKey(fresh, chatId);\n        if (!store.draft(key)) store.setDraft(key, text);')
+  })
+
+  // A click on a starter put it in place of what the person had typed.
+  it('keeps what the person typed when a starter is clicked: the starter first, then their words, as on the phone', function () {
+    expect(withStarter('', 'Find sources on')).to.equal('Find sources on ')
+    expect(withStarter(' ', 'What changed this week?')).to.equal('What changed this week?')
+    expect(withStarter('mesh networks', 'Find sources on')).to.equal('Find sources on mesh networks')
+    expect(withStarter('  mesh networks\nand LANs ', 'Find sources on')).to.equal('Find sources on mesh networks\nand LANs')
+    // Clicked again, or typed after it: nothing is doubled.
+    expect(withStarter('Find sources on mesh networks', 'Find sources on')).to.equal('Find sources on mesh networks')
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    const welcome = body(ui, 'function welcome(')
+    expect(welcome).to.include('promptBox.value = withStarter(promptBox.value, starter);')
+    expect(welcome).to.include('keepDraft();')
   })
 
   // An agent's new chat gets a new id each time PeerSky starts: what was
