@@ -99,8 +99,13 @@ runs lets go of the memory it holds there. That device can still use this
 one. Prefer: the device is picked first whenever it can run the request
 about as fast as the others (at most a quarter slower per token), even when
 another device has the model loaded already; it never wins over a much
-faster device, and never runs what it has no room for. Of your other
-devices that make pictures, a preferred one is asked first. When the only devices with a
+faster device, and never runs what it has no room for. A device's speed
+counts from its first token, not the wait for its model to load. Of your
+other devices that make pictures, a preferred one is asked first.
+Prefer and Never use are the only ways to steer where an answer runs: a
+model menu names every place a model is ("This computer and Mac mini"),
+never one it will run on, and the line under the answer says where it
+ran. When the only devices with a
 model are set to Never use, AI Chat and the Model row say so, such as
 "Studio has a model, but you set it to Never use." The choice is kept on
 this computer only, in `state/marks.json`, and is never sent to any

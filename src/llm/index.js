@@ -459,7 +459,7 @@ ipcMain.handle('llm-models', async (event) => {
     const models = kept.map((m, i) => ({
       id: m.id,
       name: String(names[i] || m.alias || m.name || 'Model').slice(0, 200),
-      where: m.local ? 'This computer' : modelPlace(m.peers),
+      where: modelPlace(m.peers, m.local === true),
       local: m.local === true,
       vision: m.vision === true,
       bytes: Number.isFinite(m.bytes) ? m.bytes : 0
@@ -472,11 +472,16 @@ ipcMain.handle('llm-models', async (event) => {
   }
 })
 
-// Where a model on other devices is: "Studio", "Studio and 2 more", "the
-// public mesh". Settings words it the same (ai-mesh-settings.js modelPlace).
-function modelPlace (peers) {
+// Where a model is: every place, this computer first ("This computer and
+// Mac mini", "This computer and 2 more"), so a menu never promises one.
+// Where an answer runs is the mesh's to pick, steered only by Prefer and
+// Never use, and the line under the answer says it. On other devices alone:
+// "Studio", "Studio and 2 more", "the public mesh", as Settings words it
+// (ai-mesh-settings.js modelPlace).
+function modelPlace (peers, here = false) {
   const list = Array.isArray(peers) ? peers.filter(Boolean) : []
   const named = list.filter((p) => p.scope === 'private' && typeof p.name === 'string' && p.name.trim()).map((p) => p.name.trim().slice(0, 64))
+  if (here) return named.length === 0 ? 'This computer' : named.length === 1 ? `This computer and ${named[0]}` : `This computer and ${named.length} more`
   if (named.length === 0) return list.some((p) => p.scope === 'public') ? 'the public mesh' : 'another device'
   return named.length === 1 ? named[0] : `${named[0]} and ${named.length - 1} more`
 }

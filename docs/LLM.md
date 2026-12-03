@@ -513,7 +513,8 @@ long file read in part says "(cut short)" in its heading, for the model
 too.
 
 The model menu at the bottom left of the message box lists Automatic, then
-each model with where it is, and marks the ones that read pictures. AI Chat
+each model with every place it is ("This computer and Mac mini"), never a
+promise of where it runs, and marks the ones that read pictures. AI Chat
 keeps the choice in localStorage (`peersky:model:ai-chat`) and sends it with
 each request as `model`. When that model is on none of the person's devices,
 Automatic answers and the page says so. With another server than the

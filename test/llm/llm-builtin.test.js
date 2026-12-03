@@ -58,7 +58,8 @@ function fakeMesh () {
     },
     list: [
       { id: 'b'.repeat(64), name: 'Gemma 4 26B', alias: '', bytes: 14e9, local: false, vision: true, peers: [{ name: 'Studio', scope: 'private' }] },
-      { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B', alias: '', bytes: 5e8, local: true, vision: false, peers: [] },
+      // Here, and on Mac mini too.
+      { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B', alias: '', bytes: 5e8, local: true, vision: false, peers: [{ name: 'Mac mini', scope: 'private' }] },
       // A computer sends its file's name.
       { id: 'c'.repeat(64), name: 'gpt-oss-20b-MXFP4', alias: '', bytes: 12e9, local: false, vision: false, peers: [{ name: 'Rack', scope: 'public' }] }
     ],
@@ -656,15 +657,27 @@ describe('window.llm on the built-in engine', function () {
   })
 
   it('lists the models for the model menu in PeerSky\'s own apps, this computer\'s first, and none to other pages', async function () {
-    const { handlers, env } = await loadLLM({ llm: { builtinModel: 'b'.repeat(64) } })
+    const { handlers, env, mesh } = await loadLLM({ llm: { builtinModel: 'b'.repeat(64) } })
     const out = await handlers['llm-models'](pageEvent(OWN))
     expect(out.builtin).to.equal(true)
     expect(out.selected).to.equal('b'.repeat(64))
     expect(out.models.map((m) => [m.name, m.where, m.local, m.vision])).to.deep.equal([
-      ['Qwen3.5 0.8B', 'This computer', true, false],
+      ['Qwen3.5 0.8B', 'This computer and Mac mini', true, false],
       ['Gemma 4 26B', 'Studio', false, true],
       ['gpt oss 20b', 'the public mesh', false, false]
     ])
+    // Every place a model is, this computer first: the menu promises none.
+    const places = (local, peers) => {
+      mesh.list = [{ id: 'd'.repeat(64), name: 'Qwen3.5 4B', alias: '', bytes: 3e9, local, vision: false, peers }]
+      return handlers['llm-models'](pageEvent(OWN)).then((list) => list.models[0].where)
+    }
+    const studio = { name: 'Studio', scope: 'private' }
+    const mini = { name: 'Mac mini', scope: 'private' }
+    const stranger = { name: 'Rack', scope: 'public' }
+    expect(await places(true, [])).to.equal('This computer')
+    expect(await places(true, [stranger])).to.equal('This computer')
+    expect(await places(true, [studio, mini])).to.equal('This computer and 2 more')
+    expect(await places(false, [studio, mini, stranger])).to.equal('Studio and 1 more')
     for (const url of [SITE, 'peersky://myapps/notes/', 'file:///tmp/a.html']) {
       expect(await handlers['llm-models'](pageEvent(url)), url).to.deep.equal({ builtin: true, selected: '', models: [] })
     }
