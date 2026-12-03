@@ -738,29 +738,49 @@ body {
   margin-left: 4px;
 }
 
-
-/* Responsive Design - Simplified */
+/* Responsive Design - Simplified. The sections go in a row above the page,
+   so each one can still be reached. */
 @media (max-width: 749px) {
+  .settings-layout {
+    flex-direction: column;
+  }
+
   .settings-sidebar {
+    width: auto;
+    height: auto;
+    position: static;
+    border-right: none;
+    border-bottom: 1px solid var(--settings-border);
+  }
+
+  .sidebar-header {
     display: none;
+  }
+
+  .sidebar-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .settings-sidebar .nav-item {
+    width: auto;
+    min-height: 0;
+    padding: 0.35rem 0.5rem;
+  }
+
+  .settings-sidebar .nav-icon {
+    display: none !important;
   }
 
   .settings-content {
     padding: 1.5rem;
     margin-left: 0;
     width: 100%;
-  }
-}
-
-/* Minimum usable width - prevent layout from becoming too cramped */
-@media (max-width: 600px) {
-  .settings-content {
-    min-width: 600px;
-    overflow-x: auto;
-  }
-
-  .settings-wrapper {
-    overflow-x: auto;
+    height: auto;
+    flex: 1;
+    min-height: 0;
   }
 }
 
@@ -2023,4 +2043,50 @@ html[data-theme="light"] .archive-hash {
 /* A row that cannot work on this computer says so in the error color. */
 .aim-media-line.aim-media-problem {
   color: var(--settings-danger-color);
+}
+
+/* A narrow window, or a tab split in two: the page keeps to the width it
+   has, as nothing here scrolls sideways (the scroll bars are hidden). A
+   control that does not fit beside its label goes under it. Last in the
+   file, so these win over the rules above. */
+@media (max-width: 600px) {
+  .settings-content {
+    padding: 1rem;
+  }
+
+  .setting-row {
+    flex-wrap: wrap;
+    gap: 10px 1rem;
+  }
+
+  .setting-control,
+  #llm-config .setting-control {
+    margin-left: 0;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* A field, or a model's select and Get models, takes a line of its own
+     under its label. A switch stays beside it. */
+  #llm-config .setting-row:not(.aim-toggle-row) > .setting-control:not(.aim-fixed),
+  .setting-row.aim-wrap-row > .setting-control {
+    flex-basis: 100%;
+  }
+
+  /* A mesh's or a device's buttons go under its name, not over it. */
+  .aim-item {
+    flex-wrap: wrap;
+  }
+
+  .aim-item-text {
+    flex-basis: 12rem;
+  }
+
+  .aim-actions,
+  .archive-filter-bar,
+  .archive-filter-bar .filter-actions {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+    min-width: 0;
+  }
 }

@@ -391,6 +391,37 @@ describe('Settings: the line that says a setting was saved', function () {
   })
 })
 
+// Under 750px the sections were hidden, and under 600px the page kept a
+// floor of 600px with its scroll bars hidden, so its right side was cut off.
+describe('Settings: a narrow window', function () {
+  it('fits a narrow window or a split tab: nothing sticks out sideways, and every section stays in reach', function () {
+    const css = read('theme/settings.css')
+    // The body of an @media block, by its braces.
+    const media = (query) => {
+      const at = css.indexOf(`@media (${query}) {`)
+      expect(at, query).to.be.above(-1)
+      let depth = 0
+      for (let i = css.indexOf('{', at); i < css.length; i++) {
+        if (css[i] === '{') depth++
+        else if (css[i] === '}' && --depth === 0) return { body: css.slice(at, i + 1), end: i + 1 }
+      }
+      return { body: '', end: -1 }
+    }
+    // A floor of 600px cut the page off, with the scroll bars hidden.
+    expect(css).to.not.match(/min-width: 600px/)
+    const narrow = media('max-width: 600px')
+    expect(narrow.body).to.match(/\.setting-row \{\s*flex-wrap: wrap;/)
+    expect(narrow.body).to.match(/\.setting-control,\s*#llm-config \.setting-control \{\s*margin-left: 0;\s*min-width: 0;\s*max-width: 100%;/)
+    expect(narrow.body).to.match(/\.aim-item \{\s*flex-wrap: wrap;/)
+    // Last in the file, so it wins over the rules it changes.
+    expect(css.slice(narrow.end).trim()).to.equal('')
+    // Under 750px the sections were hidden with no other way to them.
+    const small = media('max-width: 749px')
+    expect(small.body).to.not.match(/\.settings-sidebar \{\s*display: none;/)
+    expect(small.body).to.match(/\.sidebar-nav \{\s*flex-direction: row;\s*flex-wrap: wrap;/)
+  })
+})
+
 describe('Settings, AI: models', function () {
   const local = { id: 'a'.repeat(64), name: 'Qwen3-1.7B-Q4_K_M', alias: 'qwen3-1.7b:q4_k_m', bytes: 1282439264, quant: 'Q4_K_M', local: true, peers: [] }
   const second = { id: 'b'.repeat(64), name: 'gemma-4-E2B-it-Q4_0', alias: 'gemma-4-e2b-it:q4_0', bytes: 2841481184, quant: 'Q4_0', local: true, peers: [] }
