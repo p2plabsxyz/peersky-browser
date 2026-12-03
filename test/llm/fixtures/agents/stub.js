@@ -74,19 +74,45 @@ export function stubMesh (script, { route = { agent: true, local: true, executor
   return { chat, requests }
 }
 
-/** The person's notes, and an app's four functions over them. */
-export function notebook (start = {}) {
+/**
+ * The person's notes, and an app's functions over them. made: the names of
+ * notes in `start` an agent made. A note the functions make is one an agent
+ * made too; mine(name, text) puts one of the person's in its place, as when
+ * they delete the agent's note and make their own with that name.
+ */
+export function notebook (start = {}, { made = [] } = {}) {
   const notes = new Map(Object.entries(start))
   const find = (name) => [...notes.keys()].find((k) => k.toLowerCase() === String(name).toLowerCase())
   const log = []
+  // Which note each name is now, and which of those an agent made.
+  const ids = new Map()
+  const agents = new Set()
+  let next = 0
+  const fresh = (name, byAgent) => {
+    ids.set(name, ++next)
+    if (byAgent) agents.add(next)
+  }
+  for (const name of notes.keys()) fresh(name, made.includes(name))
+  const set = (name, text) => {
+    const k = find(name)
+    if (!k) fresh(name, true)
+    notes.set(k || name, text)
+  }
   return {
     notes,
     log,
+    mine (name, text) {
+      const k = find(name)
+      if (k) notes.delete(k)
+      notes.set(name, text)
+      fresh(name, false)
+    },
     api: {
       list: async () => [...notes.keys()].map((name) => ({ name })),
       read: async (name) => { const k = find(name); return k ? { name: k, text: notes.get(k) } : null },
-      write: async (name, text) => { log.push(['write', name, text]); notes.set(find(name) || name, text) },
-      append: async (name, text) => { log.push(['append', name, text]); const k = find(name) || name; notes.set(k, notes.get(k) ? `${notes.get(k)}\n${text}` : text) }
+      write: async (name, text) => { log.push(['write', name, text]); set(name, text) },
+      append: async (name, text) => { log.push(['append', name, text]); const k = find(name); set(name, k && notes.get(k) ? `${notes.get(k)}\n${text}` : text) },
+      made: async (name) => { const k = find(name); return !!k && agents.has(ids.get(k)) }
     }
   }
 }

@@ -406,8 +406,11 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
         tools,
         confirm,
         // Asked again, every write asks again, also when it goes on later:
-        // what was allowed before is not done twice on its own.
-        mayRunUnasked: (tool, args, preview) => !tail && !askedAgain(state) && ownNotesRule(agent)(tool, args, preview),
+        // what was allowed before is not done twice on its own. A name in
+        // its list is not enough: the one note of that name must be one an
+        // agent made (notes.js made), never one of the person's that has
+        // the name now.
+        mayRunUnasked: async (tool, args, preview) => !tail && !askedAgain(state) && ownNotesRule(agent)(tool, args, preview) && (await notes?.made?.(preview.name)) === true,
         model: picked.model,
         local: picked.local === true,
         maxSteps: RUN_LIMITS.steps,

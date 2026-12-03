@@ -74,10 +74,13 @@ async function makeRuntime () {
   const [mesh, llm, hs, hyper, notesPage] = await Promise.all([
     import('../mesh.js'), import('../index.js'), import('../../protocols/hs-handler.js'), import('../../protocols/hyper-handler.js'), import('./notes-page.js')
   ])
-  const notes = createAgentNotes({ onPage: notesPage.onAgentNotesPage, openNote: hs.openNote })
+  const store = agentStore()
+  // The notes agents made are kept with the agents, by a hash of each key.
+  const madeNotes = { add: (hash) => store.noteMade(hash), has: (hash) => store.isNoteMade(hash) }
+  const notes = createAgentNotes({ onPage: notesPage.onAgentNotesPage, openNote: hs.openNote, madeNotes })
   const drives = createAgentDrives({ listOwnDrives: hyper.listOwnDrives, listHyperdrive: hyper.listHyperdrive, readHyperdriveFile: hyper.readHyperdriveFile })
   const runner = createAgentRunner({
-    store: agentStore(),
+    store,
     chat: mesh.aiMeshAgentChat,
     pickModel: mesh.aiMeshAgentModel,
     web: llm.agentWeb,

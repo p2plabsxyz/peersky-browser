@@ -4,6 +4,7 @@
 // memory is its own, and Forget, Delete and Clear memory really remove.
 
 import { expect } from 'chai'
+import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import * as sealedFile from '../../src/backup/sealed-file.js'
@@ -198,7 +199,7 @@ describe('the agent store', function () {
     expect(Object.keys(index.agents)).to.deep.equal(['good'])
     expect(index.agents.good.chats).to.deep.equal({ c1: { at: 1, title: 't' } })
     expect(index.agents.good.files).to.deep.equal({})
-    expect(cleanIndex(null)).to.deep.equal({ v: 1, seeded: false, agents: {} })
+    expect(cleanIndex(null)).to.deep.equal({ v: 1, seeded: false, agents: {}, madeNotes: [] })
   })
 
   it('will not open with another computer\'s safe storage, and makes no new key over the old one', async function () {
@@ -219,6 +220,28 @@ describe('the agent store', function () {
     expect(await store.addOwnNote(a.id, 'Reading')).to.equal(true)
     expect((await createAgentStore(dir).get(a.id)).ownNotes).to.deep.equal(['Reading'])
     expect(await store.addOwnNote('nobody', 'Reading')).to.equal(false)
+  })
+
+  it('keeps the notes agents made by a hash of each one\'s key, the newest few hundred', async function () {
+    const hash = (n) => crypto.createHash('sha256').update(String(n)).digest('hex')
+    const store = createAgentStore(dir)
+    // Asking makes nothing on the disk.
+    expect(await store.isNoteMade(hash(1))).to.equal(false)
+    expect(fs.existsSync(path.join(dir, 'key.json'))).to.equal(false)
+    expect(await store.noteMade(hash(1))).to.equal(true)
+    expect(await store.noteMade(hash(1))).to.equal(true)
+    // Only a hash: never a note's key, which opens the note.
+    for (const bad of [`hs://s000${'a'.repeat(64)}`, hash(2).toUpperCase(), hash(2).slice(1), '', null, 5]) expect(await store.noteMade(bad)).to.equal(false)
+    // PeerSky restarts.
+    const again = createAgentStore(dir)
+    expect(await again.isNoteMade(hash(1))).to.equal(true)
+    expect(await again.isNoteMade(hash(2))).to.equal(false)
+    expect(await again.isNoteMade(`hs://s000${'a'.repeat(64)}`)).to.equal(false)
+    // A damaged index keeps the newest it can read, each once.
+    const many = Array.from({ length: LIMITS.madeNotes + 5 }, (_, n) => hash(n))
+    const index = cleanIndex({ madeNotes: [hash(0), 'not a hash', 7, ...many] })
+    expect(index.madeNotes).to.deep.equal(many.slice(-LIMITS.madeNotes))
+    expect(cleanIndex({ madeNotes: 'x' }).madeNotes).to.deep.equal([])
   })
 
   it('keeps the links a site in an answer was published to, through the saves of a run that started before', async function () {

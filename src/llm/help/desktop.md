@@ -177,7 +177,7 @@ To make one from a chat you already had: the three dots on that chat, then "Make
 
 ## AI Chat: an agent asks before it changes anything (Allow, Don't allow)
 
-When an agent wants to write a note or open a tab, or to search the web with words it has only from what PeerSky remembers about you, it stops and asks in the chat. The card shows the whole change: the note's name, whether it makes the note, adds to it or replaces it, and all of the text, or the whole address of the tab. Press "Allow" to let it, or "Don't allow" to say no. If you say no, the agent carries on without it. Going to another chat does not answer it: the ask waits, and that chat says "Waiting for you" in the list. Reading and other searches never ask. With "Don't ask for notes it made" on, in the editor under "Write your notes", it adds to notes it made itself without asking; anything else still asks.
+When an agent wants to write a note or open a tab, or to search the web with words it has only from what PeerSky remembers about you, it stops and asks in the chat. The card shows the whole change: the note's name, whether it makes the note, adds to it or replaces it, and all of the text, or the whole address of the tab. Press "Allow" to let it, or "Don't allow" to say no. If you say no, the agent carries on without it. Going to another chat does not answer it: the ask waits, and that chat says "Waiting for you" in the list. Reading and other searches never ask. With "Don't ask for notes it made" on, in the editor under "Write your notes", it adds to notes it made itself without asking; anything else still asks, a note of yours with the same name too.
 
 ## AI Chat: work in a folder on your computer (make, edit or remove files)
 

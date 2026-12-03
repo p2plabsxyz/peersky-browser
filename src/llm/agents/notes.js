@@ -18,7 +18,9 @@
 //   is closed: the other copy would win the next time it opens. The model
 //   is told to ask the person to open it first.
 // - A new note is a private P2PMD note, made here, with its name as its
-//   heading.
+//   heading. It is known after by its key, not its name: "Don't ask"
+//   covers only a note an agent made (made below), never one of the
+//   person's that has the name now.
 //
 // Nothing here asks the person: the tools ask before any write gets here
 // (the SDK's runAgent), with the note's name and the whole text.
@@ -29,6 +31,14 @@ import { AgentError } from '@p2plabs/peer-llm/agent'
 const DOC_TIMEOUT = 5000
 // What an agent's write may leave in a note, as P2PMD's notes-agent.js has it.
 export const MAX_NOTE_TEXT = 2 * 1024 * 1024
+
+/**
+ * What a note an agent made is known by: a hash of its key, never the key,
+ * which opens the note. The phone keeps the same (backend/ai/agent-notes.mjs).
+ */
+export function madeNoteHash (key) {
+  return crypto.createHash('sha256').update(`peersky-agent-note:${String(key).trim()}`).digest('hex')
+}
 
 function newNoteKey () {
   // As Holesail makes a private note's key: 32 random bytes, in hex.
@@ -50,8 +60,11 @@ function within (ms, signal) {
  * @param {typeof fetch} [deps.fetchImpl]
  * @param {() => string} [deps.author] Who a change to an open note is from,
  *   in its activity list.
+ * @param {{ add: (hash: string) => Promise<unknown>, has: (hash: string) => Promise<boolean> }} [deps.madeNotes]
+ *   The notes agents made, by madeNoteHash (store.js). Without it no note
+ *   counts as one an agent made.
  */
-export function createAgentNotes ({ onPage, openNote, fetchImpl = fetch, makeKey = newNoteKey, author = () => 'AI Chat agent' }) {
+export function createAgentNotes ({ onPage, openNote, fetchImpl = fetch, makeKey = newNoteKey, author = () => 'AI Chat agent', madeNotes = null }) {
   // An open note's text, from its own /doc: { port, hosts, text }, or with
   // text null when nobody answers there.
   async function live (key, signal) {
@@ -120,8 +133,13 @@ export function createAgentNotes ({ onPage, openNote, fetchImpl = fetch, makeKey
   // A new private note, its name as its heading. P2PMD makes it only when
   // it would be found again under that name.
   async function make (name, text) {
-    const made = await onPage('create', makeKey(), await onPage('named', name, text), name)
+    const key = makeKey()
+    const made = await onPage('create', key, await onPage('named', name, text), name)
     if (made !== true) throw new AgentError(`The note "${name}" could not be made. Its name needs letters or digits, and its text must fit a note`, 'ERR_NOTE')
+    // If this is not kept, adding to the note later asks first, as for any.
+    try {
+      await madeNotes?.add(madeNoteHash(key))
+    } catch {}
   }
 
   return {
@@ -144,6 +162,19 @@ export function createAgentNotes ({ onPage, openNote, fetchImpl = fetch, makeKey
     async read (name, { signal } = {}) {
       const note = await find(name, signal)
       return note ? { name: note.name, text: note.text } : null
+    },
+
+    /**
+     * Whether the one note of this name is one an agent made, by its key.
+     * One the person made, or renamed to it, is not, nor is a name two
+     * notes share.
+     */
+    async made (name) {
+      if (!madeNotes) return false
+      const found = await onPage('find', name)
+      const list = Array.isArray(found) ? found : []
+      if (list.length !== 1 || typeof list[0]?.key !== 'string') return false
+      return (await madeNotes.has(madeNoteHash(list[0].key))) === true
     },
 
     /** Makes the note, or replaces all of its text. Its name stays its heading. */

@@ -11,8 +11,10 @@ import { readLink } from '@p2plabs/peer-llm/web'
 import { AGAIN_NOTE, DENIED } from '@p2plabs/peer-llm/agent'
 import * as sealedFile from '../../src/backup/sealed-file.js'
 import { createAgentStore } from '../../src/llm/agents/store.js'
+import { createAgentNotes } from '../../src/llm/agents/notes.js'
 import { WORDS, canGoOn, createAgentRunner, memoryLine, settled } from '../../src/llm/agents/run.js'
 import { SITE, call, drain, fakeSafeStorage, fakeWeb, notebook, onDisk, stubMesh, tmp } from './fixtures/agents/stub.js'
+import { fakeP2pmd, noteKey } from './fixtures/agents/p2pmd.js'
 import { AGENT_SITE_RULES, SITE_MAX_TOKENS, SITE_RULES } from '../../src/pages/p2p/ai-chat/site.js'
 
 const { setSealerForTests } = sealedFile
@@ -592,9 +594,39 @@ describe('a message to an agent', function () {
     expect((await store.get(a.id)).ownNotes).to.deep.equal(['Reading'])
   })
 
+  it('"Don\'t ask" goes by the note itself: a note of the person\'s that takes the name of one it made asks', async function () {
+    const a = await store.save({ ...READING, ask: { writeNotes: 'own' } })
+    // P2PMD's own functions for agents, and the notes agents made kept as PeerSky keeps them.
+    const p2pmd = fakeP2pmd()
+    let n = 0
+    const madeNotes = { add: (hash) => store.noteMade(hash), has: (hash) => store.isNoteMade(hash) }
+    const book = { api: createAgentNotes({ onPage: p2pmd.onPage, openNote: () => null, makeKey: () => noteKey('xyz'[n++]), madeNotes }) }
+    const asks = []
+    const send = async (text, add) => {
+      const { runner } = world([call('append_note', { name: 'Reading', text: add }), 'ok'], { book })
+      await drain(runner.start({ agentId: a.id, chatId: 'chat1', text }), (event, run) => {
+        if (!event.ask) return
+        asks.push([text, event.ask.preview.mode])
+        runner.answer(run.id, event.ask.id, text === 'Start my list')
+      })
+    }
+    // It makes the note, asked, then adds to it without asking.
+    await send('Start my list', 'Dune')
+    await send('Add Hyperion', 'Hyperion')
+    expect(asks).to.deep.equal([['Start my list', 'create']])
+    expect(p2pmd.text(noteKey('x'))).to.equal('# Reading\n\nDune\nHyperion')
+    // The person renames it, and calls a note of their own Reading.
+    p2pmd.storage.setItem(`p2pmd-room-content-${noteKey('x')}`, '# Books\n\nDune\nHyperion')
+    p2pmd.add(noteKey('a'), '# Reading\n\nMy own list')
+    await send('Add Solaris', 'Solaris')
+    expect(asks).to.deep.equal([['Start my list', 'create'], ['Add Solaris', 'append']])
+    expect(p2pmd.text(noteKey('a'))).to.equal('# Reading\n\nMy own list')
+    expect((await store.get(a.id)).ownNotes).to.deep.equal(['Reading'])
+  })
+
   it('Retry asks again with what it found, the answer shown and a note, and every write asks again', async function () {
     const a = await store.save({ ...READING, ask: { writeNotes: 'own' }, ownNotes: ['Reading'] })
-    const book = notebook({ Reading: 'Dune' })
+    const book = notebook({ Reading: 'Dune' }, { made: ['Reading'] })
     const first = world([call('read_page', { url: `${SITE}/mesh` }), call('append_note', { name: 'Reading', text: 'Mesh' }), 'Added mesh.'], { book })
     await drain(first.runner.start({ agentId: a.id, chatId: 'chat1', text: `Add ${SITE}/mesh` }))
     // "Don't ask" on its own note: the first time it added without asking.

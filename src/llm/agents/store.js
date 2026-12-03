@@ -12,8 +12,10 @@ import { siteOf, siteRecord } from '../../pages/p2p/ai-chat/site.js'
 //
 // <userData>/ai-chat/agents/
 //   key.json                     the key, locked with safe storage
-//   index.bin                    the agents, the chats each one has, and
-//                                whether the starting agents were given
+//   index.bin                    the agents, the chats each one has,
+//                                whether the starting agents were given, and
+//                                the notes agents made, by a hash of each
+//                                note's key (notes.js madeNoteHash)
 //   chats/<chat id>.bin          a chat with an agent: what the page shows,
 //                                the model's own messages (with the tools'
 //                                turns) and the run to go on from
@@ -39,12 +41,16 @@ export const LIMITS = Object.freeze({
   // Files dropped on one agent, and the text kept of one.
   files: 16,
   fileChars: 512 * 1024,
-  fileName: 120
+  fileName: 120,
+  // Notes agents made that are known as theirs, the newest kept. An older
+  // one asks again before an agent adds to it.
+  madeNotes: 400
 })
 
 // As the SDK's normalizeAgent takes an id, in small letters.
 const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/
 const FILE_ID = /^[a-z0-9]{8,32}$/
+const NOTE_HASH = /^[0-9a-f]{64}$/
 const KEY_FILE = 'key.json'
 const INDEX_FILE = 'index.bin'
 
@@ -70,7 +76,7 @@ function plain (value) {
 }
 
 function emptyIndex () {
-  return { v: 1, seeded: false, agents: {} }
+  return { v: 1, seeded: false, agents: {}, madeNotes: [] }
 }
 
 // An agent as it is kept, or null: the SDK's one check, with the id.
@@ -104,6 +110,8 @@ export function cleanIndex (value) {
     }
     index.agents[id] = { agent, at: Number.isFinite(entry.at) ? entry.at : 0, chats, files }
   }
+  const made = Array.isArray(value.madeNotes) ? value.madeNotes.filter((hash) => typeof hash === 'string' && NOTE_HASH.test(hash)) : []
+  index.madeNotes = [...new Set(made)].slice(-LIMITS.madeNotes)
   return index
 }
 
@@ -374,6 +382,27 @@ export function createAgentStore (dir, { now = () => Date.now(), defaults = DEFA
       entry.agent = clean
       await saveIndex()
       return true
+    }),
+
+    /**
+     * A note an agent made, by a hash of its key (notes.js madeNoteHash):
+     * "Don't ask" covers it, and no other note that has its name.
+     */
+    noteMade: (hash) => inTurn(async () => {
+      if (typeof hash !== 'string' || !NOTE_HASH.test(hash)) return false
+      await load()
+      if (!index.madeNotes.includes(hash)) {
+        index.madeNotes = [...index.madeNotes, hash].slice(-LIMITS.madeNotes)
+        await saveIndex()
+      }
+      return true
+    }),
+
+    /** Whether an agent made the note with this hash. */
+    isNoteMade: (hash) => inTurn(async () => {
+      if (typeof hash !== 'string' || !NOTE_HASH.test(hash) || !(await made())) return false
+      await load()
+      return index.madeNotes.includes(hash)
     }),
 
     /** An agent with its chats, what it remembers, its files and saved runs. */

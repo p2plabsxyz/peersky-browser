@@ -854,7 +854,8 @@ waiting, and its chat says "Waiting for you" in the list; closing the tab,
 deleting the chat or turning AI off while it asks is a no. Nothing an agent read on a page, in a note or in a
 file can answer for you. With "Don't ask for notes it made", an agent adds
 to a note it made itself without asking, and the step says "Not asked"; a
-new note, any other note and replacing a note's text still ask. A page
+new note, any other note (one of yours with the same name too) and
+replacing a note's text still ask. A page
 address the agent put together itself, not one you or a page gave it, asks
 before it is read. A web search with words the agent has only from what it
 remembers, or from what PeerSky remembers about you, asks first too, with

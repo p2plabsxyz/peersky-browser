@@ -5,7 +5,7 @@
 // change that could be lost is refused, not made.
 
 import { expect } from 'chai'
-import { createAgentNotes } from '../../src/llm/agents/notes.js'
+import { createAgentNotes, madeNoteHash } from '../../src/llm/agents/notes.js'
 import { fakeP2pmd, noteKey } from './fixtures/agents/p2pmd.js'
 
 // Notes open on this computer: key -> { port, hosts, content }. Their /doc
@@ -142,6 +142,40 @@ describe('an agent\'s notes are the person\'s P2PMD notes', function () {
     live.open[noteKey('b')].down = true
     expect((await refused(notes.append('Theirs', 'z')))?.message).to.include('does not answer now')
     expect(p2pmd.text(noteKey('b'))).to.equal('# Theirs\n\ntwo\ny')
+  })
+
+  it('knows a note an agent made by its key, never by its name alone', async function () {
+    const p2pmd = fakeP2pmd({ a: '# Groceries\n\n- Milk' })
+    const kept = []
+    const madeNotes = { add: async (hash) => { kept.push(hash) }, has: async (hash) => kept.includes(hash) }
+    let n = 0
+    const notes = createAgentNotes({ onPage: p2pmd.onPage, openNote: openNotes().openNote, makeKey: () => noteKey('xyzw'[n++]), madeNotes })
+    await notes.append('Reading', 'Dune')
+    // Kept by a hash of its key: the key itself opens the note.
+    expect(kept).to.deep.equal([madeNoteHash(noteKey('x'))])
+    expect(kept[0]).to.match(/^[0-9a-f]{64}$/).and.not.include('x'.repeat(16))
+    expect(await notes.made('Reading')).to.equal(true)
+    expect(await notes.made(' READING ')).to.equal(true)
+    // The person's own note, even once an agent added to it, and a name no note has.
+    await notes.append('Groceries', '- Bread')
+    expect(await notes.made('Groceries')).to.equal(false)
+    expect(await notes.made('Plans')).to.equal(false)
+    // The person renames the agent's note and calls one of their own Reading.
+    p2pmd.storage.setItem(`p2pmd-room-content-${noteKey('x')}`, '# Books\n\nDune')
+    p2pmd.add(noteKey('b'), '# Reading\n\nmy own')
+    expect(await notes.made('Reading')).to.equal(false)
+    expect(await notes.made('Books')).to.equal(true)
+    // Or deletes it, and makes one again with its name.
+    for (const name of [`p2pmd-room-${noteKey('x')}`, `p2pmd-room-${noteKey('x').slice(5)}`, `p2pmd-room-content-${noteKey('x')}`]) p2pmd.storage.map.delete(name)
+    p2pmd.add(noteKey('c'), '# Books\n\nmine too')
+    expect(await notes.made('Books')).to.equal(false)
+    // Two notes of one name: neither, though one is the agent's.
+    await notes.write('Plans', 'Trip')
+    expect(await notes.made('Plans')).to.equal(true)
+    p2pmd.add(noteKey('d'), '# plans\n\nmine')
+    expect(await notes.made('Plans')).to.equal(false)
+    // With no list of the notes agents made, no note is one.
+    expect(await notesOver(p2pmd).made('Reading')).to.equal(false)
   })
 
   it('never makes a note under a name that cannot name one, or with more text than a note takes', async function () {
