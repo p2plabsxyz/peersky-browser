@@ -1001,7 +1001,15 @@ describe('Settings, AI: the mesh\'s devices', function () {
     const theme = read('theme/settings.css')
     expect(theme.startsWith("@import url('browser://theme/vars.css');\n@import url('browser://theme/style.css');\n@import url('browser://theme/ask.css');\n")).to.equal(true)
     expect(theme).to.not.include('.aim-dialog {')
-    expect(read('theme/ask.css')).to.include('.aim-dialog {')
+    const ask = read('theme/ask.css')
+    expect(ask).to.include('.aim-dialog {')
+    // On the P2P apps page too, a question with no text has no empty line
+    // under it, and the button with the focus has Settings' ring.
+    expect(theme).to.match(/\.aim-note:empty,[^{]*\{\s*display: none;/)
+    expect(ask).to.include(':where(#ai-ask .aim-note:empty) {\n  display: none;\n}')
+    const ring = 'outline: 2px solid var(--browser-theme-secondary-highlight);'
+    expect(read('theme/style.css')).to.include(`*:focus {\n  ${ring}\n}`)
+    expect(ask).to.include(`:where(#ai-ask .btn:focus) {\n  ${ring}\n}`)
     expect(read('extensions.html')).to.include('@import url("browser://theme/settings.css");')
     expect(read('p2p/index.html')).to.include('@import url("browser://theme/ask.css");')
 

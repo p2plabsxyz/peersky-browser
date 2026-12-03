@@ -56,6 +56,16 @@
   color: var(--settings-text-secondary);
 }
 
+/* A question with no more to say has no empty line under it. */
+:where(#ai-ask .aim-note:empty) {
+  display: none;
+}
+
+/* The ring around the button with the focus, as theme/style.css draws it. */
+:where(#ai-ask .btn:focus) {
+  outline: 2px solid var(--browser-theme-secondary-highlight);
+}
+
 :where(#ai-ask .btn) {
   padding: 0.5rem 0.875rem;
   border-radius: 4px;
