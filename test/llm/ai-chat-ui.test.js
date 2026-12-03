@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { AT_BOTTOM, followAfterScroll, followList, phaseAfter, scrollsUp, whenSent } from '../../src/pages/p2p/ai-chat/queue.js'
 import { chooseModel, menuEntries, readSaved, saveChoice, storageKey } from '../../src/pages/p2p/ai-chat/model-menu.js'
 import { ANSWER_NOW, ASK_FIRST, SLOW_AFTER, SLOW_LOADING_AFTER, SLOW_NOTE, SUGGESTIONS, WARM_FOR, answersAsk, asksFirst, pickSuggestions, slowAfter, trustLine } from '../../src/pages/p2p/ai-chat/start.js'
-import { AI_CHAT_WELCOME, NO_MODEL_ACTION, SETTINGS_URL, needsModel } from '../../src/pages/p2p/ai-chat/app-welcome.js'
+import { AI_CHAT_WELCOME, KEPT_QUESTION, NO_MODEL_ACTION, SETTINGS_URL, needsModel, welcomeKeepsQuestion } from '../../src/pages/p2p/ai-chat/app-welcome.js'
+import { showWelcome } from '../../src/pages/p2p/ai-chat/welcome.js'
 import { cleanRoute, devicesText, labelFor, modelName, splitText, waitText, waitsOnDevices, withServed } from '../../src/pages/p2p/ai-chat/route.js'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p')
@@ -237,6 +238,53 @@ describe('AI Chat: a note while no words have come yet', function () {
   })
 })
 
+// A document just big enough for welcome.js: elements with classes, text
+// and children, found by the classes of a selector's last part.
+function fakeDocument () {
+  const find = (root, selector) => {
+    const want = selector.trim().split(/\s+/).pop().replace(/:not\([^)]*\)/g, '').split('.').filter(Boolean)
+    for (const child of root.children) {
+      if (want.every((c) => child.className.split(/\s+/).includes(c))) return child
+      const deeper = find(child, selector)
+      if (deeper) return deeper
+    }
+    return null
+  }
+  const make = (tag) => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      children: [],
+      style: { setProperty () {} },
+      classList: { add: (c) => { node.className = `${node.className} ${c}`.trim() } },
+      setAttribute () {},
+      addEventListener () {},
+      focus () {},
+      appendChild (child) { node.children.push(child); return child },
+      querySelector: (selector) => find(node, selector)
+    }
+    return node
+  }
+  const doc = { head: make('head'), body: make('body'), createElement: make, getElementById: () => null }
+  doc.querySelector = (selector) => find(doc.body, selector)
+  return doc
+}
+
+// Runs fn with that document and an empty localStorage, then puts back what was.
+function withFakeDom (fn) {
+  const names = ['document', 'localStorage']
+  const saved = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name))
+  const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  set('document', fakeDocument())
+  set('localStorage', { getItem: () => null, setItem () {} })
+  try {
+    return fn(globalThis.document)
+  } finally {
+    names.forEach((name, i) => saved[i] ? Object.defineProperty(globalThis, name, saved[i]) : delete globalThis[name])
+  }
+}
+
 describe('AI Chat: the first-time welcome', function () {
   it('is the same welcome.js the other P2P apps have', function () {
     const mine = fs.readFileSync(path.join(APP, 'ai-chat/welcome.js'), 'utf8')
@@ -274,6 +322,42 @@ describe('AI Chat: the first-time welcome', function () {
     const src = fs.readFileSync(path.join(APP, 'ai-chat/app-welcome.js'), 'utf8')
     expect(src).to.include("onDone: () => { if (noModel) window.open(SETTINGS_URL, '_blank', 'noopener') }")
     expect(src).to.include('button.textContent = NO_MODEL_ACTION')
+  })
+
+  // At 800 pt high its button was below the fold, and the welcome covers
+  // the window. As on the phone it stays in sight now, unless questions or
+  // rules come first: going on then means having scrolled past them.
+  it('keeps its button in sight while the lines scroll, unless questions or rules come first', function () {
+    const content = (welcome) => withFakeDom((doc) => {
+      expect(showWelcome(welcome)).to.equal(true)
+      return doc.body.children[0].children[0]
+    })
+    const mine = content(AI_CHAT_WELCOME).children.at(-1)
+    expect(mine.className).to.equal('peersky-welcome__footer')
+    expect(mine.children[0].className).to.include('peersky-welcome__action')
+    const rules = { id: 'x', icon: '', title: 'X', points: [{ body: 'One' }], rules: { items: ['Be kind'], note: 'Agree' }, action: 'I understand' }
+    expect(content(rules).children.at(-1).className).to.include('peersky-welcome__action')
+    const css = fs.readFileSync(path.join(APP, 'ai-chat/welcome.js'), 'utf8')
+    const footer = css.slice(css.indexOf('.peersky-welcome__footer {'), css.indexOf('}', css.indexOf('.peersky-welcome__footer {')))
+    expect(footer).to.include('position: sticky;')
+    expect(footer).to.include('bottom: 0;')
+  })
+
+  // A question typed on the home page with no model yet waits in the box,
+  // which the welcome hid: the person saw no sign of it.
+  it('says a question from the home page waits in the message box', function () {
+    withFakeDom((doc) => {
+      expect(welcomeKeepsQuestion()).to.equal(false)
+      showWelcome(AI_CHAT_WELCOME)
+      expect(welcomeKeepsQuestion()).to.equal(true)
+      expect(welcomeKeepsQuestion()).to.equal(false)
+      const header = doc.querySelector('.peersky-welcome__header')
+      expect(header.children.at(-1).textContent).to.equal(KEPT_QUESTION)
+    })
+    expect(KEPT_QUESTION).to.equal('Your question is waiting in the message box: get a model, then send it.')
+    const chat = fs.readFileSync(path.join(APP, 'ai-chat/llm-chat.js'), 'utf8')
+    const home = chat.slice(chat.indexOf('async function askFromHome'), chat.indexOf('send(question);', chat.indexOf('async function askFromHome')))
+    expect(home).to.include('saveDraft(currentSessionId, question);\n    promptBox.focus();\n    welcomeKeepsQuestion();\n    return;')
   })
 })
 
