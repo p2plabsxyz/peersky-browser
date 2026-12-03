@@ -586,10 +586,20 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
         isSupported: () => window._llmBridge.isSupported(),
         
         chat: function(args) {
-          // Return an object that acts as both a Promise and an async iterator
+          // Return an object that acts as both a Promise and an async iterator.
+          // The answer is asked for once, at the first then, catch or finally,
+          // and each returns a promise, as a Promise's do.
+          let answer = null;
+          const asked = () => answer || (answer = window._llmBridge.chat(args));
           const obj = {
             then(onResolve, onReject) {
-              window._llmBridge.chat(args).then(onResolve, onReject);
+              return asked().then(onResolve, onReject);
+            },
+            catch(onReject) {
+              return asked().catch(onReject);
+            },
+            finally(onFinally) {
+              return asked().finally(onFinally);
             },
             async *[Symbol.asyncIterator]() {
               const id = await window._llmBridge.chatStream(args);
@@ -608,9 +618,19 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
         },
         
         complete: function(prompt, args = {}) {
+          // The answer is asked for once, at the first then, catch or finally,
+          // and each returns a promise, as a Promise's do.
+          let answer = null;
+          const asked = () => answer || (answer = window._llmBridge.complete({ prompt, ...args }));
           const obj = {
             then(onResolve, onReject) {
-              window._llmBridge.complete({ prompt, ...args }).then(onResolve, onReject);
+              return asked().then(onResolve, onReject);
+            },
+            catch(onReject) {
+              return asked().catch(onReject);
+            },
+            finally(onFinally) {
+              return asked().finally(onFinally);
             },
             async *[Symbol.asyncIterator]() {
               const id = await window._llmBridge.completeStream(prompt, args);
@@ -715,10 +735,20 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
           isSupported: () => window._llmBridge.isSupported(),
           
           chat: function(args) {
-            // Return an object that acts as both a Promise and an async iterator
+            // Return an object that acts as both a Promise and an async iterator.
+            // The answer is asked for once, at the first then, catch or finally,
+            // and each returns a promise, as a Promise's do.
+            let answer = null;
+            const asked = () => answer || (answer = window._llmBridge.chat(args));
             const obj = {
               then(onResolve, onReject) {
-                window._llmBridge.chat(args).then(onResolve, onReject);
+                return asked().then(onResolve, onReject);
+              },
+              catch(onReject) {
+                return asked().catch(onReject);
+              },
+              finally(onFinally) {
+                return asked().finally(onFinally);
               },
               async *[Symbol.asyncIterator]() {
                 const id = await window._llmBridge.chatStream(args);
@@ -737,9 +767,19 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
           },
           
           complete: function(prompt, args = {}) {
+            // The answer is asked for once, at the first then, catch or finally,
+            // and each returns a promise, as a Promise's do.
+            let answer = null;
+            const asked = () => answer || (answer = window._llmBridge.complete({ prompt, ...args }));
             const obj = {
               then(onResolve, onReject) {
-                window._llmBridge.complete({ prompt, ...args }).then(onResolve, onReject);
+                return asked().then(onResolve, onReject);
+              },
+              catch(onReject) {
+                return asked().catch(onReject);
+              },
+              finally(onFinally) {
+                return asked().finally(onFinally);
               },
               async *[Symbol.asyncIterator]() {
                 const id = await window._llmBridge.completeStream(prompt, args);

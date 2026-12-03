@@ -1242,6 +1242,10 @@ const { role, content } = await window.llm.chat({
 })
 ```
 
+It is a promise too, as is `complete`'s: `then`, `catch` and `finally`
+chain as they do on any promise, and the model is asked once however many
+there are.
+
 ### Chat completions (streaming)
 
 ```js
