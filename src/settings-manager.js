@@ -20,6 +20,7 @@ import { isSearchTemplate } from './utils.js'
 import { AI_SEARCH_STATES, searchEngineForAI } from './search-engine.js'
 import { setAiOn } from './ai-on.js'
 import { AI_MESH_DEFAULTS, mergeAiMesh, validateAiMesh } from './llm/mesh-settings.js'
+import { STAT_DISPLAY_DEFAULTS, mergeStatDisplay, validateStatDisplay } from './stat-display/settings.js'
 import { isImageChoice } from './llm/image/catalog.js'
 import { isSttChoice, isVoiceChoice } from './llm/voice/catalog.js'
 
@@ -106,7 +107,10 @@ const DEFAULT_SETTINGS = {
   },
   // Set once a profile has been moved to the built-in engine (loadSettings).
   llmBuiltinV2: true,
-  aiMesh: { ...AI_MESH_DEFAULTS }
+  aiMesh: { ...AI_MESH_DEFAULTS },
+  // Peer Stat Display (src/stat-display/): a monitor or a USB board showing
+  // PeerSky's stats. Off, and without message text, until turned on.
+  statDisplay: mergeStatDisplay(STAT_DISPLAY_DEFAULTS)
 }
 
 let isClearingBrowserCache = false
@@ -538,6 +542,8 @@ class SettingsManager {
         await this.saveSettings()
         applyColorScheme(this.settings.theme)
         await this.alignAi()
+        // The Peer Stat Display goes off with the rest.
+        this.applySettingChange('statDisplay', this.settings.statDisplay)
 
         logDebug('Settings reset to defaults successfully')
         return { success: true, settings: this.settings, oldSettings }
@@ -834,6 +840,8 @@ class SettingsManager {
           }
         } else if (key === 'aiMesh') {
           this.settings.aiMesh = mergeAiMesh(loaded.aiMesh)
+        } else if (key === 'statDisplay') {
+          this.settings.statDisplay = mergeStatDisplay(loaded.statDisplay)
         } else {
           this.settings[key] = loaded[key]
         }
@@ -966,7 +974,8 @@ class SettingsManager {
         return true
       },
       llmBuiltinV2: (v) => typeof v === 'boolean',
-      aiMesh: (v) => validateAiMesh(v)
+      aiMesh: (v) => validateAiMesh(v),
+      statDisplay: (v) => validateStatDisplay(v)
     }
 
     const validator = validators[key]
@@ -1058,6 +1067,13 @@ class SettingsManager {
         import('./llm/mesh.js')
           .then((mesh) => mesh.applyAiMeshSettings())
           .catch((error) => logDebug(`AI mesh settings not applied: ${error.message}`))
+      } else if (key === 'statDisplay') {
+        // Settings pages open now show it, as when the monitor's window closes.
+        sendToOwnPages('stat-display-changed', value)
+        // A dynamic import: stat-display/index.js imports this file.
+        import('./stat-display/index.js')
+          .then((display) => display.applyStatDisplaySettings())
+          .catch((error) => logDebug(`Peer Stat Display not applied: ${error.message}`))
       } else if (key === 'customSearchTemplate') {
         windows.forEach((window) => {
           if (window && !window.isDestroyed()) {

@@ -635,6 +635,52 @@ body {
   color: var(--settings-text-primary);
 }
 
+/* Peer Stat Display. Its rows come and go with the hidden attribute, which
+   .setting-row's own display would otherwise win over. */
+#stat-display-section .setting-row[hidden] {
+  display: none;
+}
+
+/* The last row shown ends the box, as the last row does anywhere else. */
+#stat-display-section .setting-row:not(:has(~ .setting-row:not([hidden]))) {
+  border-bottom: none;
+  margin-bottom: -1rem;
+}
+
+#stat-display-section .custom-select.drop-up .select-dropdown {
+  top: auto;
+  bottom: 100%;
+}
+
+/* With AI off, the AI mesh screen is not a choice. */
+html[data-peersky-ai="off"] #stat-display-section .stat-ai {
+  display: none;
+}
+
+/* The screens to choose, three to a line */
+.stat-screens {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 380px;
+  max-width: 60%;
+}
+
+.stat-screens .checkbox-row {
+  margin-top: 0;
+  align-items: center;
+}
+
+.stat-screens .checkbox-row input[type="checkbox"] {
+  transform: none;
+}
+
+@media (max-width: 720px) {
+  .stat-screens {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Checkbox row (grid aligned) */
 .checkbox-row {
   margin-top: 8px;

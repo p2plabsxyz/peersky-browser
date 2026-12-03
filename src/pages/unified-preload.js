@@ -855,6 +855,8 @@ function createSettingsAPI (pageContext) {
       checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
       getDefaultBrowserStatus: () => ipcRenderer.invoke('get-default-browser-status'),
       setAsDefaultBrowser: () => ipcRenderer.invoke('set-as-default-browser'),
+      // The monitors and USB boards the Peer Stat Display can show on.
+      statDisplayTargets: () => ipcRenderer.invoke('stat-display-targets'),
       getArchiveData: () => ipcRenderer.invoke('settings-get-archive-data'),
       exportArchive: (jsonContent) => ipcRenderer.invoke('settings-export-archive', jsonContent),
       clearArchive: (cutoff) => ipcRenderer.invoke('settings-clear-archive', cutoff),
@@ -1120,6 +1122,7 @@ try {
       onSearchEngineChanged: (callback) => createEventListener('search-engine-changed', callback),
       onShowClockChanged: (callback) => createEventListener('show-clock-changed', callback),
       onShowAiBarChanged: (callback) => createEventListener('show-ai-bar-changed', callback),
+      onStatDisplayChanged: (callback) => createEventListener('stat-display-changed', callback),
       onClockFormatChanged: (callback) => createEventListener('clock-format-changed', callback),
       onWallpaperChanged: (callback) => createEventListener('wallpaper-changed', callback),
       readCSS: cssAPI.readCSS,

@@ -195,6 +195,80 @@
           </div>
         </section>
 
+        <section class="settings-section" id="stat-display-section">
+          <div class="setting-row">
+            <div class="setting-label">
+              <div style="font-weight: 500;">Peer Stat Display</div>
+              <div class="setting-hint" style="margin-top: 4px;">Shows PeerSky's birds, your messages, the song playing, transfers and the time on a monitor or a small USB screen.</div>
+            </div>
+            <div class="setting-control">
+              <label class="toggle-label">
+                <input type="checkbox" id="stat-display-enabled" class="toggle-input">
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+          </div>
+          <div class="setting-row" id="stat-display-target-row" hidden>
+            <div class="setting-label">
+              <div style="font-weight: 500;">Display</div>
+              <div class="setting-hint" id="stat-display-target-hint" style="margin-top: 4px;"></div>
+            </div>
+            <div class="setting-control">
+              <div class="custom-select" id="stat-display-target-select">
+                <div class="select-display" data-value="">Looking for displays</div>
+                <div class="select-dropdown"></div>
+              </div>
+            </div>
+          </div>
+          <div class="setting-row" id="stat-display-screens-row" hidden>
+            <div class="setting-label">
+              <div style="font-weight: 500;">Screens</div>
+            </div>
+            <div class="setting-control">
+              <div class="custom-select" id="stat-display-screens-select">
+                <div class="select-display" data-value="all">All screens</div>
+                <div class="select-dropdown">
+                  <div class="select-option" data-value="all">All screens</div>
+                  <div class="select-option" data-value="birds">Birds</div>
+                  <div class="select-option" data-value="messages">PeerChat</div>
+                  <div class="select-option stat-ai" data-value="ai">AI mesh</div>
+                  <div class="select-option" data-value="music">Music</div>
+                  <div class="select-option" data-value="transfers">Transfers</div>
+                  <div class="select-option" data-value="clock">Clock</div>
+                  <div class="select-option" data-value="custom">Custom</div>
+                </div>
+              </div>
+              <input type="hidden" id="stat-display-screens" value="all">
+            </div>
+          </div>
+          <div class="setting-row" id="stat-display-custom-row" hidden>
+            <div class="setting-label">
+              <div style="font-weight: 500;">Choose screens</div>
+              <div class="setting-hint" style="margin-top: 4px;">They take turns. Music and transfers show while something plays or moves.</div>
+            </div>
+            <div class="setting-control stat-screens">
+              <label class="checkbox-row"><input type="checkbox" data-screen="birds"><span>Birds</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-screen="peerchat"><span>PeerChat</span></label>
+              <label class="checkbox-row stat-ai"><input type="checkbox" data-screen="ai"><span>AI mesh</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-screen="music"><span>Music</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-screen="transfers"><span>Transfers</span></label>
+              <label class="checkbox-row"><input type="checkbox" data-screen="clock"><span>Clock</span></label>
+            </div>
+          </div>
+          <div class="setting-row" id="stat-display-previews-row" hidden>
+            <div class="setting-label">
+              <div style="font-weight: 500;">Show message text</div>
+              <div class="setting-hint" style="margin-top: 4px;">On: the PeerChat message. Off: just who sent it.</div>
+            </div>
+            <div class="setting-control">
+              <label class="toggle-label">
+                <input type="checkbox" id="stat-display-previews" class="toggle-input">
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+          </div>
+        </section>
+
         <section class="settings-section">
           <div class="setting-row">
             <div class="setting-label">

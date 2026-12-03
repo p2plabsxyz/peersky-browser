@@ -734,6 +734,13 @@ async function status () {
   }
 }
 
+// The status for the Peer Stat Display (src/stat-display/): null while the
+// worker isn't running, so a display asking never starts the AI mesh.
+export async function aiMeshStatusIfRunning () {
+  if (!worker) return null
+  return status()
+}
+
 function handle (channel, fn) {
   ipcMain.handle(channel, async (event, ...args) => {
     assertCaller(event, 'settings')

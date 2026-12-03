@@ -206,6 +206,19 @@ function isValidUiApiToken (token) {
   return true
 }
 
+/**
+ * The torrents downloading now, for the Peer Stat Display: each one's name,
+ * how far it is and the bytes it has.
+ */
+export function activeTorrents () {
+  const list = []
+  for (const status of statusCache.values()) {
+    if (!status || status.done || status.paused) continue
+    list.push({ name: status.name, progress: status.progress, downloaded: status.downloaded })
+  }
+  return list
+}
+
 // Memoised worker boot so a burst of bt:// requests forks exactly one worker.
 let workerStarting = null
 

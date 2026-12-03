@@ -55,6 +55,7 @@ log.error('Oh no');  // → [ (my-scope) ] [error]
 | `protocols:config` | Config / caches |
 | `window-manager` | Window lifecycle |
 | `ai-mesh` | `src/llm/mesh.js`, with the AI mesh worker and llama.cpp |
+| `stat-display` | `src/stat-display/`, the Peer Stat Display |
 
 ## The AI mesh worker
 
