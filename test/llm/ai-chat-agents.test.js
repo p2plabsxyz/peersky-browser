@@ -6,9 +6,9 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_AGENTS, AGENT_STYLES } from '@p2plabs/peer-llm/agent'
+import { DEFAULT_AGENTS, AGENT_STYLES, agentTools } from '@p2plabs/peer-llm/agent'
 import {
-  STARTING, STYLES, SWITCHES, WORDS, ago, askWords, blankAgent, deniedNote, draftKey, knowsLabel, linkOf, mayDo, memoryFromText, mergeSteps, modelLabel, modelNote, newChatDraft, saveProblem, short, sideChats, stepLine
+  STARTING, STYLES, SWITCHES, WORDS, ago, askWords, blankAgent, canChange, deniedNote, draftKey, knowsLabel, linkOf, mayDo, memoryFromText, mergeSteps, modelLabel, modelNote, newChatDraft, saveProblem, short, sideChats, stepLine
 } from '../../src/pages/p2p/ai-chat/agents.js'
 import { isChatId } from '../../src/llm/chat-store.js'
 
@@ -121,6 +121,23 @@ describe('AI Chat: agents in words', function () {
     expect(SWITCHES.map(([, words]) => words)).to.deep.equal(['Search the web', 'Read web pages', 'Read your notes', 'Write your notes', 'Open tabs'])
     expect(mayDo({ webSearch: true, writeNotes: true, openTabs: 'yes' })).to.deep.equal(['Search the web', 'Write your notes'])
     expect(mayDo(null)).to.deep.equal([])
+  })
+
+  it('says every change asks first only for an agent that can change something', function () {
+    // The switches whose tools the SDK marks as writes, each one alone.
+    const app = { web: { fetchText: async () => ({}) }, notes: { list: async () => [], read: async () => null, write: async () => {}, append: async () => {} }, tabs: { open: async () => {} } }
+    for (const [key] of SWITCHES) {
+      const writes = agentTools({ ...app, agent: { name: 'One', tools: { [key]: true } } }).some((tool) => tool.writes === true)
+      expect(canChange({ [key]: true }), key).to.equal(writes)
+    }
+    expect(canChange({ webSearch: true, readPages: true, readNotes: true, writeNotes: false, openTabs: false })).to.equal(false)
+    expect(canChange({ writeNotes: 'yes' })).to.equal(false)
+    expect(canChange(null)).to.equal(false)
+    // An agent that only answers or reads said "Every change will ask you first." too.
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    expect(ui).to.include("const asks = canChange(a.tools) ? [el('p', 'ag-invite-ask', WORDS.willAsk)] : [];")
+    expect(ui).to.include("instr, can, ...asks, el('p', 'ag-invite-ask', WORDS.inviteMemory));")
+    expect(ui.split('WORDS.willAsk').length - 1).to.equal(1)
   })
 
   it('notes a small model, no model, and no model on this device', function () {
