@@ -1619,6 +1619,11 @@ html[data-theme="light"] .archive-hash {
   user-select: all;
 }
 
+/* No address while the port is taken: no empty box beside Copy. */
+.aim-address:empty {
+  display: none;
+}
+
 .aim-inline-label {
   margin-left: 8px;
   font-size: 0.82rem;

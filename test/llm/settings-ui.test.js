@@ -940,6 +940,8 @@ describe('Settings, AI: the local API', function () {
     expect(apiShownAddress(null, settings)).to.equal('http://127.0.0.1:11435/v1')
     expect(apiShownAddress({ api: { url: 'http://evil.example:80' } }, settings)).to.equal('http://127.0.0.1:11435/v1')
     expect(apiShownAddress(running, { ...settings, api: false })).to.equal(null)
+    // With no address, the row showed an empty box beside Copy.
+    expect(read('theme/settings.css')).to.match(/\.aim-address:empty \{\s*display: none;\s*\}/)
   })
 
   it('shows one message at a time: a port typed wrong hides the one about the port before', function () {
