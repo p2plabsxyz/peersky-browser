@@ -1374,7 +1374,10 @@ A call rejects with a message a page can show:
   Settings > AI / LLMs, or try again when it is back.` when the device
   running an answer went away, before or after its first words, and no other
   device has the model to carry it on (the AI mesh's `ERR_PEER_GONE` or
-  `ERR_NOT_CONNECTED`).
+  `ERR_NOT_CONNECTED`). When this computer has the model too and could not
+  carry it on either (too big for it alone, say): `The device running this
+  model left, and no other device could carry the answer on. Try again when
+  it is back.`, with no link to Settings.
 - `This chat is more than the model can read at once. Start a new chat, or
   send fewer or shorter files.` when the conversation is longer than the
   model's context.

@@ -898,6 +898,30 @@ describe('window.llm on the built-in engine', function () {
     expect((await rejection(handlers['llm-chat'](pageEvent(SITE), { messages }))).message).to.equal(module.DEVICE_LEFT)
   })
 
+  // A split across Studio and Home server lost Home server, and Studio had
+  // the model: being told to get it here was wrong.
+  it('does not send the person to get a model this computer has when the device running the answer left', async function () {
+    const mesh = fakeMesh()
+    mesh.chunks = [{ delta: {}, route: ROUTE }, { delta: { content: '1, 2, 3,' } }]
+    // The worker says this computer has the answer's model (mesh-worker.js errorOf).
+    mesh.error = Object.assign(new Error('A device in the pipeline went away'), { code: 'ERR_PEER_GONE', here: true })
+    const { handlers, module } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-chat-stream'](own, { messages })
+    await handlers['llm-iterate-next'](own, { id })
+    await handlers['llm-iterate-next'](own, { id })
+    expect((await rejection(handlers['llm-iterate-next'](own, { id }))).message).to.equal(module.DEVICE_LEFT_MODEL_HERE)
+    expect(module.DEVICE_LEFT_MODEL_HERE).to.equal('The device running this model left, and no other device could carry the answer on. Try again when it is back.')
+    expect((await rejection(handlers['llm-chat'](pageEvent(SITE), { messages }))).message).to.equal(module.DEVICE_LEFT_MODEL_HERE)
+    // AI Chat links to Settings only for the words that send the person there.
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    const at = page.indexOf('function needsSettings(text) {')
+    const needsSettings = new Function(`${page.slice(at, page.indexOf('\n}\n', at) + 2)}; return needsSettings`)() // eslint-disable-line no-new-func
+    expect(needsSettings(module.DEVICE_LEFT)).to.equal(true)
+    expect(needsSettings(module.DEVICE_LEFT_MODEL_HERE)).to.equal(false)
+    expect(needsSettings(module.NO_MODEL)).to.equal(true)
+  })
+
   it('maps the SDK errors it knows, and keeps the rest as they are', function () {
     return loadLLM().then(({ module }) => {
       const err = (code, message = 'x', extra = {}) => Object.assign(new Error(message), { code, ...extra })

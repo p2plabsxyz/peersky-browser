@@ -473,6 +473,21 @@ describe('the AI mesh worker', function () {
     ])
   })
 
+  it('says when the device running an answer left and this computer has its model, so nobody is told to get it here', async function () {
+    const w = await startWorker()
+    await w.start(config(w.dir))
+    const gone = { message: 'A device in the pipeline went away', code: 'ERR_PEER_GONE' }
+    // Its model is here (models() lists it with local: true), or with
+    // Automatic, before it picked one, a model is.
+    expect((await w.chat({ ...say('gone'), model: 'a'.repeat(64) }, 31)).last).to.deep.equal({ type: 'fail', id: 31, error: { ...gone, here: true } })
+    expect((await w.chat({ ...say('gone'), model: 'auto' }, 33)).last).to.deep.equal({ type: 'fail', id: 33, error: { ...gone, here: true } })
+    // Only another device has it, or the chat named one it does not know.
+    expect((await w.chat({ ...say('gone'), model: 'e'.repeat(64) }, 32)).last).to.deep.equal({ type: 'fail', id: 32, error: gone })
+    expect((await w.chat({ ...say('gone'), model: 'nowhere' }, 35)).last).to.deep.equal({ type: 'fail', id: 35, error: gone })
+    // Any other failure says nothing of it.
+    expect((await w.chat({ ...say('fail'), model: 'a'.repeat(64) }, 34)).last.error).to.not.have.property('here')
+  })
+
   it('asks another of the person\'s devices for a picture: where, progress, then the PNG', async function () {
     const w = await startWorker()
     await w.start(config(w.dir))

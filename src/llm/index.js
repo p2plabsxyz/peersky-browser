@@ -36,6 +36,9 @@ export const NO_MODEL = 'No model yet. Choose one in Settings > AI / LLMs.'
 export const NO_VISION = 'None of your models can read pictures. Send the question without the picture.'
 export const NO_VISION_MODEL = 'This model cannot read pictures. Choose one that can in Settings, or send the question without the picture.'
 export const DEVICE_LEFT = 'The device running this model left. Get a model on this computer in Settings > AI / LLMs, or try again when it is back.'
+// The same, when this computer has the model too and could not carry the
+// answer on either (too big for it alone, say).
+export const DEVICE_LEFT_MODEL_HERE = 'The device running this model left, and no other device could carry the answer on. Try again when it is back.'
 export const TOO_LONG = 'This chat is more than the model can read at once. Start a new chat, or send fewer or shorter files.'
 // "Use public devices when mine can't" is on, and a question that stays on the
 // person's own devices found none of them to run it.
@@ -208,10 +211,11 @@ export function friendlyMeshError (error, { names = true } = {}) {
   if (error?.code === 'ERR_NO_ROUTE' && error.plan?.cause === 'own-only') return new Error(OWN_ONLY)
   if (error?.code === 'ERR_NO_ROUTE' && /No model to run/.test(error.message || '')) return new Error(NO_MODEL)
   // The device running the answer went away, before or after its first
-  // words, and no other device has the model to carry it on. The SDK says
-  // "The other device went away" (ERR_PEER_GONE), or "That device is not
-  // connected" when it left between the plan and the request.
-  if (error?.code === 'ERR_PEER_GONE' || error?.code === 'ERR_NOT_CONNECTED') return new Error(DEVICE_LEFT)
+  // words, and no other device carried it on. The SDK says "The other device
+  // went away" (ERR_PEER_GONE), or "That device is not connected" when it
+  // left between the plan and the request. Getting the model here helps
+  // only when this computer does not have it (here, from the worker).
+  if (error?.code === 'ERR_PEER_GONE' || error?.code === 'ERR_NOT_CONNECTED') return new Error(error.here === true ? DEVICE_LEFT_MODEL_HERE : DEVICE_LEFT)
   // llama.cpp's own words ask to raise the context, which only Settings can.
   if (error?.code === 'ERR_CONTEXT') return new Error(TOO_LONG)
   return error

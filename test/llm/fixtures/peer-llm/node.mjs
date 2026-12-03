@@ -3,6 +3,7 @@
 // <dir>/sdk.jsonl, where the test reads it, and answers by what it is sent: a
 // chat that says 'fail' fails, one that says 'wait' runs until it is stopped,
 // one that says 'recover' moves to another device halfway, one that says
+// 'gone' loses the device running it halfway, one that says
 // 'queue' waits for room first, one that says 'short' waits on devices
 // short of memory and then fails as the SDK ends it, one that says
 // 'picture' finds no model for it, and an invite to 'crash' throws where no
@@ -180,6 +181,11 @@ class FakeMesh extends EventEmitter {
     return this.options.name === 'alone' ? [models[0], models[2]] : models
   }
 
+  // The SDK's lookup, by id or name only.
+  resolveModel (ref) {
+    return this.models().find((m) => m.id === ref || m.name === ref) || null
+  }
+
   plan (request) {
     this.note('plan', request)
     if (request?.model === 'too-far') {
@@ -239,6 +245,10 @@ class FakeMesh extends EventEmitter {
     }
     if (text === 'picture') {
       throw new MeshError('No model to run: download one or connect a device that has one', 'ERR_NO_ROUTE', { plan: { ok: false, reason: 'no-model', cause: 'vision', reasons: [] } })
+    }
+    if (text === 'gone') {
+      yield { delta: { content: 'Hi' } }
+      throw new MeshError('A device in the pipeline went away', 'ERR_PEER_GONE', { peer: 'b'.repeat(64) })
     }
     if (text === 'recover') {
       yield { delta: { content: 'Hi' } }

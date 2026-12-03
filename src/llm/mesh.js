@@ -510,6 +510,8 @@ export async function * aiMeshChat (request, { signal } = {}) {
         if (typeof msg.error?.cause === 'string') error.plan = { cause: msg.error.cause, ...(Array.isArray(msg.error.idle) && { idle: msg.error.idle }) }
         // Busy, and why, as the devices said (waiting.js).
         if (msg.error?.code === 'ERR_BUSY' && BUSY_WHY.has(msg.error.why)) error.why = msg.error.why
+        // The device running it went away, and this computer has its model.
+        if (msg.error?.here === true) error.here = true
         throw error
       }
     }

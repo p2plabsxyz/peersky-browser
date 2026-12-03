@@ -174,11 +174,14 @@ and llama.cpp goes on from there, so the app reads one answer with nothing
 missing or said twice. A thinking model that had not begun its answer yet
 goes on inside its thinking. The answer keeps the model it began with; with
 Automatic, when no device can run that model now, the mesh picks a model
-again as it would for a new question, and the answer goes on with it. When
-the devices that could take it are busy, it waits for one. This happens at
-most twice for an answer, within its time, and not once a tool call went
-out, for an answer held to a JSON format once its text has begun, after
-Stop, or when the request has run out of time.
+again as it would for a new question, and the answer goes on with it. Run
+mode says how an answer is planned while its devices hold, not where it
+may go on: a split that lost its only other device, before its first words
+or after them, goes on on one device that holds the whole model, this
+computer included. When the devices that could take it are busy, it waits
+for one. This happens at most twice for an answer, within its time,
+and not once a tool call went out, for an answer held to a JSON format once
+its text has begun, after Stop, or when the request has run out of time.
 
 A failure is anything that stops the device, not the question: a phone
 short of memory, its app closed or sent to the background, a device that
@@ -413,7 +416,9 @@ by speed, idleness, nearness, reliability and trust, until they hold it,
 then drops the ones it can do without, as long as the cost does not go up.
 
 - Run mode (`mode`, Auto): Auto as above. One device never splits. Split
-  across devices always splits, across two devices at least.
+  across devices always splits, across two devices at least. Both hold
+  while the devices do: an answer that lost one goes on wherever it can
+  (When a device fails).
 - Context length (`contextLength`, 8192): how many tokens a model holds at
   once, prompt and answer together, from 512 to 1048576. More takes more
   memory, which plans count. Plans use a new value at once, and llama.cpp

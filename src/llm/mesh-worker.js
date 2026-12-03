@@ -71,7 +71,12 @@ const storage = {
   put: (name, value) => ask('storage-put', { name, value })
 }
 
-function errorOf (err) {
+// What the mesh says when the device running an answer went away and no
+// other device carried it on.
+const GONE = new Set(['ERR_PEER_GONE', 'ERR_NOT_CONNECTED'])
+
+// model: the model the answer ran on, for a chat.
+function errorOf (err, { model = null } = {}) {
   const out = { message: err?.message || String(err), code: err?.code || 'ERR_AI_MESH' }
   // Why no device could run it, when the mesh says more than its message.
   if (typeof err?.plan?.cause === 'string') out.cause = err.plan.cause
@@ -79,7 +84,22 @@ function errorOf (err) {
   if (idle) out.idle = idle
   // Busy, and why: short of memory ends a wait the mesh gave up on.
   if (out.code === 'ERR_BUSY' && ['memory', 'slots', 'loading'].includes(err?.why)) out.why = err.why
+  // That model is on this computer too, which could not carry it on: the
+  // person is not told to get it here (src/llm/index.js friendlyMeshError).
+  if (GONE.has(out.code) && hasModel(model)) out.here = true
   return out
+}
+
+// Whether this computer has the model, or with Automatic before it picked
+// one, any model.
+function hasModel (model) {
+  if (!node) return false
+  try {
+    if (typeof model !== 'string' || !model || model === 'auto') return node.mesh.models().some((m) => m.local === true)
+    return node.mesh.resolveModel(model)?.local === true
+  } catch {
+    return false
+  }
 }
 
 // The person's devices that have the model but lend nothing now, and why,
@@ -454,6 +474,9 @@ function waitingOf (waiting) {
 async function chat (id, request) {
   const controller = new AbortController()
   chats.set(id, controller)
+  // The model the answer runs on: the one asked for, or the one Automatic
+  // picked, first or when the answer moved.
+  let model = request.model
   try {
     const run = request.kind === 'completion'
       ? node.mesh.complete(request, { signal: controller.signal })
@@ -463,6 +486,7 @@ async function chat (id, request) {
       const { value, done } = await run.next()
       if (done) { final = value; break }
       const chunk = { type: 'chunk', id, delta: value.delta, route: value.route || null }
+      model = value.route?.choice?.model?.id || value.recovered?.model?.id || model
       // The device running the answer stopped and another one carries it on:
       // { from, fromName, to, toName, afterTokens, code }, with an empty delta.
       if (value.recovered) chunk.recovered = value.recovered
@@ -473,7 +497,7 @@ async function chat (id, request) {
     }
     send({ type: 'end', id, final: final || null })
   } catch (err) {
-    send({ type: 'fail', id, error: errorOf(err) })
+    send({ type: 'fail', id, error: errorOf(err, { model }) })
   } finally {
     chats.delete(id)
   }
