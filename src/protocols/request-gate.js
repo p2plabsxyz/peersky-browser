@@ -37,6 +37,13 @@ const isAddedApp = (caller) => caller.protocol === 'peersky:' && caller.hostname
 
 const TORRENT_FILE_SCHEMES = new Set(['bt:', 'bittorrent:'])
 
+// Names that reach this computer's own servers, as 127.0.0.1 does, but get no
+// Sec-Fetch-Site from the browser: 0.0.0.0 and [::] connect here, and the
+// local AI API takes host.docker.internal for Docker. A server cannot tell a
+// page that sends no Origin either, as a local file does, from a program.
+const NO_FETCH_SITE_HOSTS = new Set(['0.0.0.0', '[::]', 'host.docker.internal'])
+const isNoFetchSiteHost = (url) => NO_FETCH_SITE_HOSTS.has(url.hostname.toLowerCase().replace(/\.$/, ''))
+
 // A file a torrent holds, served at bt://<infohash>/<path>: its torrent's
 // hash, or null for anything else.
 function torrentFileHash (target) {
@@ -180,6 +187,17 @@ export function gateRequest ({ url, method, resourceType, initiatorOrigin, frame
     if (!SAFE_METHODS.has(verb)) return BLOCK
     if (resourceType === 'mainFrame') return source === 'tab' ? ALLOW : BLOCK
     return isListingRead(target) || isShownFromFile(resourceType, target) ? ALLOW : BLOCK
+  }
+
+  // A tab may open those names, and a page served from one may load from it,
+  // as a dev server's does. Any page may show a picture from them, which it
+  // cannot read, and the browser loads what it likes there: the window a
+  // tab's icon, a download its file. No other page reaches them, so a local
+  // file cannot read the local AI API there.
+  if (isNoFetchSiteHost(target)) {
+    if (SAFE_METHODS.has(verb) && (resourceType === 'mainFrame' || resourceType === 'image')) return ALLOW
+    if (source === 'shell' || (!initiatorOrigin && !frameUrl)) return ALLOW
+    return caller && isNoFetchSiteHost(caller) ? ALLOW : BLOCK
   }
 
   const allowedCaller = controlApiCallers(target)

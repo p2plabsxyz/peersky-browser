@@ -230,6 +230,14 @@ Who can reach it:
   or from an editor's own pages (`vscode-webview://`, `vscode-file://`,
   `app://`, `tauri://`). Every other page gets 403: websites, local files,
   and `hyper://`, `ipfs://` and the other peer-to-peer pages PeerSky opens.
+- A local file open in PeerSky sends no origin at all, as Electron's file
+  privileges skip CORS. The API tells it from a program by the
+  `Sec-Fetch-Site` header the browser adds, which curl and scripts never
+  send. To `0.0.0.0`, `[::]` and `host.docker.internal` the browser adds
+  none, so the request gate keeps pages from those names: a tab may open
+  them, any page may show a picture from them, and a page served there may
+  load from them (`src/protocols/request-gate.js`). No answer stays in the
+  browser's cache for a page to read later (`Cache-Control: no-store`).
 - PeerSky sets no API key, so any program on this computer can use it,
   other accounts on a shared computer included. Turn it off in Settings
   when that matters.
