@@ -73,7 +73,7 @@ describe('AI Chat: questions about privacy and security', function () {
     // A question PeerSky plans on a stranger's device goes without memory,
     // and asks the person's other devices for none.
     expect(page).to.include('const stranger = cleanRoute(info?.route)?.public === true;')
-    expect(page).to.include("const memory  = made || helpOnly || linkOnly || stranger ? { text: '', devices: [] } : await buildMemoryContext(")
+    expect(page).to.include("const memory  = made || helpOnly || linkOnly || fileOnly || stranger ? { text: '', devices: [] } : await buildMemoryContext(")
     // And AI Chat says so, where it says the public mesh is on.
     // In words that say what is true: told what never happens, a small
     // model said it happens.

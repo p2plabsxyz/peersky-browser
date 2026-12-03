@@ -1415,6 +1415,10 @@ out). P2PMD's work rarely says "P2PMD", so none of it was picked, and the
 model said it had no access to the notes; given the newest work among older
 ones, or with the P2PMD docs, Qwen3.5 0.8B named an older one or the docs.
 The chat being answered is left out: its messages go with the question.
+A question with files or pictures gets none of it, unless it points back,
+asks about the last work or about the person (`fileOnly` in
+`llm-chat.js`): "what is the secret word in this file?" came with two old
+story chats, and a small model wrote a story in place of reading the file.
 
 AI Chat keeps a question in memory with its answer, never before, and both
 with one time, so memory sees one exchange (`keepQuestions` in

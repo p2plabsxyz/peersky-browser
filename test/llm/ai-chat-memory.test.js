@@ -83,6 +83,29 @@ describe('AI Chat: the memory that goes with a question', function () {
     expect(page).to.include("await buildMemoryContext(sessionId, info?.contextTokens, [answering ? turns.before : '', question].filter(Boolean).join('\\n'), () => setDoing({ kind: 'devices', topic: own.topic }))")
     expect(page).to.not.include("The user\\'s recent activity across PeerSky apps")
   })
+
+  // "What is the secret word in this file?" came with two old story chats,
+  // and a small model wrote a story in place of reading the file.
+  it('leaves memory out of a question with files, unless it points back at earlier chats', function () {
+    const stories = [
+      ...exchange('ai-chat', 'Write a three word story.', 'Secret word kept.', 5),
+      ...exchange('ai-chat', 'Write a five word story about a secret.', 'The secret word was hidden.', 6)
+    ]
+    const asked = 'What is the secret word in this file?'
+    // Read, memory has them for it: its words are theirs.
+    expect(memoryContext(stories, asked)).to.include('secret word')
+    // So with files it is not read, unless the question points back, asks
+    // about the last work, or about the person: the rule AI Chat has for
+    // what memory answers.
+    const pointsBackAtChats = (q) => asksRecent(q) || pointsBack(q) || asksAboutMe(q)
+    for (const q of [asked, 'Summarize this file.', 'What is in these pictures?']) expect(pointsBackAtChats(q), q).to.equal(false)
+    for (const q of ['Is this the file I asked about earlier?', 'Does this match what I told you?', 'Add this to my last note.', 'What is my dog\'s name? It may be in this file.']) expect(pointsBackAtChats(q), q).to.equal(true)
+    const page = fs.readFileSync(path.join(APP, 'llm-chat.js'), 'utf8')
+    expect(page).to.include('const fileOnly = fresh && !asksRecent(question) && !pointsBack(question) && !aboutMe;')
+    expect(page).to.include("const memory  = made || helpOnly || linkOnly || fileOnly || stranger ? { text: '', devices: [] } : await buildMemoryContext(")
+    // With files: the question's own, or earlier pictures that go again.
+    expect(page).to.include('const fresh   = hasFreshFiles() || sendsPicturesAgain(chat);')
+  })
 })
 
 // With AI memory on, "I mean what was the last thing we worked on in P2PMD?"
