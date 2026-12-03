@@ -1837,6 +1837,13 @@ html[data-theme="light"] .archive-hash {
   outline: none;
 }
 
+.aim-dialog-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .aim-link-btn {
   padding: 4px 2px;
   border: 0;

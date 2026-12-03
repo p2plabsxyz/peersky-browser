@@ -11,7 +11,7 @@
 //
 // The helpers up to start() are pure, for test/llm/settings-media-ui.test.js.
 
-import { cleanError, formatBytes } from './ai-mesh-settings.js'
+import { cleanError, formatBytes, askFirst } from './ai-mesh-settings.js'
 
 // How often the lists are asked for again while the section shows, for
 // downloads started from AI Chat or another window.
@@ -595,7 +595,7 @@ function start () {
   async function downloadImage (id) {
     const row = imageRows(state.image, state.imageDownloads).find((r) => r.id === id)
     if (!row || !images?.download) return
-    if (!row.fits && !window.confirm(`${row.name} needs more memory than this computer has, so it may not run. Download it anyway?`)) return
+    if (!row.fits && !(await askFirst({ title: `Download ${row.name} anyway?`, text: 'It needs more memory than this computer has, so it may not run.', yes: 'Download anyway', danger: false }))) return
     setText('ai-image-error', '')
     stopped.delete(id)
     state.imageDownloads = applyProgress(state.imageDownloads, { id, received: 0, total: row.bytes })
@@ -624,7 +624,7 @@ function start () {
 
   async function removeImage (id) {
     const row = imageRows(state.image).find((r) => r.id === id)
-    if (!row || !window.confirm(`Remove ${row.name}? Its files are deleted from this computer.`)) return
+    if (!row || !(await askFirst({ title: `Remove ${row.name}?`, text: 'Its files are deleted from this computer.', yes: 'Remove' }))) return
     setText('ai-image-error', '')
     try {
       await images.remove(id)
@@ -719,7 +719,7 @@ function start () {
 
   async function removePack (id) {
     const name = packName(id)
-    if (!window.confirm(`Remove ${name}? Its files are deleted from this computer.`)) return
+    if (!(await askFirst({ title: `Remove ${name}?`, text: 'Its files are deleted from this computer.', yes: 'Remove' }))) return
     setText('ai-voice-error', '')
     try {
       await voice.remove(id)

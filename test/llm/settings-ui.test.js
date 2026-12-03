@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url'
 import { AI_MESH_DEFAULTS as MAIN_DEFAULTS, validateAiMesh } from '../../src/llm/mesh-settings.js'
 import {
   AI_MESH_DEFAULTS,
+  askFirst,
   MEMORY_LIMITS,
   NUMBER_FIELDS,
   actionText,
@@ -877,10 +878,71 @@ describe('Settings, AI: the mesh\'s devices', function () {
     expect(html).to.match(/<div id="ai-mesh-left" class="aim-mesh-left" hidden>\s*<p class="aim-field-label">Left meshes<\/p>/)
     expect(script).to.match(/text: 'Rename', onclick: \(\) => startRename\(mesh\)/)
     expect(script).to.match(/text: 'Rejoin', onclick:/)
-    expect(script).to.match(/window\.confirm\(`Forget \$\{title\}\? To join it again, you will need a code from one of its devices\.`\)/)
+    expect(script).to.match(/askFirst\(\{ title: `Forget \$\{title\}\?`, text: 'To join it again, you will need a code from one of its devices\.', yes: 'Forget' \}\)/)
     // Leaving no longer needs a code to come back, and says so.
-    expect(script).to.match(/window\.confirm\(`Leave \$\{title\}\? This computer disconnects from its devices\. The mesh stays under Left meshes, so you can join it again there without a code\.`\)/)
+    expect(script).to.match(/askFirst\(\{ title: `Leave \$\{title\}\?`, text: 'This computer disconnects from its devices\. The mesh stays under Left meshes, so you can join it again there without a code\.', yes: 'Leave' \}\)/)
     expect(script).to.not.match(/To join again, you need the code/)
+  })
+
+  it('asks in the page\'s own dialog, not the browser\'s, before deleting a model, leaving or forgetting a mesh, or a download that may not run', async function () {
+    const html = readFileSync(new URL('../../src/pages/settings.html', import.meta.url), 'utf8')
+    const mesh = readFileSync(new URL('../../src/pages/static/js/ai-mesh-settings.js', import.meta.url), 'utf8')
+    const media = readFileSync(new URL('../../src/pages/static/js/ai-media-settings.js', import.meta.url), 'utf8')
+    // The browser's own box said "peersky://settings says" over OK.
+    expect(mesh + media).to.not.match(/\bconfirm\(/)
+    expect(html).to.match(/<dialog id="ai-ask" class="aim-dialog" aria-labelledby="ai-ask-title" aria-describedby="ai-ask-text">/)
+    expect(html).to.match(/<button type="button" class="btn btn-secondary" id="ai-ask-no">Cancel<\/button>\s*<button type="button" class="btn btn-danger" id="ai-ask-yes"><\/button>/)
+    expect(mesh).to.match(/askFirst\(\{ title: `Delete \$\{label\}\?`, text: 'Files PeerSky downloaded are removed\. A file you added yourself stays where it is\.', yes: 'Delete' \}\)/)
+    expect(mesh).to.include("askFirst({ title: 'Download it anyway?', text: 'This model is too big for this computer and your mesh, so it may not run.', yes: 'Download anyway', danger: false })")
+    expect(media).to.match(/askFirst\(\{ title: `Remove \$\{row\.name\}\?`, text: 'Its files are deleted from this computer\.', yes: 'Remove' \}\)/)
+    expect(media).to.match(/askFirst\(\{ title: `Remove \$\{name\}\?`, text: 'Its files are deleted from this computer\.', yes: 'Remove' \}\)/)
+    expect(media).to.match(/askFirst\(\{ title: `Download \$\{row\.name\} anyway\?`, text: 'It needs more memory than this computer has, so it may not run\.', yes: 'Download anyway', danger: false \}\)/)
+
+    // The dialog itself, on a page of stand-ins: what it shows is text,
+    // Cancel has the focus, and only the button that does it is a yes.
+    const focused = []
+    const node = (id) => {
+      const on = {}
+      return {
+        id,
+        open: false,
+        textContent: '',
+        className: '',
+        on,
+        addEventListener (type, fn, options) { (on[type] ||= []).push({ fn, once: options?.once === true }) },
+        removeEventListener (type, fn) { on[type] = (on[type] || []).filter((l) => l.fn !== fn) },
+        fire (type) { for (const l of [...(on[type] || [])]) { if (l.once) this.removeEventListener(type, l.fn); l.fn() } },
+        focus () { focused.push(id) },
+        showModal () { this.open = true },
+        close () { if (this.open) { this.open = false; this.fire('close') } }
+      }
+    }
+    const els = Object.fromEntries(['ai-ask', 'ai-ask-no', 'ai-ask-yes', 'ai-ask-title', 'ai-ask-text'].map((id) => [id, node(id)]))
+    globalThis.document = { getElementById: (id) => els[id] || null }
+    try {
+      const asked = askFirst({ title: 'Delete <b>Qwen</b>?', text: 'Files PeerSky downloaded are removed.', yes: 'Delete' })
+      expect(els['ai-ask'].open).to.equal(true)
+      expect(focused).to.deep.equal(['ai-ask-no'])
+      expect([els['ai-ask-title'].textContent, els['ai-ask-text'].textContent, els['ai-ask-yes'].textContent, els['ai-ask-yes'].className]).to.deep.equal(['Delete <b>Qwen</b>?', 'Files PeerSky downloaded are removed.', 'Delete', 'btn btn-danger'])
+      // Another ask while one is open is a no, and leaves the first as it is.
+      expect(await askFirst({ title: 'Leave Home?', yes: 'Leave' })).to.equal(false)
+      expect(els['ai-ask-title'].textContent).to.equal('Delete <b>Qwen</b>?')
+      els['ai-ask-no'].fire('click')
+      expect(await asked).to.equal(false)
+      const download = askFirst({ title: 'Download it anyway?', text: 'It may not run.', yes: 'Download anyway', danger: false })
+      expect(els['ai-ask-yes'].className).to.equal('btn btn-primary')
+      els['ai-ask-yes'].fire('click')
+      expect(await download).to.equal(true)
+      // Escape closes the dialog: a no.
+      const leave = askFirst({ title: 'Leave Home?', yes: 'Leave' })
+      expect(els['ai-ask-text'].textContent).to.equal('')
+      els['ai-ask'].close()
+      expect(await leave).to.equal(false)
+      // Nothing is left listening once it closed.
+      expect(['ai-ask', 'ai-ask-no', 'ai-ask-yes'].map((id) => Object.values(els[id].on).flat().length)).to.deep.equal([0, 0, 0])
+    } finally {
+      delete globalThis.document
+    }
   })
 
   it('Paste puts the clipboard\'s code in the box, and only Join joins', function () {

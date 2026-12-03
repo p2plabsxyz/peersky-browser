@@ -999,6 +999,40 @@ export function createAiMeshSettings ({ get = null, set = null, onchange = () =>
 
 // --- The page ---
 
+/**
+ * The question before something that cannot be undone, or a download that
+ * may not run, in the page's own dialog (settings.html #ai-ask), not the
+ * browser's. { title, text, yes, danger }: the question, what it means, and
+ * the button that does it, red unless danger is false. Resolves true for
+ * that button, and false for Cancel, Escape, or while another is open.
+ * Cancel has the focus, so an Enter right away changes nothing.
+ */
+export function askFirst ({ title, text = '', yes, danger = true }) {
+  const $ = (id) => document.getElementById(id)
+  const dialog = $('ai-ask')
+  if (dialog.open) return Promise.resolve(false)
+  const no = $('ai-ask-no')
+  const ok = $('ai-ask-yes')
+  $('ai-ask-title').textContent = title
+  $('ai-ask-text').textContent = text
+  ok.textContent = yes
+  ok.className = `btn ${danger ? 'btn-danger' : 'btn-primary'}`
+  return new Promise((resolve) => {
+    let answer = false
+    const onYes = () => { answer = true; dialog.close() }
+    const onNo = () => dialog.close()
+    ok.addEventListener('click', onYes)
+    no.addEventListener('click', onNo)
+    dialog.addEventListener('close', () => {
+      ok.removeEventListener('click', onYes)
+      no.removeEventListener('click', onNo)
+      resolve(answer)
+    }, { once: true })
+    dialog.showModal()
+    no.focus()
+  })
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') start()
 
 function start () {
@@ -2067,8 +2101,8 @@ function start () {
 
   async function startDownload (repo, quant, fit = null) {
     if (!api?.download) return
-    if (fit === 'too-big' && !window.confirm('This model is too big for this computer and your mesh, so it may not run. Download it anyway?')) return
-    if (fit === 'mesh' && !window.confirm('This model is too big for this computer alone. It runs split across your devices, which is slower, and each device needs enough free memory for its part. Download it anyway?')) return
+    if (fit === 'too-big' && !(await askFirst({ title: 'Download it anyway?', text: 'This model is too big for this computer and your mesh, so it may not run.', yes: 'Download anyway', danger: false }))) return
+    if (fit === 'mesh' && !(await askFirst({ title: 'Download it anyway?', text: 'This model is too big for this computer alone. It runs split across your devices, which is slower, and each device needs enough free memory for its part.', yes: 'Download anyway', danger: false }))) return
     setText('ai-panel-error', '')
     state.downloads = applyDownload(state.downloads, { repo, quant, received: 0, total: 0 })
     // The search has done its job: it clears and its lists close, ready for
@@ -2146,7 +2180,7 @@ function start () {
   async function deleteModel (model) {
     const label = modelLabel(model)
     // The store deletes what it downloaded and leaves an imported file alone.
-    if (!window.confirm(`Delete ${label}? Files PeerSky downloaded are removed. A file you added yourself stays where it is.`)) return
+    if (!(await askFirst({ title: `Delete ${label}?`, text: 'Files PeerSky downloaded are removed. A file you added yourself stays where it is.', yes: 'Delete' }))) return
     setText('ai-models-error', '')
     try {
       await api.remove(model.id)
@@ -2261,7 +2295,7 @@ function start () {
   }
 
   async function leave (id, title, button) {
-    if (!window.confirm(`Leave ${title}? This computer disconnects from its devices. The mesh stays under Left meshes, so you can join it again there without a code.`)) return
+    if (!(await askFirst({ title: `Leave ${title}?`, text: 'This computer disconnects from its devices. The mesh stays under Left meshes, so you can join it again there without a code.', yes: 'Leave' }))) return
     setText('ai-mesh-error', '')
     if (button) button.disabled = true
     try {
@@ -2317,7 +2351,7 @@ function start () {
   }
 
   async function forget (id, title, button) {
-    if (!window.confirm(`Forget ${title}? To join it again, you will need a code from one of its devices.`)) return
+    if (!(await askFirst({ title: `Forget ${title}?`, text: 'To join it again, you will need a code from one of its devices.', yes: 'Forget' }))) return
     setText('ai-mesh-error', '')
     if (button) button.disabled = true
     try {

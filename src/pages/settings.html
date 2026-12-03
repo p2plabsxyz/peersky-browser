@@ -1047,6 +1047,21 @@
   </div>
 </dialog>
 
+<!-- AI / LLMs: the question before deleting a model, leaving or forgetting
+     a mesh, or a download that may not run (ai-mesh-settings.js askFirst). -->
+<dialog id="ai-ask" class="aim-dialog" aria-labelledby="ai-ask-title" aria-describedby="ai-ask-text">
+  <div class="aim-dialog-head">
+    <div id="ai-ask-title" class="aim-dialog-title"></div>
+  </div>
+  <div class="aim-dialog-body">
+    <p class="aim-note" id="ai-ask-text"></p>
+    <div class="aim-dialog-buttons">
+      <button type="button" class="btn btn-secondary" id="ai-ask-no">Cancel</button>
+      <button type="button" class="btn btn-danger" id="ai-ask-yes"></button>
+    </div>
+  </div>
+</dialog>
+
 <script src="peersky://static/js/tabs.js" type="module"></script>
 <script src="peersky://static/js/pagination.js" type="module"></script>
 <script src="peersky://static/js/archive.js" defer></script>
