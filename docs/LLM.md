@@ -699,7 +699,7 @@ An answer that holds a whole page (a doctype, `<html>` or `<body>`) in an
 blocks of their own (`site.js`). AI Chat shows it under the answer
 (`site-card.js`), in its own chats and in an agent's alike:
 
-- a live preview, in a frame sandboxed without `allow-same-origin`, as
+- a preview, in a frame sandboxed without `allow-same-origin`, as
   PeerPad's is: an origin of its own, no PeerSky APIs, no way to the chat or
   memory. It loads nothing from anywhere (a Content-Security-Policy of
   `default-src 'none'` plus its own inline scripts and styles), and PeerSky
@@ -708,7 +708,11 @@ blocks of their own (`site.js`). AI Chat shows it under the answer
   person clicks Run, which shows for a site that has any: over WebRTC a
   script reaches any server it names, which no Content-Security-Policy
   stops, so a site a web page talked the model into could otherwise send
-  what it holds the moment the answer shows.
+  what it holds the moment the answer shows. Until Run it has no `<link>`
+  either (`inertLinks` in PeerPad's `share.js`): the browser looks up the
+  name in a `<link rel="dns-prefetch">` whatever the policy says, and a name
+  can carry what the site holds to whoever answers for it. PeerPad shows a
+  page its Local AI wrote the same way, still until Run.
 - Open in new window: PeerSky serves the site's files read-only at
   `http://<random>.localhost:<port>/`, on 127.0.0.1 alone, GET and HEAD
   only, a server per site (IPC `ai-chat-site-open`, AI Chat only, AI on).

@@ -100,7 +100,7 @@ Below the editor, open "Local AI", describe a new note, a change to this one or 
 
 ## PeerPad
 
-PeerPad (peersky://p2p/peerpad/) is a playground for a web page: type HTML, JavaScript and CSS and see it live. "Local AI" writes a page from a description, changes the page you have ("make the bird bigger"), or answers a question about it. To share it, choose hyper:// or ipfs://, give it a "Project title" and click "Publish", then copy the link. It is not for writing notes together: that is P2PMD.
+PeerPad (peersky://p2p/peerpad/) is a playground for a web page: type HTML, JavaScript and CSS and see it live. "Local AI" writes a page from a description, changes the page you have ("make the bird bigger"), or answers a question about it. A page Local AI writes shows still until you click "Run" over the preview: its scripts wait, and it loads nothing from other servers. To share it, choose hyper:// or ipfs://, give it a "Project title" and click "Publish", then copy the link. It is not for writing notes together: that is P2PMD.
 
 ## PeerTunes: add and play music
 
@@ -144,7 +144,7 @@ The home page's bar shows while AI is on. Press / on the home page to start typi
 ## AI Chat: make a site (a web page)
 
 1. Ask AI Chat or an agent for one, like "make a simple site with a daily quote".
-2. Under the answer, the site shows with a live preview.
+2. Under the answer, the site shows in a preview. A site with scripts runs them once you click "Run".
 3. "Open in new window" opens it from this computer, at an address under localhost.
 4. "Publish" puts it on Hyper (give it a title) or IPFS, and gives the link to share.
 

@@ -167,7 +167,7 @@ describe('AI Chat: a site in an answer', function () {
   it('shows the preview sandboxed with an origin of its own, as PeerPad does', function () {
     const card = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/site-card.js', import.meta.url), 'utf8')
     expect(RUN_SANDBOX.split(' ')).to.deep.equal(['allow-scripts', 'allow-forms'])
-    expect(card).to.include("import { STORAGE_SHIM, publish } from '../peerpad/share.js';")
+    expect(card).to.include("import { STORAGE_SHIM, inertLinks, publish } from '../peerpad/share.js';")
   })
 
   // Over WebRTC a script reaches any server it names, which no
@@ -179,6 +179,21 @@ describe('AI Chat: a site in an answer', function () {
     expect([...card.matchAll(/frame\.setAttribute\('sandbox', ([A-Z_]+)\)/g)].map(m => m[1])).to.deep.equal(['PREVIEW_SANDBOX', 'RUN_SANDBOX'])
     expect(card).to.include("const runBtn = siteHasScripts(site) ? button('Run') : null;")
     expect(card).to.include("runBtn?.addEventListener('click', () => {\n    frame.setAttribute('sandbox', RUN_SANDBOX);\n    frame.srcdoc = page;")
+  })
+
+  // The browser looks up the name in a <link rel="dns-prefetch"> in a frame
+  // with no script and a policy that loads nothing, and a name can carry
+  // what the site holds to whoever answers for it.
+  it('shows a site with no <link> until Run', async function () {
+    const { inertLinks } = await import('../../src/pages/p2p/peerpad/share.js')
+    const card = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/site-card.js', import.meta.url), 'utf8')
+    // Still, then as it is once Run is clicked.
+    expect([...card.matchAll(/frame\.srcdoc = ([^;]+);/g)].map(m => m[1])).to.deep.equal(['inertLinks(page)', 'page'])
+    const site = siteOf('```html\n<!DOCTYPE html><html><head><LINK rel="dns-prefetch" href="http://a.example"><link rel=preconnect href=//b.example></head><body><p>Hi</p></body></html>\n```')
+    const page = siteDocument(site)
+    expect(page.match(/<link[\s/>]/gi)).to.have.length(2)
+    expect(inertLinks(page)).to.not.match(/<link[\s/>]/i)
+    expect(inertLinks(page)).to.include('<p>Hi</p>')
   })
 
   it('offers Run only for a site with scripts', function () {
