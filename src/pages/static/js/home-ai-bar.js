@@ -1,7 +1,9 @@
 // The Local AI bar, as on the phone's home screen: a question typed here opens
 // AI Chat in this tab, which asks it with web search on (src/llm/home-ask.js).
 // The robot at its start opens AI Chat with nothing asked. Shown only while
-// AI is on and Settings > Appearance has it on.
+// AI is on and Settings > Appearance has it on. Keyboard first: "/" anywhere
+// on the page starts a question, Enter asks it, Esc clears it and a second
+// Esc leaves the bar.
 
 const AI_CHAT_URL = 'peersky://p2p/ai-chat/'
 // As much as the phone's bar takes (AI_MAX_PROMPT_CHARS).
@@ -31,6 +33,7 @@ class AiHomeBar extends HTMLElement {
     input.autocomplete = 'off'
     input.placeholder = 'Search or chat with local AI'
     input.setAttribute('aria-label', 'Search or chat with local AI')
+    input.setAttribute('aria-keyshortcuts', '/')
 
     const send = document.createElement('button')
     send.className = 'ai-home-bar__send'
@@ -41,6 +44,17 @@ class AiHomeBar extends HTMLElement {
 
     form.append(robot, input, send)
     input.addEventListener('input', () => { send.hidden = input.value.trim() === '' })
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      if (input.value) this.clear()
+      else input.blur()
+    })
+    // The whole bar takes a click, not only its words.
+    form.addEventListener('mousedown', (event) => {
+      if (event.target !== form) return
+      event.preventDefault()
+      input.focus()
+    })
     form.addEventListener('submit', (event) => {
       event.preventDefault()
       this.ask()
@@ -55,6 +69,7 @@ class AiHomeBar extends HTMLElement {
       this.update()
     })
     document.addEventListener('peersky-ai-change', () => this.update())
+    document.addEventListener('keydown', (event) => this.focusOnSlash(event))
     this.load()
   }
 
@@ -71,14 +86,26 @@ class AiHomeBar extends HTMLElement {
     this.hidden = !this.wanted || document.documentElement.dataset.peerskyAi === 'off'
   }
 
+  focusOnSlash (event) {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || this.hidden) return
+    const target = event.target
+    if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))) return
+    event.preventDefault()
+    this.input.focus()
+  }
+
+  clear () {
+    this.input.value = ''
+    this.send.hidden = true
+  }
+
   async ask () {
     const question = this.input.value.trim()
     if (!question || this.asking) return
     this.asking = true
     try {
       if (await window.electronAPI.askAI(question)) {
-        this.input.value = ''
-        this.send.hidden = true
+        this.clear()
         window.location.href = AI_CHAT_URL
       }
     } catch (error) {

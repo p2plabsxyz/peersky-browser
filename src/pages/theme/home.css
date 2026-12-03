@@ -57,13 +57,17 @@ body.wallpaper-drawn::before {
   z-index: 1;
 }
 
-/* The Local AI bar, as on the phone's home screen: a light bar with no line
-   around it, a step lighter than the page on a dark theme, on a soft shadow
-   that spreads evenly round it so it reads over any wallpaper and sits in the
-   middle of the page, not a little low. Wider here, with the window. */
+/* The Local AI bar. Frosted glass like the clock and the app row, but thick
+   enough that its words read on any wallpaper: dark in the dark and
+   transparent themes, light in the others. Its text and placeholder keep
+   4.5:1 or more even with pure white or pure black behind the glass. A line
+   of light just inside its edge and a dark one just outside it show where it
+   ends on a night sky and on snow alike. As wide as a long question, never
+   the whole window, and the one thing in the middle of the page, so it sits
+   exactly in the centre. */
 ai-home-bar {
   display: block;
-  width: min(760px, calc(100vw - 48px));
+  width: min(600px, calc(100vw - 48px));
   z-index: 3;
 }
 
@@ -72,63 +76,103 @@ ai-home-bar[hidden] {
 }
 
 .ai-home-bar {
-  --ai-bar-background: #323236;
-  --ai-bar-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 4px 36px rgba(0, 0, 0, 0.6);
+  --ai-bar-fill: rgba(30, 30, 34, 0.84);
+  --ai-bar-solid: #252529;
+  --ai-bar-rim: rgba(255, 255, 255, 0.32);
+  --ai-bar-ring: rgba(0, 0, 0, 0.6);
+  --ai-bar-shadow: 0 2px 6px rgba(0, 0, 0, 0.3), 0 4px 32px rgba(0, 0, 0, 0.45);
   --ai-bar-text: #ffffff;
-  --ai-bar-muted: #9ca3af;
+  --ai-bar-muted: #b9b9c1;
+  --ai-bar-accent: var(--browser-theme-primary-highlight, #3b82f6);
+  /* Lighter than the send button, so a focus ring shows on the dark glass. */
+  --ai-bar-focus: color-mix(in srgb, var(--browser-theme-primary-highlight, #3b82f6) 65%, #ffffff);
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 56px;
+  gap: 6px;
+  height: 52px;
   margin: 0;
-  padding: 0 8px 0 16px;
-  border-radius: 28px;
-  background: var(--ai-bar-background);
-  box-shadow: var(--ai-bar-shadow);
+  padding: 0 7px 0 12px;
+  border: 1px solid var(--ai-bar-rim);
+  border-radius: 26px;
+  background: var(--ai-bar-fill);
+  backdrop-filter: blur(24px) saturate(140%);
+  box-shadow: 0 0 0 1px var(--ai-bar-ring), var(--ai-bar-shadow);
   color: var(--ai-bar-text);
   font-family: system-ui, -apple-system, sans-serif;
+  cursor: text;
 }
 
-[data-theme="light"] .ai-home-bar,
-[data-theme="cyan"] .ai-home-bar,
-[data-theme="green"] .ai-home-bar,
-[data-theme="yellow"] .ai-home-bar,
-[data-theme="violet"] .ai-home-bar {
-  --ai-bar-background: #ffffff;
-  --ai-bar-shadow: 0 2px 6px rgba(31, 42, 68, 0.2), 0 4px 36px rgba(31, 42, 68, 0.4);
-  --ai-bar-text: #1f2a44;
-  --ai-bar-muted: #687086;
+/* The light themes. No more specific than the bar's own rule, so the media
+   rules below reach these colours too. */
+:where([data-theme="light"], [data-theme="cyan"], [data-theme="green"], [data-theme="yellow"], [data-theme="violet"]) .ai-home-bar {
+  --ai-bar-fill: rgba(255, 255, 255, 0.86);
+  --ai-bar-solid: #ffffff;
+  --ai-bar-rim: rgba(255, 255, 255, 0.7);
+  --ai-bar-ring: rgba(17, 24, 39, 0.4);
+  --ai-bar-shadow: 0 2px 6px rgba(17, 24, 39, 0.16), 0 4px 32px rgba(17, 24, 39, 0.32);
+  --ai-bar-text: #111827;
+  --ai-bar-muted: #4b5563;
+  /* A deeper shade of the theme's colour: the cyan, green and yellow ones are
+     too pale on white glass for the send button and the focus ring. */
+  --ai-bar-accent: color-mix(in srgb, var(--browser-theme-secondary-highlight, #1d4ed8) 80%, #000000);
+  --ai-bar-focus: var(--ai-bar-accent);
 }
 
-/* The plain robot of Settings > AI / LLMs, in the grey of the placeholder. */
+/* Typing: a ring in the theme's colour just inside the bar's edge, on the
+   glass rather than the wallpaper, so it shows on any picture. An outline, so
+   it shows in high contrast too. */
+.ai-home-bar:has(.ai-home-bar__input:focus) {
+  outline: 2px solid var(--ai-bar-focus);
+  outline-offset: -2px;
+}
+
+/* Less transparency or more contrast asked for in the system: a solid bar,
+   and with more contrast a full line round it and a stronger placeholder. */
+@media (prefers-reduced-transparency: reduce) {
+  .ai-home-bar {
+    background: var(--ai-bar-solid);
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .ai-home-bar {
+    --ai-bar-muted: color-mix(in srgb, var(--ai-bar-text) 80%, var(--ai-bar-solid));
+    border: 2px solid var(--ai-bar-text);
+    background: var(--ai-bar-solid);
+    backdrop-filter: none;
+  }
+}
+
+/* PeerSky's robot, in the colour of the placeholder. */
 .ai-home-bar__robot {
   flex: 0 0 auto;
-  width: 28px;
-  height: 40px;
+  width: 32px;
+  height: 36px;
   background-color: var(--ai-bar-muted);
   -webkit-mask: url("peersky://static/assets/svg/robot.svg") no-repeat center / 22px 22px;
   mask: url("peersky://static/assets/svg/robot.svg") no-repeat center / 22px 22px;
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
 .ai-home-bar__robot:hover {
-  opacity: 0.75;
+  background-color: var(--ai-bar-text);
 }
 
 .ai-home-bar__input {
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
-  min-height: 50px;
-  padding: 10px 0;
+  height: 100%;
+  padding: 0;
   border: 0;
   border-radius: 0;
   outline: none;
   background: none;
   color: var(--ai-bar-text);
   font-family: inherit;
-  font-size: 17px;
+  font-size: 16px;
 }
 
 .ai-home-bar__input::placeholder {
@@ -138,12 +182,12 @@ ai-home-bar[hidden] {
 
 .ai-home-bar__send {
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
-  border-radius: 19px;
-  background: var(--browser-theme-primary-highlight, #3b82f6);
+  border-radius: 18px;
+  background: var(--ai-bar-accent);
   cursor: pointer;
 }
 
@@ -168,8 +212,19 @@ ai-home-bar[hidden] {
 
 .ai-home-bar__robot:focus-visible,
 .ai-home-bar__send:focus-visible {
-  outline: 2px solid var(--browser-theme-primary-highlight, #3b82f6);
+  outline: 2px solid var(--ai-bar-focus);
   outline-offset: 2px;
+}
+
+/* High contrast on Windows paints every background in the system's colour,
+   which would hide the robot and the arrow: they take its text colour. */
+@media (forced-colors: active) {
+  .ai-home-bar__robot,
+  .ai-home-bar__robot:hover,
+  .ai-home-bar__send::before {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
 }
 
 /* Sized by the window: 46px icons in a 1280 by 712 window, smaller in a small

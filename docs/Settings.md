@@ -102,10 +102,11 @@ Each section is built using simple HTML blocks styled with internal and theme-pr
 
 ### Local AI bar
 
-The home page's search bar for AI Chat, as on the phone's home screen: a question typed there opens AI Chat in the same tab, which asks it in a new chat with web search on, or, with no model yet, leaves it in the message box. The robot at its start opens AI Chat with nothing asked. The bar sits in the middle of the page on a soft shadow that reads over any wallpaper.
+The home page's search bar for AI Chat, as on the phone's home screen: a question typed there opens AI Chat in the same tab, which asks it in a new chat with web search on, or, with no model yet, leaves it in the message box. The robot at its start opens AI Chat with nothing asked. The bar sits in the middle of the page, 600 px wide at most, as frosted glass: dark in the dark and transparent themes, light in the others. The glass is thick enough that its text and placeholder keep 4.5:1 or more over any wallpaper, white or black included, and a light line inside its edge with a dark one outside shows where it ends on any picture. With less transparency or more contrast asked for in the system it turns solid.
 
 The robot is PeerSky's own, drawn for it in one colour that follows the text: `src/pages/static/assets/svg/robot.svg`. Settings > AI / LLMs and the Local AI buttons of P2PMD and PeerPad draw that one file.
 
+- Keys: `/` anywhere on the home page puts the cursor in the bar, Enter asks, Esc clears the question and a second Esc leaves the bar.
 - Shown while AI is on and `settings.set('showAiBar', boolean)` is on (on by default), live via `show-ai-bar-changed` and the page's `peersky-ai-change` event.
 - With AI off the bar is gone, and Show Local AI bar on home page stays off: a click says it cannot turn on while AI is off, and the choice is kept for when AI is on again.
 - The question goes through the main process (`src/llm/home-ask.js`): only `peersky://home` can leave one (`home-ask-ai`), only AI Chat in the same tab can take it (`ai-chat-home-question`), once, within 30 seconds, while AI is on. It is never written to disk.
