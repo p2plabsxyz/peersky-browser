@@ -55,7 +55,8 @@ describe('private sync with a linked phone', function () {
 
   it('takes the phone\'s private files, keeps a copy, and lists its own to the phone', async function () {
     root = await mkdtemp(path.join(os.tmpdir(), 'peersky-desktop-sync-'))
-    testnet = await createTestnet(3)
+    // 8 DHT nodes: with 3, hyperdht's NAT check never decides and a lookup gets only 2 answers, so devices can take seconds to meet.
+    testnet = await createTestnet(8)
     const key = randomBytes(32)
     const userDataDir = path.join(root, 'profile')
     mkdirSync(userDataDir, { recursive: true })
@@ -164,7 +165,7 @@ describe('private sync with a linked phone', function () {
   // either way.
   it('meets a phone sent no private files, and no drive goes either way', async function () {
     root = await mkdtemp(path.join(os.tmpdir(), 'peersky-desktop-link-'))
-    testnet = await createTestnet(3)
+    testnet = await createTestnet(8)
     const key = randomBytes(32)
     const userDataDir = path.join(root, 'profile')
     mkdirSync(userDataDir, { recursive: true })
@@ -226,7 +227,7 @@ describe('private sync with a linked phone', function () {
 
   it('never meets a link made from someone else\'s key', async function () {
     root = await mkdtemp(path.join(os.tmpdir(), 'peersky-desktop-link-'))
-    testnet = await createTestnet(3)
+    testnet = await createTestnet(8)
     const key = randomBytes(32)
     const userDataDir = path.join(root, 'profile')
     mkdirSync(userDataDir, { recursive: true })
