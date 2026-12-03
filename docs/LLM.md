@@ -860,7 +860,8 @@ the agent's name, or "Edit agent" in its menu.
 **It asks before it changes anything.** Reading runs without asking.
 Writing a note and opening a tab always ask first, in the chat, with the
 whole change: the note's name, whether it is new, added to or replaced,
-how many lines, and all of the text; for a tab, the whole address. Press
+how many lines, and all of the text, under the line it goes after when an
+agent puts it in a list; for a tab, the whole address. Press
 Allow or Don't allow. Don't allow tells the agent you said no, and it
 carries on without it. Going to another chat or agent leaves the ask
 waiting, and its chat says "Waiting for you" in the list; closing the tab,

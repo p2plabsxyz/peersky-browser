@@ -79,6 +79,9 @@ describe('AI Chat: agents in words', function () {
     expect(replace).to.deep.include({ title: 'Replace the note Reading?', detail: 'It has 40 lines now and will have 1 line.', replaces: true, text: 'gone' })
     const long = 'x'.repeat(20000)
     expect(askWords({ preview: { kind: 'note', mode: 'append', name: 'N', lines: 1, text: long } }).text).to.equal(long)
+    // Lines put in a list show under the line they go after (insert_note).
+    expect(askWords({ preview: { kind: 'note', mode: 'append', name: 'Groceries', lines: 2, afterLine: '- rice', text: '- olive oil\n- salt' } })).to.deep.include({ title: 'Add 2 lines to Groceries?', diff: [' - rice', '+- olive oil', '+- salt'] })
+    expect(askWords({ preview: { kind: 'note', mode: 'append', name: 'Groceries', lines: 1, text: 'olive oil' } })).to.not.have.property('diff')
   })
 
   it('asks for a tab or a page with the whole address, and says when it may have happened already', function () {

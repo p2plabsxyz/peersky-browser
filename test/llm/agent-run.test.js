@@ -102,7 +102,7 @@ describe('a message to an agent', function () {
     expect(book.notes.get('Reading')).to.equal('Dune')
     expect(book.log).to.deep.equal([])
     expect(stub.requests[1].body.messages.at(-1)).to.include({ role: 'tool', content: DENIED })
-    expect(DENIED).to.match(/^The person said no\. Nothing was changed\./)
+    expect(DENIED).to.match(/^Not done: you were not allowed to, and nothing was changed\./)
     expect(out.done.steps.map((s) => [s.kind, s.status])).to.deep.equal([['write', 'denied']])
   })
 
