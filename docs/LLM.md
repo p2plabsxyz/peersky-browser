@@ -406,7 +406,12 @@ the page or pasted:
 - Pictures go to models that read pictures. PNG and JPEG pictures up to 2 MB
   go as they are; any other picture the browser opens (WebP, AVIF, GIF, BMP,
   ICO, SVG), or a larger one, is drawn again as a JPEG at most 1,568 pixels
-  on its longer side, smaller when many share the model's context.
+  on its longer side, smaller when many share the model's context or the
+  chat leaves less room, and as a smaller JPEG when it is more bytes than
+  its share of what the request may carry. A picture's tokens grow with its
+  pixels: a Mac screenshot at its full 3,024 by 1,964 takes Qwen3.5 about
+  4,000 tokens, half of 8,192, at 1,568 pixels about 1,600 and at 448 about
+  150.
 - PDFs give their text to every model. Models that read pictures also get up
   to 8 pages as pictures: pages with little text, such as scans, and pages
   with pictures or drawings. AI Chat reads them with PDF.js 6.5
@@ -437,11 +442,19 @@ message gives the parts that match the question being answered. A question
 that may go to another device stays under the 4 MB such a request may
 carry.
 
-A question's own files come before the rest of the chat. When they do not
-fit beside it, the chat's oldest messages are left out, one at a time, then
-what AI Chat remembers of other chats, until they do; the question itself is
-never left out. A long chat used to keep every old message and leave out the
-picture just sent. A chat with no files leaves out its oldest messages too,
+A question's own files come before the rest of the chat, then the earlier
+pictures a follow-up sends again. Pictures keep their room first
+(`attachments.js` `pictureRoom`): the question's own at up to 1,568 pixels,
+the earlier ones at the 1,024 kept, together at most half of what the model
+reads at once. When the files do not fit beside the chat, its oldest
+messages are left out, one at a time, then what AI Chat remembers of other
+chats, until they do; the question itself is never left out. When even that
+is not enough, the chat goes as it would have, with the most of the
+question's files and those pictures that fit, so the model still has what
+it said about them. A long chat used to keep every old message, so a
+screenshot just sent went at 672 pixels or not at all, and the one a
+follow-up asked about did not go. A chat with no files leaves out its
+oldest messages too,
 from a question on, so its words fit beside the answer (`attachments.js`
 `firstKept`); the whole chat sent every time made each question after a long
 one fail with "This chat is more than the model can read at once".
@@ -467,29 +480,25 @@ sent is also kept with the chat as a JPEG at most 1,024 pixels on its longer
 side (`media.js` kind `sent`, locked like the chats, at most 200 copies and
 64 MB apart from what AI Chat made, deleted with its chat and by Clear
 memory, none for an incognito chat), so a chat opened again, or after a
-restart, sends them too; with the copy gone, its small copy goes. An
-earlier file that does not go (past the newest four, a model that reads no
-pictures, no room, or a file whose text stayed in the tab) is named to the
-model first in the question, "[Earlier picture photo.jpg was not sent
-again; if asked about it, answer from what you said before]", so it answers
-from what it said and never that it cannot see the picture. One of the
-newest four that could not go is said under the question too. Such a
+restart, sends them too; with the copy gone, its small copy goes. Such a
 follow-up is searched as a question with files is, only when it asks for
 something on the web about them: searched for its own words, the pages
 found buried the picture. A chat whose questions carried any file stays on
 the person's own devices, sent again or not.
 
-Under the question, one short line each says what the model did not see
-whole: "This PDF is long, so the model read the parts that best match your
-question (about 3 of 9 pages).", the files that did not fit (each named
-once), pictures of a PDF's pages that did not fit, and what was left out to
-make room: "To make room for this, the model did not read the 4 oldest
-messages of this chat." When the model runs
-on this computer, was made for at least twice its Context length, and the
-memory for the bigger cache is free with room to spare, the line adds
-"Your model and this computer can read more at once: raise Context length to
-32,768 in Settings > AI / LLMs." (`llm-model-info` `moreContext`, at most
-four times Context length and 131,072). PeerSky never raises it by itself.
+Nothing about this is shown under the question: what the model could not
+see is the model's to say, in its answer, when it matters. The model is
+told first in the question (`attachments.js` `unseenNote`), in one short
+bracket: the question's files that did not fit, the pictures a model that
+reads no pictures cannot see, and the earlier files not sent again (past
+the newest four, no room, or a file whose text stayed in the tab), which it
+knows only from what it said of them: "[You cannot see shot.png now, only
+what you said of it before. If the question needs more of it, say so
+plainly.]". Worded so, a 4B model said so 3 times in 5 when asked about an
+earlier screenshot in a chat of five, where "was not sent again" got none,
+and 5 in 5 for a picture that did not fit or a model with no pictures. A
+long file read in part says "(cut short)" in its heading, for the model
+too.
 
 The model menu at the bottom left of the message box lists Automatic, then
 each model with where it is, and marks the ones that read pictures. AI Chat

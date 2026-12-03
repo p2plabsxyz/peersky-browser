@@ -512,14 +512,15 @@ describe('AI Chat: the page', function () {
     expect(page).to.include('renderMarkdown(live ? liveMarkdown(answer) : answer, document, { onCopy: copyText })')
   })
 
-  it('says what the model did not see of a question\'s files once, under the question, and keeps it there', function () {
-    const notes = page.slice(page.indexOf('function showFileNotes('), page.indexOf('function setFilesNote('))
-    expect(notes).to.include('setFilesNote(m, fileNoteLines(')
-    // Not again above the message box.
-    expect(notes).to.not.include('say(')
-    // Saved with the question, and drawn again with it from history.
-    expect(page).to.include('if (m._filesNote) rec.filesNote = m._filesNote;')
-    expect(page).to.include("if (role === 'user' && typeof extra?.filesNote === 'string') setFilesNote(div, extra.filesNote.slice(0, 2000));")
+  // His words: "This lengthy text under message is weird, maybe get rid of
+  // it?" What the model did not see is the model's to say, in its answer
+  // (attachments.js unseenNote).
+  it('shows no note under a question about what the model did not see of its files, nor one an older chat kept', function () {
+    expect(page).to.not.include('showFileNotes')
+    expect(page).to.not.include('setFilesNote')
+    expect(page).to.not.include('_filesNote')
+    expect(page).to.not.include('extra?.filesNote')
+    expect(page).to.not.include('moreContext')
     // Files that could not be attached never reach a message: said above
     // the message box only.
     expect(page.split('problemLines(').length - 1).to.equal(1)
