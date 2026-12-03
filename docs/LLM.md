@@ -1107,7 +1107,10 @@ computer (`peersky:ai-chat:web`). With it on, a question goes as a web search
    wrong or out of date (who someone is, what something is, how it stands
    now: the AI mesh's `asksForFacts`), nor for one whose words need the web,
    and with a small model (up to 10B parameters, `smallModel`) for no
-   question at all: it knows less, and what it knows is older.
+   question at all: it knows less, and what it knows is older. What a
+   small model wrote searches only when it shares a word with the chat: a
+   0.8B wrote "Hello" for "say hi in three words", and the ask and its
+   answer were both searched.
 2. DuckDuckGo finds pages for the queries. PeerSky opens the first four,
    without cookies, and only public web pages.
 3. The model answers from what they say, and cites them as [1], [2]. It is
