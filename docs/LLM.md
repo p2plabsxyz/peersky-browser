@@ -1097,19 +1097,19 @@ computer (`peersky:ai-chat:web`). With it on, a question goes as a web search
    goodbye, "how are you", "what can you do" or "ok", in each language the
    AI mesh has words for ("hola", "merci", "你好"), and a message with no
    letter or digit in it (the AI mesh's `isSmallTalk`). Nor does writing,
-   translation, math, code or a website or an app to make ("make a
-   one-page website for a lemonade stand"), unless its words ask for
-   something that changes ("a summary of today's news"): a small model
-   wrote queries for a haiku too, then answered from the pages instead of
-   writing it (the AI mesh's `needsNoWeb`). Nor does a question PeerSky's
-   docs answer, or one about privacy, answered from PeerSky's own facts.
+   translation, math, code or a website or an app to make, unless its
+   words ask for something that changes ("a summary of today's news"): a
+   small model wrote queries for a haiku too, then answered from the pages
+   instead of writing it (the AI mesh's `needsNoWeb`). Nor does a question
+   PeerSky's docs answer, or one about privacy, answered from PeerSky's
+   own facts.
    The model's "none" is not taken for a question for facts it may have
    wrong or out of date (who someone is, what something is, how it stands
    now: the AI mesh's `asksForFacts`), nor for one whose words need the web,
    and with a small model (up to 10B parameters, `smallModel`) for no
    question at all: it knows less, and what it knows is older. What a
    small model wrote searches only when it shares a word with the chat: a
-   0.8B wrote "Hello" for "say hi in three words", and the ask and its
+   0.8B once wrote its answer in place of queries, and the ask and its
    answer were both searched.
 2. DuckDuckGo finds pages for the queries. PeerSky opens the first four,
    without cookies, and only public web pages.
@@ -1146,8 +1146,8 @@ AI mesh's `webSearch` decides strictly (`webNeed`): small talk, writing,
 translation, math, code and a website or an app to make never reach the
 model or the network, clear web words search, and the model decides the
 rest, asked to search only for live or current information. A small model
-is not asked, and the rest is answered as a chat: it wrote queries for
-"how does photosynthesis work?" and turned the globe on. When it searches,
+is not asked, and the rest is answered as a chat: it wrote queries for a
+question it could answer alone and turned the globe on. When it searches,
 the globe goes on and stays on, and a note above the answer says "Web
 search is on now, since this needs the web." Otherwise the question is
 answered as a chat, with nothing sent. When that question asks for facts
@@ -1164,9 +1164,8 @@ news or reviews, and writes the queries from what they show (the paper's
 title, not "find this paper"). The model is told that reading, summarizing,
 explaining or translating a file needs no search, and translation, writing,
 math and code never reach it. A small model (up to 10B parameters) is not
-asked: a 0.8B searched a shopping list's own lines for "what is on this
-list?". With one, only a question whose words need the web, such as "find
-the prices of these online", is searched.
+asked: a 0.8B searched a file's own lines when asked what was in it. With
+one, only a question whose words need the web is searched.
 The files themselves never go to DuckDuckGo, only the words the
 model wrote, and a note above the answer names them: "Searched the web for
 words from your files: "The entropic brain pdf". The files themselves stayed

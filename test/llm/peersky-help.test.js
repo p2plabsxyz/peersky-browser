@@ -451,6 +451,13 @@ describe('PeerSky help in AI Chat: the help\'s steps', function () {
       'how do I make a group chat on WhatsApp', 'how do i treat a burn on my hand', 'what is the weather in Paris today?',
       'what is the latest news about the Mars mission?'
     ]) expect(await labels(question), question).to.deep.equal([])
+    // Nor is a question the docs quote as an example: "how does
+    // photosynthesis work?", quoted in docs/LLM.md, made that question
+    // PeerSky's, and AI Chat answered it with the docs and no web search.
+    for (const question of ['how does photosynthesis work?', 'What is on my shopping list?', 'how do I run a lemonade stand?']) {
+      expect(await labels(question), question).to.deep.equal([])
+      expect(await asksAboutPeersky(chat(question), { root: ROOT }), question).to.equal(false)
+    }
     // A question about the person is theirs, whatever words of the docs it
     // has ("draw a cat in the snow"); one that names an app is the app's.
     for (const question of ["what's my cat's name?", 'what is my cat called?', 'who is my sister?']) {
