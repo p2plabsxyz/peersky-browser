@@ -655,6 +655,26 @@ describe('a message to an agent', function () {
     expect((await store.memory(a.id)).map((l) => l.text)).to.deep.equal([memoryLine(`Add ${SITE}/mesh`, 'Added mesh networks, with a summary.', new Date(), out.done.steps)])
   })
 
+  // After Don't allow, Try again and Allow made the note, yet Qwen3.5 0.8B
+  // said it was not done: it was given the no and the answer that told of it.
+  it('Retry after a no asks the question alone, with no word of the no or the answer that told of it', async function () {
+    const a = await store.save(READING)
+    const book = notebook({ Reading: 'Dune' })
+    const first = world([call('append_note', { name: 'Reading', text: 'Mesh' }), 'I could not add Mesh: you said no.'], { book })
+    await drain(first.runner.start({ agentId: a.id, chatId: 'chat1', text: 'Add Mesh to Reading' }), allow(first.runner, false))
+    expect(book.notes.get('Reading')).to.equal('Dune')
+    const again = world([call('append_note', { name: 'Reading', text: 'Mesh' }), 'Added Mesh.'], { book })
+    const out = await drain(again.runner.start({ agentId: a.id, chatId: 'chat1', again: { at: 1 } }), allow(again.runner))
+    expect(out.done.content).to.equal('Added Mesh.')
+    expect(book.notes.get('Reading')).to.equal('Dune\nMesh')
+    // The model got the question as it was first asked, and nothing else.
+    const sent = again.stub.requests[0].body.messages
+    expect(sent.slice(1).map((m) => [m.role, m.content])).to.deep.equal([['user', 'Add Mesh to Reading']])
+    for (const m of sent) expect(JSON.stringify(m)).to.not.match(/could not add Mesh|said no/i)
+    const chat = await store.chat(a.id, 'chat1')
+    expect(chat.messages.map((m) => [m.role, m.content])).to.deep.equal([['user', 'Add Mesh to Reading'], ['assistant', 'Added Mesh.']])
+  })
+
   it('an edited question runs from there: what came after goes, and memory lets go of it', async function () {
     const a = await store.save(READING)
     const dropped = []

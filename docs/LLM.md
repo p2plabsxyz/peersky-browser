@@ -877,9 +877,12 @@ words from there, and what came after goes. Retry asks for a better
 answer: the agent gets the question again with what it found the first
 time and the answer it gave, and is told you want a better one, so it
 looks again where that was thin (another search, another page) and fixes
-what was wrong. A change it made the first time is not made again on its
-own: in a message asked again, every write asks, "Don't ask" or not. What
-Retry or an edit replaced leaves its memory and LLM Memory. The microphone
+what was wrong. After a no, or a step that failed, it gets only the steps
+that happened and the question, not the answer that told of the rest, so
+the new answer goes by what happens this time (the SDK's `againChat`). A
+change it made the first time is not made again on its own: in a message
+asked again, every write asks, "Don't ask" or not. What Retry or an edit
+replaced leaves its memory and LLM Memory. The microphone
 and voice mode are by its message box too: in voice mode its steps show
 under the circle, only its answer is read aloud, in a few sentences, and
 an ask closes voice mode so you answer it by hand. A site in its answer
