@@ -24,6 +24,7 @@
 
 import { runAgent, agentTools, agentSystem, againChat, AGAIN_NOTE, ownNotesRule, madeNote, stepText } from '@p2plabs/peer-llm/agent'
 import { modelName } from '@p2plabs/peer-llm/model-name'
+import { withoutCitations } from '@p2plabs/peer-llm/citations'
 import { stepLine } from '../../pages/p2p/ai-chat/agents.js'
 import { AGENT_SITE_RULES, SITE_MAX_TOKENS, asksForSite } from '../../pages/p2p/ai-chat/site.js'
 
@@ -146,11 +147,18 @@ export function canGoOn (chat) {
 /**
  * One line of an exchange for the agent's own memory: what was asked, what
  * it did (its steps that were done, in AI Chat's words) and how it
- * answered. null for an exchange whose last step failed: what it said of
- * a page it could not read or a note it could not save is not worth
- * keeping, and a small model repeats it the next time the same is asked.
+ * answered, without the answer's web citations ([4], (Source: [4])), which
+ * would point a later chat at sources it never had. null for an exchange
+ * whose last step failed: what it said of a page it could not read or a
+ * note it could not save is not worth keeping, and a small model repeats
+ * it the next time the same is asked.
  */
 export function memoryLine (question, answer, date, steps = []) {
+  return exchangeLine(question, withoutCitations(String(answer ?? '')), date, steps)
+}
+
+// The line, of the answer as it is given.
+function exchangeLine (question, answer, date, steps) {
   const list = Array.isArray(steps) ? steps : []
   const last = list.at(-1)
   if (last?.status === 'failed' || last?.status === 'refused') return null
@@ -231,7 +239,8 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
     const done = list.filter((e) => e.question.trim() && e.answer.trim())
     if (!done.length) return
     const day = new Date(0)
-    const lines = done.map((e) => memoryLine(e.question, e.answer, day, e.steps)).filter(Boolean)
+    // And a line kept before the answer's citations were left out of it.
+    const lines = done.flatMap((e) => [memoryLine(e.question, e.answer, day, e.steps), exchangeLine(e.question, e.answer, day, e.steps)]).filter(Boolean)
     if (lines.length) await store.forgetLines(agentId, chatId, lines).catch(() => {})
     if (personal?.drop) await personal.drop({ agentId, chatId, entries: done.flatMap((e) => [{ role: 'user', content: e.question }, { role: 'assistant', content: e.answer }]) }).catch(() => {})
   }

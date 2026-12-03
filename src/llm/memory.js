@@ -11,6 +11,7 @@ import { isAgentId } from './agents/store.js'
 import { meshMemoryOn } from './mesh-settings.js'
 import { isChatId } from './chat-store.js'
 import { appsAsked, meshEntries, pickMemory, rememberedLines, wantsMemory, withAppEntries } from '../pages/p2p/ai-chat/memory.js'
+import { withoutCitations } from '@p2plabs/peer-llm/citations'
 
 // Every chat with the AI, from AI Chat and the other apps, is in llm.json,
 // locked with the system's safe storage (sealed-file.js), as the private
@@ -62,6 +63,29 @@ function isMemoryEnabled () {
   return !!(settingsManager.settings?.llm?.memoryEnabled)
 }
 
+// What memory reads of an entry: an answer without the web citations it
+// was kept with ([4], (Source: [4]), the sources AI Chat lists after it).
+// In another chat they point at sources that chat never had, and a small
+// model copies them into its answer. llm.json keeps them, for the chat
+// opened again from it. Each entry is read once.
+const READ = new WeakMap()
+
+function readable (entry) {
+  if (entry?.role !== 'assistant' || typeof entry.content !== 'string') return entry
+  let out = READ.get(entry)
+  if (!out) {
+    const content = withoutCitations(entry.content)
+    out = content === entry.content ? entry : { ...entry, content }
+    READ.set(entry, out)
+  }
+  return out
+}
+
+/** Entries as memory reads them (readable). */
+export function forMemory (entries) {
+  return Array.isArray(entries) ? entries.map(readable) : []
+}
+
 // How far back an ask from another device looks, as AI Chat's own questions
 // do: the newest entries, and an app's own newest for a question naming it.
 const SHARED_LOOKBACK = 200
@@ -82,7 +106,7 @@ export async function sharedMemory ({ query = '', limit } = {}) {
   for (const appId of appsAsked(question)) picked = withAppEntries(picked, entries.filter((e) => e?.appId === appId).slice(-SHARED_APP_LOOKBACK))
   // Turned off while it read: nothing.
   if (!meshMemoryOn(settingsManager.settings)) return []
-  return pickMemory(picked, question, { limit: Number.isInteger(limit) ? limit : undefined })
+  return pickMemory(forMemory(picked), question, { limit: Number.isInteger(limit) ? limit : undefined })
 }
 
 // ── AI Chat's agents ────────────────────────────────────────────────────
@@ -137,7 +161,7 @@ export async function agentMemory ({ question = '', chatId = '', ask = null } = 
   }
   // Turned off while it read: nothing.
   if (!aiAndMemoryOn()) return none
-  return rememberedLines(merged, text, { sessionId: isChatId(chatId) ? chatId : '' })
+  return rememberedLines(forMemory(merged), text, { sessionId: isChatId(chatId) ? chatId : '' })
 }
 
 /**
@@ -259,7 +283,9 @@ ipcMain.handle('llm-memory-list', async (event, opts = {}) => {
     entries = entries.slice(-opts.limit)
   }
 
-  return entries
+  // One chat, to open it again: as it was, its sources with it. Anything
+  // else is memory for a prompt (AI Chat, P2PMD, PeerPad).
+  return opts.sessionId ? entries : forMemory(entries)
 })
 
 ipcMain.handle('llm-memory-list-sessions', async (event, opts = {}) => {

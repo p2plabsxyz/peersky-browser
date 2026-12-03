@@ -326,6 +326,29 @@ describe('the AI memory', function () {
     expect(await call.memory.sharedMemory({ query: 'P2PMD' })).to.deep.equal([])
   })
 
+  // Qwen3.5 0.8B copied an older web answer's "(Source: [4])" into a new chat.
+  it('reads an answer back without its web citations, for the next questions, an agent and the other devices, and opens its chat with them', async function () {
+    const on = { llm: { enabled: true, memoryEnabled: true, meshMemory: true }, aiMesh: { enabled: true } }
+    const call = await loadMemory({ settings: on })
+    const ts = '2026-12-01T09:00:00.000Z'
+    const asked = 'Which tram climbs the hills of Lisbon?'
+    const cited = 'Tram 28 climbs the hills of Lisbon (Source: [4]) [1].\n\nSources:\n1. [Trams](https://example.com/trams)'
+    const plain = 'Tram 28 climbs the hills of Lisbon.'
+    await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 'c1', role: 'user', content: asked, ts })
+    await call('peersky://p2p/ai-chat/', 'llm-memory-add', { appId: 'ai-chat', sessionId: 'c1', role: 'assistant', content: cited, ts })
+    // AI Chat's next questions, P2PMD's and PeerPad's: what they put in a prompt.
+    for (const [page, opts] of [['peersky://p2p/ai-chat/', { limit: 50 }], ['peersky://p2p/p2pmd/', { limit: 500 }], ['peersky://p2p/peerpad/', {}]]) {
+      expect((await call(page, 'llm-memory-list', opts)).map((e) => e.content), page).to.deep.equal([asked, plain])
+    }
+    // The chat opened again: as it was, with its sources.
+    expect((await call('peersky://p2p/ai-chat/', 'llm-memory-list', { sessionId: 'c1' })).map((e) => e.content)).to.deep.equal([asked, cited])
+    // Another device, and an agent.
+    expect((await call.memory.sharedMemory({ query: 'tram Lisbon hills' })).map((i) => i.text)).to.deep.equal([asked, plain])
+    const got = (await call.memory.agentMemory({ question: asked, chatId: 'chat1' })).lines.join('\n')
+    expect(got).to.include(plain)
+    expect(got).to.not.match(/\[\d\]|Source/)
+  })
+
   it('gives an agent what bears on its message, here and from the other devices, and keeps its chats as AI Chat\'s are', async function () {
     const pixel = { id: 'c'.repeat(64), name: 'Pixel' }
     const on = { llm: { enabled: true, memoryEnabled: true, meshMemory: true }, aiMesh: { enabled: true } }

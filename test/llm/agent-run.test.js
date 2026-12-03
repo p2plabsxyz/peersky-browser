@@ -700,6 +700,25 @@ describe('a message to an agent', function () {
     expect(three.stub.requests[0].body.messages.slice(1).map((m) => m.content)).to.deep.equal(['What is Hyperion?', 'Hyperion is a novel.', 'When?'])
   })
 
+  // Qwen3.5 0.8B copied an older web answer's "(Source: [4])" into a new chat.
+  it('remembers an answer without its web citations, and Retry lets go of a line kept with them before', async function () {
+    const day = new Date('2026-11-27T10:00:00Z')
+    const cited = 'Tram 28 climbs the hills (Source: [4]) [1].\n\nSources:\n1. [Trams](https://example.com/trams)'
+    expect(memoryLine('Trams in Lisbon?', cited, day)).to.equal('2026-11-27: the person asked "Trams in Lisbon?". You answered "Tram 28 climbs the hills."')
+    const a = await store.save(READING)
+    const one = world([cited])
+    await drain(one.runner.start({ agentId: a.id, chatId: 'chat1', text: 'Trams in Lisbon?' }))
+    const [kept] = await store.memory(a.id)
+    expect(kept.text.slice(10)).to.equal(': the person asked "Trams in Lisbon?". You answered "Tram 28 climbs the hills."')
+    // A line kept with them before: Retry takes it out all the same.
+    const before = `${kept.text.slice(0, 10)}: the person asked "Trams in Lisbon?". You answered "Tram 28 climbs the hills (Source: [4]) [1]. Sources: 1. [Trams](https://example.com/trams)"`
+    await store.forgetLines(a.id, 'chat1', [kept.text])
+    await store.remember(a.id, before, 'chat1')
+    const two = world(['Tram 28 goes to Alfama.'])
+    await drain(two.runner.start({ agentId: a.id, chatId: 'chat1', again: { at: 1 } }))
+    expect((await store.memory(a.id)).map((l) => l.text.slice(10))).to.deep.equal([': the person asked "Trams in Lisbon?". You answered "Tram 28 goes to Alfama."'])
+  })
+
   it('tells the agent how to write a site, with room for it, only when one is asked for and not out loud', async function () {
     const a = await store.save(READING)
     const { runner, stub } = world(['```html\n<!DOCTYPE html><html><body>Bakery</body></html>\n```', 'Fresh bread.', 'A page.', 'Two pages.', 'Three pages.'])
