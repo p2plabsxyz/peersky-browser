@@ -12,7 +12,8 @@ import { base32 } from 'multiformats/bases/base32'
 import { base36 } from 'multiformats/bases/base36'
 import { base58btc } from 'multiformats/bases/base58'
 import { peerIdFromString, peerIdFromCID } from '@libp2p/peer-id'
-import { ensCache, saveEnsCache, RPC_URL, ipfsCache, saveIpfsCache } from './config.js'
+import { ensCache, saveEnsCache, ipfsCache, saveIpfsCache } from './config.js'
+import { ethereumRpcUrl } from './web3-chains.js'
 import { JsonRpcProvider } from 'ethers'
 import { enforceExtensionWritePolicy } from '../extensions/request-policy.js'
 import { _suspendIPFS, _resumeIPFS, _ipfsPublishFile, _ipfsFetchToFile, provideCidWithRetry } from '../backup/ipfs-backup.js'
@@ -209,8 +210,21 @@ export async function createHandler (ipfsOptions, session, securityOptions = {})
     reprovideAllCids().catch(err => log.error('[IPFS] Initial re-provide error:', err.message))
   }, 2 * 60 * 1000)
 
-  // Initialize Ethereum provider with configurable RPC URL
-  const provider = new JsonRpcProvider(RPC_URL)
+  // The Ethereum provider for ENS names, made on the first .eth name: its
+  // RPC address comes from the web3 chain list, which is not built at start.
+  // A failed try is made again on the next name.
+  let provider = null
+  function ensProvider () {
+    if (!provider) {
+      provider = ethereumRpcUrl()
+        .then((url) => new JsonRpcProvider(url))
+        .catch((err) => {
+          provider = null
+          throw err
+        })
+    }
+    return provider
+  }
 
   // Function to handle file and directory uploads
   async function handleFileUpload (request) {
@@ -555,7 +569,7 @@ export async function createHandler (ipfsOptions, session, securityOptions = {})
     if (ensName) {
       // ENS resolution with caching
       try {
-        const resolver = await provider.getResolver(ensName)
+        const resolver = await (await ensProvider()).getResolver(ensName)
         if (!resolver) { throw new Error('No resolver found for ENS name ' + ensName) }
 
         let contentHashRaw

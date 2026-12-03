@@ -50,10 +50,10 @@ async function loadIpfs ({ createNode }) {
     '../../src/protocols/config.js': {
       ensCache,
       saveEnsCache: sinon.stub(),
-      RPC_URL: 'http://localhost:8545',
       ipfsCache: [],
       saveIpfsCache: sinon.stub()
     },
+    '../../src/protocols/web3-chains.js': { ethereumRpcUrl: sinon.stub().resolves('http://localhost:8545') },
     ethers: { JsonRpcProvider: class { async getResolver () { return null } } }
   })
 }

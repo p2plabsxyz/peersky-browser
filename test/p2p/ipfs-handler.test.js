@@ -126,6 +126,7 @@ async function loadIpfsHandlerModule (overrides = {}) {
 
   const providerGetResolver = overrides.providerGetResolver || sinon.stub().resolves(null)
   const providerCtorSpy = sinon.spy()
+  const ethereumRpcUrl = sinon.stub().resolves(overrides.rpcUrl || 'http://localhost:8545')
 
   const module = await esmock('../../src/protocols/ipfs-handler.js', {
     'mime-types': {
@@ -170,10 +171,10 @@ async function loadIpfsHandlerModule (overrides = {}) {
     '../../src/protocols/config.js': {
       ensCache,
       saveEnsCache: overrides.saveEnsCache || sinon.stub(),
-      RPC_URL: overrides.rpcUrl || 'http://localhost:8545',
       ipfsCache: overrides.ipfsCache || [],
       saveIpfsCache: overrides.saveIpfsCache || sinon.stub()
     },
+    '../../src/protocols/web3-chains.js': { ethereumRpcUrl },
     ethers: {
       JsonRpcProvider: class FakeProvider {
         constructor (url) {
@@ -197,7 +198,8 @@ async function loadIpfsHandlerModule (overrides = {}) {
     peerIdFromCID,
     contentHashApi,
     providerCtorSpy,
-    providerGetResolver
+    providerGetResolver,
+    ethereumRpcUrl
   }
 }
 
@@ -424,8 +426,9 @@ describe('IPFS protocol handler', function () {
     const stat = sinon.stub().resolves({ type: 'file' })
     const cat = sinon.stub().callsFake(() => bufferStream('ens-index'))
 
-    const { module, contentHashApi, providerGetResolver } = await loadIpfsHandlerModule({
+    const { module, contentHashApi, providerGetResolver, providerCtorSpy, ethereumRpcUrl } = await loadIpfsHandlerModule({
       providerGetResolver: getResolver,
+      rpcUrl: 'https://rpc.example.com',
       contentHashApi: {
         getCodec: sinon.stub().returns('ipfs-ns'),
         decode: sinon.stub().returns('bafy-ens-root')
@@ -449,6 +452,9 @@ describe('IPFS protocol handler', function () {
     })
 
     const handler = await module.createHandler({ repo: 'test-ens' }, { getBlobData: sinon.stub() })
+    // No Ethereum provider, and no chain list for its address, until a name asks.
+    expect(ethereumRpcUrl.called).to.equal(false)
+    expect(providerCtorSpy.called).to.equal(false)
 
     const first = await callHandler(handler, { url: 'ipfs://vitalik.eth/index.html' })
     expect(first.statusCode).to.equal(200)
@@ -457,6 +463,9 @@ describe('IPFS protocol handler', function () {
     const second = await callHandler(handler, { url: 'ipfs://vitalik.eth/index.html' })
     expect(second.statusCode).to.equal(200)
 
+    expect(ethereumRpcUrl.callCount).to.equal(1)
+    expect(providerCtorSpy.callCount).to.equal(1)
+    expect(providerCtorSpy.calledWith('https://rpc.example.com')).to.equal(true)
     expect(providerGetResolver.calledWith('vitalik.eth')).to.equal(true)
     expect(getContentHash.callCount).to.equal(1)
     expect(contentHashApi.getCodec.called).to.equal(true)
