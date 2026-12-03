@@ -122,6 +122,23 @@ describe('AI Chat: memory for the last work, and for an app by name', function (
     expect(all.length).to.be.at.most(RELEVANT_CHARS + 200)
   })
 
+  // "What did I ask about rivers?" reads as a question about the last work,
+  // so the newest exchange was the answer, and another device that asked
+  // got the four newest, not the one about rivers.
+  it('gives what a question about the last work names, when memory has it', function () {
+    const rivers = [...exchange('ai-chat', 'Name three rivers in Europe.', 'The Danube, the Rhine and the Seine.', 0), ...entries]
+    for (const question of ['What did I ask about rivers?', 'What did I write about the rivers of Europe?']) {
+      const text = memoryContext(rivers, question)
+      expect(text, question).to.include('user: Name three rivers in Europe.')
+      expect(text, question).to.not.include('What the person last did')
+    }
+    expect(pickMemory(rivers, 'What did I ask about rivers?').map((i) => i.text)).to.deep.equal(['Name three rivers in Europe.', 'The Danube, the Rhine and the Seine.'])
+    // Naming only when, in which app or on which device: the last work.
+    for (const question of ['What did I write in P2PMD?', 'What did I work on in P2PMD this week?', 'What did I write in P2PMD on my Studio?']) {
+      expect(memoryContext(rivers, question), question).to.include('What the person last did with AI in P2PMD, from their memory, on 2026-11-19 09:04')
+    }
+  })
+
   it('knows a question about the person\'s own last work, and not about the latest news', function () {
     for (const q of ['I mean what was the last thing we worked on in P2PMD?', 'What did I write in P2PMD?', 'What was my latest note?', 'What have we been working on?']) expect(asksRecent(q), q).to.equal(true)
     for (const q of ["What's the latest news?", 'Write a haiku about the last snow of winter.', 'What are the latest phones?', 'How do P2PMD rooms work?']) expect(asksRecent(q), q).to.equal(false)
