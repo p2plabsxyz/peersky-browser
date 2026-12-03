@@ -95,12 +95,19 @@ function heading (label) {
 // names none needs a section that scores SCORE_UNNAMED, matches two of its
 // words, and matches most of what it says (COVERAGE, its words weighed by
 // how rare they are in the docs): "a good book about history" matches
-// History but not the book. A follow-up to a question that named an app
-// needs the same, with a lower score.
+// History but not the book. That section is one of the help's steps, which
+// say what people ask in their words (on the phone they alone decide), or a
+// docs section whose headings carry HEADING_SHARE of the question. The docs'
+// text explains how things work in everyday words, so any question meets
+// two of its words there: "Say hi in three words." matched AI Chat's docs,
+// and AI Chat answered it with PeerSky's docs and no web search. A
+// follow-up to a question that named an app needs a lower score, from any
+// section.
 const SCORE_NAMED = 4
 const SCORE_UNNAMED = 6
 const SCORE_FOLLOW_UP = 4
 const COVERAGE = 0.6
+const HEADING_SHARE = 0.35
 // Sections that score less than this part of the best one stay out. An
 // app's own steps are cut closer: a small model mixed the steps of the
 // parts that came along.
@@ -374,7 +381,8 @@ export function buildIndex (docs) {
             length += weight
           }
         }
-        count(terms(section.path.join(' ') + ' ' + (source.tags || '')), HEADING_WEIGHT)
+        const head = terms(section.path.join(' ') + ' ' + (source.tags || ''))
+        count(head, HEADING_WEIGHT)
         count(terms(text), 1)
         sections.push({
           label: section.path.join(' > '),
@@ -382,6 +390,8 @@ export function buildIndex (docs) {
           text,
           counts,
           length,
+          // What it is about: the words of its headings and its doc's tags.
+          heads: new Set(head),
           // The help's steps are about the app their heading names.
           apps: new Set(terms(source.steps ? section.path.slice(1).join(' ') : source.tags || '').filter((w) => APPS.has(w))),
           intro: section.path.length === 1,
@@ -478,7 +488,8 @@ export function searchHelp (index, question, { context = '', maxBytes = MAX_DOCS
   const enough = carried.length ? SCORE_FOLLOW_UP : SCORE_UNNAMED
   const about = named
     ? scored.some((s) => s.own >= SCORE_NAMED)
-    : scored.some((s) => s.own >= enough && s.matched >= Math.min(2, own.length) && s.weight >= asked * COVERAGE)
+    : scored.some((s) => s.own >= enough && s.matched >= Math.min(2, own.length) && s.weight >= asked * COVERAGE &&
+      (carried.length > 0 || s.section.steps || own.reduce((sum, w) => sum + (s.section.heads.has(w) ? idf(index, w) : 0), 0) >= asked * HEADING_SHARE))
   if (!about) return []
 
   // Best first, while they score at least half the best one; the help's

@@ -65,7 +65,7 @@ Only the person who made a room can edit it.
 
 ## PeerChat: send a file or a picture
 
-Click "+" ("Attach file") left of the message box, or drop files onto the chat. In a group, pictures and videos are checked on your computer before they are sent, and explicit, violent or graphic ones are not sent, unless the group's creator turned that check off in Edit room. P2P Republic keeps every check on.
+To send someone a file or a picture, click "+" ("Attach file") left of the message box, or drop files onto the chat. In a group, pictures and videos are checked on your computer before they are sent, and explicit, violent or graphic ones are not sent, unless the group's creator turned that check off in Edit room. P2P Republic keeps every check on.
 
 ## PeerChat: search
 
@@ -90,13 +90,13 @@ Keep PeerSky open: the note is shared from your computer. Earlier notes are unde
 
 ## P2PMD: slides, export and publish
 
-- Slides: put a line with --- between slides, then click "View as Slides".
+- Slides, to present a note: put a line with --- between slides, then click "View as Slides".
 - Export: the "Export" menu has "Export as HTML", "Export to PDF" and "Export as Slides".
-- Publish: pick hyper://, ipfs:// or https://, "Public" or "Private", then click "Publish" to get a link.
+- Publish a note: pick hyper://, ipfs:// or https://, "Public" or "Private", then click "Publish" to get a link.
 
 ## P2PMD: Local AI
 
-Below the editor, open "Local AI", describe a new note, a change to this one or a question about it, and click "Generate". An answer can be copied ("Copy") or put in the note ("Insert into note"). It runs on your own devices and shows only while AI is on.
+Below the editor, open "Local AI", describe a new note, a change to this one or a question about it, and click "Generate". An answer can be copied ("Copy") or put in the note ("Insert into note"), and "Undo" takes an AI edit back. It runs on your own devices and shows only while AI is on.
 
 ## PeerPad
 
@@ -197,12 +197,23 @@ The AI mesh lets your own computers and phones use each other's models, connecte
 2. On the first computer, type a name and click "Create a mesh".
 3. On the mesh, click "Add a device": it shows a QR code and a code, with "Copy code".
 4. On another computer: with the same switch on, click "Join a mesh", paste the code and click "Join". On a phone: Settings, "Local AI", "Join your mesh", then scan the QR code.
+5. AI Chat and P2PMD can then use a model on another computer or phone in the mesh: "Automatic" picks one for each question, or pick one in the model menu, which says where each model is.
 
 Share the code only with your own devices.
 
 ## AI mesh: lending and the public mesh
 
 In Settings, "AI / LLMs", while the mesh is on: "Lend this computer" lets your other devices use it, with "Memory to lend" and "Only when plugged in". "Public mesh" has "Use public devices when mine can't" and "Run requests for others": both are off unless you turn them on, and with them, strangers' computers read those questions.
+
+## AI: where your questions and data go
+
+AI Chat and P2PMD run the model on your computer, and your questions and data are not sent anywhere else, except:
+- In your AI mesh, a question can run on another of your own devices, which reads it.
+- With "Use public devices when mine can't" on (it is off unless you turn it on), strangers' computers can read a question, but never one with your files, pictures, notes or AI memory.
+- A question that needs the web sends DuckDuckGo the question and a few search words, and the pages found open from your computer. With the globe off, only one that clearly needs the web, like news, weather or prices, is searched, and AI Chat says so.
+- With "Another server" in Settings, "AI / LLMs", questions go to that server.
+
+Getting a model goes to Hugging Face. The privacy policy has the rest.
 
 ## Link Device: link a phone or another computer
 
@@ -229,7 +240,7 @@ PeerSky on a computer has no Burn button: Burn is on PeerSky for phones. On a co
 
 Open Settings with the gear at the right end of the top bar, or peersky://settings.
 - Search engine: "Search", "Default search engine" (DuckDuckGo, Brave Search, Ecosia, Kagi, Startpage or "Custom").
-- Theme: "Appearance", "Color theme".
+- Theme, light or dark mode: "Appearance", "Color theme" ("Light", "Dark", "Transparent" or a color).
 - Wallpaper: "Appearance", "Built-in wallpapers", or "Custom wallpaper", "Choose Image".
 
 ## Ads and trackers
@@ -247,6 +258,14 @@ Paste a magnet link into the address bar, or drop a .torrent file on it, and cli
 ## Incognito windows
 
 Open one from the File menu, "New Incognito Window", or with Cmd+Shift+N (Ctrl+Shift+N on Windows and Linux). It keeps no history, saved tabs, download records or AI memory, and its cookies, cache and site permissions go when the last incognito window closes. Extensions stay out of it. AI Chat's ghost button starts a chat that is not saved, in any window.
+
+## Pages: zoom, find text and print
+
+- Zoom: "View", "Zoom In" (Cmd+=), "Zoom Out" (Cmd+-) and "Actual Size" (Cmd+0). Each tab keeps its own zoom.
+- Find text on the page: "Edit", "Find in Page" (Cmd+F).
+- Print the page: "File", "Print..." (Cmd+P).
+
+On Windows and Linux, use Ctrl in place of Cmd.
 
 ## Tabs: tab groups and vertical tabs
 

@@ -429,7 +429,13 @@ describe('PeerSky help in AI Chat: the help\'s steps', function () {
       ['how do I burn my tabs?', 'Burn tabs and clearing data'],
       ['how do I change the search engine in PeerSky?', 'Settings: change the search engine, theme or wallpaper'],
       ['how do I make a tab group?', 'Tabs: tab groups and vertical tabs'],
-      ['how do I open an incognito window', 'Incognito windows']
+      ['how do I open an incognito window', 'Incognito windows'],
+      ['how do I turn on dark mode?', 'Settings: change the search engine, theme or wallpaper'],
+      ['how do I zoom in?', 'Pages: zoom, find text and print'],
+      ['how do I send a picture to someone?', 'PeerChat: send a file or a picture'],
+      ['how do I present my notes?', 'P2PMD: slides, export and publish'],
+      ['how do I use a model on another computer?', 'AI mesh: connect your devices'],
+      ['does the AI send my data anywhere?', 'AI: where your questions and data go']
     ]
     for (const [question, heading] of cases) expect((await labels(question))[0], question).to.equal(`PeerSky help > ${heading}`)
   })
@@ -455,6 +461,13 @@ describe('PeerSky help in AI Chat: the help\'s steps', function () {
     // photosynthesis work?", quoted in docs/LLM.md, made that question
     // PeerSky's, and AI Chat answered it with the docs and no web search.
     for (const question of ['how does photosynthesis work?', 'What is on my shopping list?', 'how do I run a lemonade stand?']) {
+      expect(await labels(question), question).to.deep.equal([])
+      expect(await asksAboutPeersky(chat(question), { root: ROOT }), question).to.equal(false)
+    }
+    // Nor one whose words only meet in the docs' text, which says how things
+    // work in everyday words: "Say hi in three words." got PeerChat's steps,
+    // and "find the prices of these online" was not searched.
+    for (const question of ['Say hi in three words.', 'find the prices of these online', 'how do I read a file in Python?', 'how do I send a picture by email?', 'count to ten']) {
       expect(await labels(question), question).to.deep.equal([])
       expect(await asksAboutPeersky(chat(question), { root: ROOT }), question).to.equal(false)
     }

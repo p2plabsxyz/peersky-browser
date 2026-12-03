@@ -383,20 +383,23 @@ PeerChat?" once got the steps for a tab group. "PeerChat", "peer chat" and
 ("PeerChatでグループ") is a word of its own, and the asks people make most
 (group, create, invite, join, leave, share, message, block, note, model,
 download, file, song) are known in PeerSky's languages, so "¿Cómo creo un
-grupo en PeerChat?" finds the steps for a room. A question about anything
-else gets none. Every AI Chat answer is asked to be short, a few sentences
-or a short list of steps, and when the help does not cover the question, to
-say so and offer to search the web, never to answer with other projects that
-share a name. Other pages that use `window.llm` get neither
-(`src/llm/help.js`). A question the help answers is not searched on the
-web, even with the globe on: pages about other apps by the same words led
-small models away from it ("how do I create a group in peerchat?" found
-three other projects called PeerChat), and the question stays on this
-computer (`asksAboutPeersky`). One that asks in so many words to search
-("search the web for ...", the AI mesh's `askedToSearch`) is searched. Such
-a how-to also leaves AI Chat's memory of earlier chats out (`llm-intent`
-says `help: true`), unless it asks about them: an old wrong answer to the
-same question led a small model away from the steps.
+grupo en PeerChat?" finds the steps for a room. A question that names no
+app counts only when the help's steps match it, or a docs section whose
+headings name what it asks: the docs' text says how things work in everyday
+words, which any question shares, and a greeting once got PeerChat's steps.
+A question about anything else gets none. Every AI Chat answer is asked to
+be short, a few sentences or a short list of steps, and when the help does
+not cover the question, to say so and offer to search the web, never to
+answer with other projects that share a name. Other pages that use
+`window.llm` get neither (`src/llm/help.js`). A question the help answers is
+not searched on the web, even with the globe on: pages about other apps by
+the same words led small models away from it ("how do I create a group in
+peerchat?" found three other projects called PeerChat), and the question
+stays on this computer (`asksAboutPeersky`). One that asks in so many words
+to search ("search the web for ...", the AI mesh's `askedToSearch`) is
+searched. Such a how-to also leaves AI Chat's memory of earlier chats out
+(`llm-intent` says `help: true`), unless it asks about them: an old wrong
+answer to the same question led a small model away from the steps.
 
 While an answer works, one line says what it does right now, each step set
 where it happens (`status.js`, as PeerSky on the phone says it): "Loading
