@@ -532,7 +532,8 @@ Qwen3.5-4B-Q6_K.gguf, with the quant when two files of one model are listed. Und
 devices running it and the memory each uses for it, said as memory so it is
 not read as the model's size: "MacBook · 3.1 GB memory in use", or with
 several "Memory in use: MacBook 3.1 GB · Studio 5.2 GB" (the route's
-`devices`). An answer
+`devices`). It goes when another device carries the answer on, since it was
+the memory of the devices the answer left. An answer
 that has to wait for another one to finish says "Waiting for another answer
 to finish" until it starts, or "Waiting for another answer on Studio to
 finish" when it waits on another device. One that waits on devices of the

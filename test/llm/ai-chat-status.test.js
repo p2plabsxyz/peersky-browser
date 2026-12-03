@@ -92,7 +92,11 @@ describe('AI Chat: the line while it works', function () {
     // The model loading, by name.
     expect(src).to.include("waitWords = chunk.waiting ? waitText(chunk.waiting, { model: modelWord }) : '';")
     // A device gone quiet mid-answer: said under the answer, whose words stay.
-    expect(src).to.include("if (chunk.waiting?.reason === 'silent') {\n          quiet = true;\n          showDevices(waitWords);\n        } else if (quiet) {\n          quiet = false;\n          showDevices(devicesText(route));")
+    expect(src).to.include("if (chunk.waiting?.reason === 'silent') {\n          quiet = true;\n          showDevices(waitWords);\n        } else if (quiet) {\n          quiet = false;\n          showDevices(moved ? '' : devicesText(route));")
+    // Carried on by another device: the memory in use under the answer was
+    // the devices' it left, so that line goes, and a quiet spell after does
+    // not bring it back.
+    expect(src).to.include("setMessageRoute(msgEl, route);\n        moved = true;\n        showDevices('');")
   })
 })
 
