@@ -168,7 +168,12 @@ can join it, and then their device can be given your prompts too, so share the
 code only with your own devices. Your devices find each other over the Hyper
 network and your local network, as described under Peer-to-Peer Networks. The
 nodes that help them meet see your IP address and a hashed topic, never the
-code.
+code. When two of your devices cannot reach each other directly, as on some
+mobile networks, they connect through a computer of yours in the same mesh
+that reaches both, and this computer does that for your devices too. It
+passes along what they send still encrypted and cannot read it, though it can
+tell when they talk and how much. Phones and strangers' devices never do
+this, and a model split across devices never runs this way.
 
 The public mesh is off too. With Use public devices when mine can't on, your
 prompts can run on strangers' computers, which read them, and nothing proves
