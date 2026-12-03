@@ -657,8 +657,9 @@ function andList (names) {
  * The line under "Share memory with my meshes", both ways: which meshes'
  * devices can read what this computer remembers, and that AI Chat, its
  * agents and Local AI here read theirs, from the AI mesh status (the SDK's meshMemory.readers). It is a
- * pool: only devices that have it on too are in it. on: the switch; meshOn:
- * the AI mesh switch.
+ * pool: only devices that have it on too are in it. On, it also says that a
+ * device that joins with the code counts as one of yours, in the phone's
+ * words. on: the switch; meshOn: the AI mesh switch.
  */
 export function meshMemoryText ({ on = false, meshOn = false, status = null } = {}) {
   if (!meshOn) return 'Turn on the AI mesh below first. Then your devices in it that have this on too can read what this computer remembers of your chats with AI, and AI Chat, its agents and Local AI here read theirs.'
@@ -678,7 +679,7 @@ export function meshMemoryText ({ on = false, meshOn = false, status = null } = 
     .map((d) => plainName(d.name) || 'Unnamed device')
   const now = pooled.length ? ` ${andList(pooled)} ${pooled.length === 1 ? 'has' : 'have'} it on now.` : ''
   return on
-    ? `Your devices in ${where} that have this on too can read what this computer remembers of your chats with AI, and AI Chat, its agents and Local AI here read theirs. So can any device you give one of those codes.${now}`
+    ? `Your devices in ${where} that have this on too can read what this computer remembers of your chats with AI, and AI Chat, its agents and Local AI here read theirs. Any device that joins with the AI mesh code counts as one of yours.${now}`
     : `Off. With it on, your devices in ${where} that have it on too can read what this computer remembers of your chats with AI, and AI Chat, its agents and Local AI here read theirs.${now}`
 }
 

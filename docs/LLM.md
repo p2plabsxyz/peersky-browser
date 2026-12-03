@@ -1519,8 +1519,8 @@ peer-llm](https://github.com/p2plabsxyz/peer-llm/blob/main/docs/sdk.md#mesh-memo
 not the memory a computer lends to run models. It shows only while AI and
 LLM Memory are on, and works only while the AI mesh is on too; turning
 memory off turns it off. The line under it says both ways, names the
-meshes, the devices that have it on now, and that a device given one of
-those codes can read it too.
+meshes and the devices that have it on now, and says that any device that
+joins with the AI mesh code counts as one of the person's own.
 
 - **What is shared.** A question from another device gets what the same
   question here would get of memory (`pickMemory` in
