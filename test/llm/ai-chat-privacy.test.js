@@ -25,6 +25,12 @@ describe('AI Chat: questions about privacy and security', function () {
     expect(facts).to.include('P2P Labs, who make PeerSky, have no accounts, no analytics and no servers of their own. Nothing is collected, so there is nothing to share or sell.')
     expect(facts).to.include("Chats, AI memory, notes and models stay on the person's own devices.")
     expect(facts).to.include('on this computer, or on their other devices in their AI mesh, connected directly and encrypted.')
+    // Two of their devices that can't meet go through a computer of theirs
+    // (peer-llm's relay), as the privacy policy says, in words that say
+    // what is true.
+    const relayed = "When two of their devices can't reach each other directly, a computer of theirs passes the chat along, still encrypted, and can't read it."
+    expect(facts).to.include(`connected directly and encrypted. ${relayed}`)
+    expect(privacyFacts({ publicMesh: true })).to.include(`connected directly and encrypted. ${relayed} The public mesh is on`)
     expect(facts).to.include('goes to DuckDuckGo, with a few search words')
     expect(facts).to.include('A place name goes to OpenStreetMap for a map. A VPN hides their IP address from them.')
     expect(facts).to.include('Say plainly that nothing is collected, so nothing can be shared.')
@@ -41,6 +47,8 @@ describe('AI Chat: questions about privacy and security', function () {
     expect(policy).to.include('PeerSky sends DuckDuckGo the question and a few search words your model writes')
     expect(policy).to.include("gets a small map from OpenStreetMap: PeerSky sends the place's name")
     expect(policy).to.include('With it on, your prompts can run on your other devices in the mesh')
+    expect(policy).to.include('When two of your devices cannot reach each other directly, as on some mobile networks, they connect through a computer of yours in the same mesh that reaches both')
+    expect(policy).to.include('passes along what they send still encrypted and cannot read it')
   })
 
   // An answer given with memory says what memory said ("your dog is
