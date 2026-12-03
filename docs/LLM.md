@@ -1160,7 +1160,11 @@ files, such as a paper's PDF, a download, where to buy it, a newer version,
 news or reviews, and writes the queries from what they show (the paper's
 title, not "find this paper"). The model is told that reading, summarizing,
 explaining or translating a file needs no search, and translation, writing,
-math and code never reach it. The files themselves never go to DuckDuckGo, only the words the
+math and code never reach it. A small model (up to 10B parameters) is not
+asked: a 0.8B searched a shopping list's own lines for "what is on this
+list?". With one, only a question whose words need the web, such as "find
+the prices of these online", is searched.
+The files themselves never go to DuckDuckGo, only the words the
 model wrote, and a note above the answer names them: "Searched the web for
 words from your files: "The entropic brain pdf". The files themselves stayed
 on this computer."
