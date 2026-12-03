@@ -117,7 +117,9 @@ async function startApi () {
   try {
     server = await createHttpServer(node.mesh, { port: config.api.port, contextLength: config.contextLength })
   } catch (err) {
-    apiError = err.code === 'EADDRINUSE' ? 'port-in-use' : (err.message || 'failed')
+    // Taken by another program, or kept by the system: Windows keeps
+    // ranges of ports for itself (Hyper-V, WSL) and refuses them.
+    apiError = err.code === 'EADDRINUSE' ? 'port-in-use' : err.code === 'EACCES' ? 'port-not-allowed' : (err.message || 'failed')
     log('warn', `Local API not started: ${err.message}`)
   }
 }

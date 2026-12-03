@@ -655,6 +655,13 @@ describe('the AI mesh worker', function () {
     expect((await w.call('status')).value.id).to.equal('fake-node')
   })
 
+  it('reports when the system keeps the local API port for itself', async function () {
+    const w = await startWorker()
+    const ready = await w.start(config(w.dir, { api: { port: 2 } }))
+    expect(ready.status.api).to.deep.equal({ port: 2, url: null, error: 'port-not-allowed' })
+    expect((await w.take((m) => m.type === 'log' && m.level === 'warn')).message).to.contain('EACCES')
+  })
+
   it('reports when the local API port is taken, and moves the API when its settings change', async function () {
     const w = await startWorker()
     const ready = await w.start(config(w.dir, { api: { port: 1 } }))

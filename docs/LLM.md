@@ -164,7 +164,8 @@ The local API lets other programs on this computer use the built-in engine,
 the way they use Ollama. It is on by default at
 `http://127.0.0.1:11435/v1`, which the Local API row shows with Copy. The
 port can be changed there (1024 to 65535), and the row says so when another
-program holds it. The row shows the address the local API runs on, and none
+program holds it, or when Windows keeps it for itself (it sets ranges of ports
+aside for Hyper-V and WSL). The row shows the address the local API runs on, and none
 while its port is taken, so Copy never gives an app another program's port.
 One message shows at a time: a port typed wrong says so alone. It runs while AI is on with the built-in engine, whenever
 the engine does: from launch when a model is on this computer or the AI mesh

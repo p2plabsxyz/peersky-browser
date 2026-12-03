@@ -913,6 +913,8 @@ describe('Settings, AI: the local API', function () {
 
   it('says when the port is taken', function () {
     expect(apiProblem({ api: { port: 11435, url: null, error: 'port-in-use' } }, settings)).to.equal('Port 11435 is in use. Choose another port.')
+    // Windows keeps ranges of ports for itself.
+    expect(apiProblem({ api: { port: 11435, url: null, error: 'port-not-allowed' } }, settings)).to.equal('This computer keeps port 11435 for itself. Choose another port.')
     expect(apiProblem({ api: { port: 11435, url: null, error: 'EACCES' } }, settings)).to.equal('The local API did not start: EACCES')
     expect(apiProblem({ api: { port: 11435, url: 'http://127.0.0.1:11435', error: null } }, settings)).to.equal(null)
     expect(apiProblem({ api: { error: 'port-in-use' } }, { ...settings, api: false })).to.equal(null)

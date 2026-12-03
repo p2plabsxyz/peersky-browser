@@ -727,6 +727,7 @@ export function apiProblem (status, aiMesh) {
   // An answer about the port it had before.
   if (Number.isInteger(api.port) && api.port !== port) return null
   if (api.error === 'port-in-use') return `Port ${port} is in use. Choose another port.`
+  if (api.error === 'port-not-allowed') return `This computer keeps port ${port} for itself. Choose another port.`
   return `The local API did not start: ${plainName(String(api.error), 300)}`
 }
 

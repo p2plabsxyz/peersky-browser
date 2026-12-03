@@ -382,9 +382,11 @@ export async function createNodeMesh ({ dir, storage, log, ...options }) {
   }
 }
 
-// Port 1 stands for a port another program holds.
+// Port 1 stands for a port another program holds, port 2 for one the
+// system keeps for itself (as Windows does with ranges of ports).
 export async function createHttpServer (mesh, { port, contextLength }) {
   if (port === 1) throw Object.assign(new Error('listen EADDRINUSE: address already in use 127.0.0.1:1'), { code: 'EADDRINUSE' })
+  if (port === 2) throw Object.assign(new Error('listen EACCES: permission denied 127.0.0.1:2'), { code: 'EACCES' })
   mesh.note('createHttpServer', { port, contextLength })
   return { port, close: async () => mesh.note('closeHttpServer', port) }
 }
