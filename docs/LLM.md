@@ -694,7 +694,11 @@ blocks of their own (`site.js`). AI Chat shows it under the answer
   memory. It loads nothing from anywhere (a Content-Security-Policy of
   `default-src 'none'` plus its own inline scripts and styles), and PeerSky
   keeps any frame in AI Chat from going to another address
-  (`src/llm/site-server.js` `guardPreviews`).
+  (`src/llm/site-server.js` `guardPreviews`). Its scripts run only once the
+  person clicks Run, which shows for a site that has any: over WebRTC a
+  script reaches any server it names, which no Content-Security-Policy
+  stops, so a site a web page talked the model into could otherwise send
+  what it holds the moment the answer shows.
 - Open in new window: PeerSky serves the site's files read-only at
   `http://<random>.localhost:<port>/`, on 127.0.0.1 alone, GET and HEAD
   only, a server per site (IPC `ai-chat-site-open`, AI Chat only, AI on).
@@ -702,9 +706,10 @@ blocks of their own (`site.js`). AI Chat shows it under the answer
   pages at `localhost` and `127.0.0.1` in, and from `window.llm`, which
   PeerSky offers `localhost`. It loads its own files and nothing from other
   sites, as the preview does (a Content-Security-Policy of `default-src
-  'self'` plus its inline scripts and styles), so a site a web page talked
-  the model into cannot send what the chat holds anywhere when it opens.
-  The servers close when AI Chat's page goes.
+  'self'` plus its inline scripts and styles). Its scripts run there, as
+  after Run: like any page, it can open or go to another address and use
+  WebRTC, so it sends what it holds wherever its scripts say. It never
+  reads the chat. The servers close when AI Chat's page goes.
 - Publish: to Hyper with a title, as PeerPad asks for one, into a folder
   named by it in the drive `ai-chat-sites`, or to IPFS, through PeerPad's
   `share.js`, the same PUT to the hyper:// and ipfs:// handlers PeerPad and

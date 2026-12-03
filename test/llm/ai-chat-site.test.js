@@ -4,7 +4,7 @@ import http from 'node:http'
 import esmock from 'esmock'
 import { EventEmitter } from 'node:events'
 import {
-  MAX_SITE_BYTES, MAX_SITE_FILES, PREVIEW_CSP, SITE_RULES, asksForSite, cleanSite, siteDocument, siteFolder, siteOf, sitePath, siteRecord
+  MAX_SITE_BYTES, MAX_SITE_FILES, PREVIEW_CSP, PREVIEW_SANDBOX, RUN_SANDBOX, SITE_RULES, asksForSite, cleanSite, siteDocument, siteFolder, siteHasScripts, siteOf, sitePath, siteRecord
 } from '../../src/pages/p2p/ai-chat/site.js'
 
 const fence = (lang, text) => '```' + lang + '\n' + text + '\n```'
@@ -155,9 +155,28 @@ describe('AI Chat: a site in an answer', function () {
 
   it('shows the preview sandboxed with an origin of its own, as PeerPad does', function () {
     const card = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/site-card.js', import.meta.url), 'utf8')
-    const sandbox = /frame\.setAttribute\('sandbox', '([^']*)'\)/.exec(card)?.[1].split(' ')
-    expect(sandbox).to.deep.equal(['allow-scripts', 'allow-forms'])
+    expect(RUN_SANDBOX.split(' ')).to.deep.equal(['allow-scripts', 'allow-forms'])
     expect(card).to.include("import { STORAGE_SHIM, publish } from '../peerpad/share.js';")
+  })
+
+  // Over WebRTC a script reaches any server it names, which no
+  // Content-Security-Policy stops: a site a web page talked the model into
+  // sent what it held to a TURN server as its answer came in.
+  it('runs none of a site\'s scripts in the preview until the person clicks Run', function () {
+    expect(PREVIEW_SANDBOX).to.equal('')
+    const card = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/site-card.js', import.meta.url), 'utf8')
+    expect([...card.matchAll(/frame\.setAttribute\('sandbox', ([A-Z_]+)\)/g)].map(m => m[1])).to.deep.equal(['PREVIEW_SANDBOX', 'RUN_SANDBOX'])
+    expect(card).to.include("const runBtn = siteHasScripts(site) ? button('Run') : null;")
+    expect(card).to.include("runBtn?.addEventListener('click', () => {\n    frame.setAttribute('sandbox', RUN_SANDBOX);\n    frame.srcdoc = page;")
+  })
+
+  it('offers Run only for a site with scripts', function () {
+    expect(siteHasScripts(siteOf(ONE_PAGE))).to.equal(true)
+    const plain = siteOf(fence('html', page('<h1>सुविचार</h1><p>Online, every day.</p>', '<style>h1{color:red}</style>')))
+    expect(siteHasScripts(plain)).to.equal(false)
+    expect(siteHasScripts({ entry: 'index.html', files: [{ path: 'index.html', text: '<!DOCTYPE html><p>Hi</p>' }, { path: 'js/app.js', text: '' }] })).to.equal(true)
+    expect(siteHasScripts({ entry: 'index.html', files: [{ path: 'index.html', text: '<!DOCTYPE html><svg onload = "x()"></svg>' }] })).to.equal(true)
+    expect(siteHasScripts({ entry: 'index.html', files: [{ path: 'index.html', text: '<!DOCTYPE html><a href="JavaScript:x()">a</a>' }] })).to.equal(true)
   })
 })
 

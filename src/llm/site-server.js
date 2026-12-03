@@ -12,11 +12,13 @@
 // before giving localhost window.llm; a made site gets neither. The servers
 // close when AI Chat's page goes (closes, reloads or leaves).
 //
-// Its preview in the chat is a sandboxed frame that loads nothing and goes
-// nowhere: guardPreviews keeps a frame in AI Chat from leaving its page.
-// Served, it loads its own files and nothing from anywhere else either
-// (SITE_CSP): a site a web page talked the model into could otherwise send
-// what the chat holds to another site the moment it opens.
+// Its preview in the chat is a sandboxed frame that loads nothing, goes
+// nowhere (guardPreviews keeps a frame in AI Chat from leaving its page) and
+// runs no script until the person clicks Run: over WebRTC a script reaches
+// any server it names, which no rule on loading stops. Served, it loads its
+// own files and nothing from anywhere else either (SITE_CSP), and its
+// scripts run, as the person asked by opening it: like any page, it can go
+// to another address or use WebRTC with what it holds, never the chat.
 
 import crypto from 'node:crypto'
 import http from 'node:http'
