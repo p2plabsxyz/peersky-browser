@@ -524,8 +524,10 @@ a model by the question, so the plan is made with the chat's own messages
 (`aiMeshPlan(model, messages)`, bounded in `src/llm/plan-request.js`) and
 comes as the stream's first chunk, `{ planned: route }`, for AI Chat only;
 the answer's own route follows with its first words and names the model
-that answers. The Thinking line, the answer's label and the model menu use
-one name for a model, the menu's. Under the answer, while it runs, are the
+that answers. The Thinking line, the line above an answer and the model menu
+use one name for a model, the menu's, which PeerSky gives as PeerSky on the
+phone does (`@p2plabs/peer-llm/model-name`): "Qwen3.5 4B" for the file
+Qwen3.5-4B-Q6_K.gguf, with the quant when two files of one model are listed. Under the answer, while it runs, are the
 devices running it and the memory each uses for it, said as memory so it is
 not read as the model's size: "MacBook · 3.1 GB memory in use", or with
 several "Memory in use: MacBook 3.1 GB · Studio 5.2 GB" (the route's
@@ -1322,9 +1324,9 @@ PeerSky's own pages one chunk then carries `recovered`: `{ from, fromName,
 to, toName, afterTokens, code }`. When another of the person's devices split
 the answer, its last chunk on those pages is `{ served: { mode, devices } }`,
 each device by name with the layers it ran and its part of the model; AI
-Chat keeps that with the chat as a note under the answer, "Split: MacBook 40
-layers (19.8 GB) · Studio 40 layers (19.6 GB)", as it does for a split this
-computer heads. Other pages read nothing there, as for the route:
+Chat keeps that with the chat as a note under the answer, "Layers per
+device: MacBook 40 (19.8 GB) · Studio 40 (19.6 GB)", as it does for a split
+this computer heads. Other pages read nothing there, as for the route:
 they only get pieces that carry words, each with `content` as a string,
 so a page that adds `chunk.content` as it comes never shows "undefined".
 

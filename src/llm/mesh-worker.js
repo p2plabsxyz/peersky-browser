@@ -428,6 +428,8 @@ function chatModels (mesh) {
       id: m.id,
       name: m.name || '',
       alias: m.alias || '',
+      // From the model's header: two files of one model are told apart by it.
+      quant: typeof m.quant === 'string' ? m.quant.slice(0, 16) : '',
       bytes: m.bytes || 0,
       local: m.local === true,
       vision: m.vision === true,

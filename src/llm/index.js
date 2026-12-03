@@ -7,6 +7,7 @@ import { cleanWaiting } from './waiting.js'
 import { asksAboutPeersky, withPeerskyHelp } from './help.js'
 import { askedToMake, audioKind, picturePrompt, speechText } from '@p2plabs/peer-llm/intent'
 import { smallModel } from '@p2plabs/peer-llm/web'
+import { modelName, modelNames } from '@p2plabs/peer-llm/model-name'
 import { isOwnPeerskyPage, isPeerskyAppPage, isPeerskyPage } from '../backup/ipc-caller.js'
 import { onPageLeave } from './page-leave.js'
 
@@ -259,7 +260,7 @@ async function * builtinChatStream ({ messages = [], temperature, maxTokens, sto
   if (plan && withRoute) {
     try {
       const planned = await aiMeshPlan(typeof model === 'string' && model ? model : (settings.llm?.builtinModel || AUTO_MODEL), messages, { ownOnly })
-      if (planned?.route && !signal?.aborted) yield { planned: planned.route }
+      if (planned?.route && !signal?.aborted) yield { planned: namedRoute(planned.route) }
     } catch {}
   }
   const body = { messages, temperature: temperature ?? DEFAULT_TEMPERATURE, max_tokens: maxTokens ?? DEFAULT_MAX_TOKENS }
@@ -284,7 +285,7 @@ async function * builtinChatStream ({ messages = [], temperature, maxTokens, sto
         continue
       }
       if (!withRoute || (!route && !recovered)) yield delta
-      else yield { ...delta, ...(route && { route }), ...(recovered && { recovered }) }
+      else yield { ...delta, ...(route && { route: namedRoute(route) }), ...(recovered && { recovered: recovered.model ? { ...recovered, model: namedModel(recovered.model) } : recovered }) }
     }
   } catch (error) {
     // Kept from the public mesh, which could have run it: said so, where
@@ -292,6 +293,22 @@ async function * builtinChatStream ({ messages = [], temperature, maxTokens, sto
     if (ownOnly && publicUseOn(settings) && error?.code === 'ERR_NO_ROUTE' && !error.plan?.cause && NO_OWN_MODEL.test(error.message || '')) throw new Error(OWN_ONLY)
     throw own ? friendlyMeshError(error) : pageError(error)
   }
+}
+
+// A model as PeerSky's own pages show it, named as PeerSky on the phone
+// names it (@p2plabs/peer-llm/model-name): "Qwen3.5 4B", not its file's
+// name or alias, so an answer's label reads the same on both.
+function namedModel (model) {
+  if (!model || typeof model !== 'object') return model
+  const { alias, ...rest } = model
+  return { ...rest, name: modelName(model) || String(model.name || alias || '') }
+}
+
+// A route with the model Automatic picked for it (route.choice.model)
+// named so.
+function namedRoute (route) {
+  if (!route?.choice?.model) return route
+  return { ...route, choice: { ...route.choice, model: namedModel(route.choice.model) } }
 }
 
 // A split on another device as the SDK reports it at the end of an answer
@@ -431,9 +448,13 @@ ipcMain.handle('llm-models', async (event) => {
     // P2PMD and PeerPad's questions stay on the person's own devices: a
     // model only strangers have is left out of their menus.
     const own = (m) => m?.local === true || (Array.isArray(m?.peers) && m.peers.some((p) => p?.scope === 'private'))
-    const models = (Array.isArray(list) ? list : []).filter((m) => !isOwnApp(event) || own(m)).map((m) => ({
+    const kept = (Array.isArray(list) ? list : []).filter((m) => !isOwnApp(event) || own(m))
+    // Named as PeerSky on the phone names them: "Qwen3.5 4B", with the
+    // quant when two files of one model are on the list.
+    const names = modelNames(kept)
+    const models = kept.map((m, i) => ({
       id: m.id,
-      name: String(m.alias || m.name || 'Model').slice(0, 200),
+      name: String(names[i] || m.alias || m.name || 'Model').slice(0, 200),
       where: m.local ? 'This computer' : modelPlace(m.peers),
       local: m.local === true,
       vision: m.vision === true,
@@ -472,9 +493,9 @@ ipcMain.handle('llm-model-info', async (event, args) => {
       const plan = await aiMeshPlan(modelFor(event, args, settings), undefined, { ownOnly: isOwnApp(event) })
       // Whether a chat may carry images: the chosen model reads them, or
       // with Automatic, one of the person's models does.
-      const info = { model: plan?.model?.name || '', vision: plan?.vision === true }
+      const info = { model: modelName(plan?.model) || plan?.model?.name || '', vision: plan?.vision === true }
       if (isOwnPage(event) && plan?.route) {
-        info.route = plan.route
+        info.route = namedRoute(plan.route)
         if (plan.elsewhere === true) info.elsewhere = true
         // How much the model reads at once, so AI Chat can tell which
         // files fit.

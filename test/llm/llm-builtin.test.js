@@ -59,7 +59,8 @@ function fakeMesh () {
     list: [
       { id: 'b'.repeat(64), name: 'Gemma 4 26B', alias: '', bytes: 14e9, local: false, vision: true, peers: [{ name: 'Studio', scope: 'private' }] },
       { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B', alias: '', bytes: 5e8, local: true, vision: false, peers: [] },
-      { id: 'c'.repeat(64), name: 'gpt-oss 20B', alias: '', bytes: 12e9, local: false, vision: false, peers: [{ name: 'Rack', scope: 'public' }] }
+      // A computer sends its file's name.
+      { id: 'c'.repeat(64), name: 'gpt-oss-20b-MXFP4', alias: '', bytes: 12e9, local: false, vision: false, peers: [{ name: 'Rack', scope: 'public' }] }
     ],
     async aiMeshModels () {
       return mesh.list
@@ -310,6 +311,35 @@ describe('window.llm on the built-in engine', function () {
     expect(await handlers['llm-chat'](site, { messages })).to.deep.equal({ role: 'assistant', content: 'Hi there' })
     const completion = await handlers['llm-complete-stream'](own, { prompt: 'hi' })
     expect(await readAll(handlers, own, completion.id)).to.deep.equal(['Hi', ' there'])
+  })
+
+  // "qwen3.5-4b:q6_k" showed above an answer the phone labels "Qwen3.5 4B".
+  it('names models as PeerSky on the phone does, in the menu and in what an answer says of its model', async function () {
+    const mesh = fakeMesh()
+    const id = (c) => c.repeat(64)
+    mesh.list = [
+      { id: id('a'), name: 'Qwen3.5-4B-Q6_K', alias: 'qwen3.5-4b:q6_k', quant: 'Q6_K', bytes: 3e9, local: true, vision: false, peers: [] },
+      { id: id('b'), name: 'Qwen3.5-0.8B-Q4_K_M', alias: 'qwen3.5-0.8b:q4_k_m', quant: 'Q4_K_M', bytes: 5e8, local: false, vision: false, peers: [{ name: 'Studio', scope: 'private' }] },
+      { id: id('c'), name: 'Qwen3.5-0.8B-Q8_0', alias: 'qwen3.5-0.8b:q8_0', quant: 'Q8_0', bytes: 9e8, local: false, vision: false, peers: [{ name: 'Studio', scope: 'private' }] },
+      // A phone sends the name it shows.
+      { id: id('d'), name: 'Gemma 3 270M', alias: 'gemma 3 270m:q4_k_m', quant: 'Q4_K_M', bytes: 2e8, local: false, vision: false, peers: [{ name: 'iPhone', scope: 'private' }] }
+    ]
+    const model = { id: id('a'), name: 'Qwen3.5-4B-Q6_K', alias: 'qwen3.5-4b:q6_k' }
+    const route = { ...ROUTE, local: true, choice: { model, tier: 2 } }
+    mesh.plan = { ok: true, model, route }
+    const recovered = { to: id('b'), toName: 'Studio', afterTokens: 1, model }
+    mesh.chunks = [{ delta: {}, route }, { delta: { content: 'Hi' } }, { delta: {}, recovered }]
+    const { handlers, planned } = await loadLLM({ mesh })
+    const own = pageEvent(OWN)
+    expect((await handlers['llm-models'](own)).models.map((m) => m.name)).to.deep.equal(['Qwen3.5 4B', 'Qwen3.5 0.8B Q4_K_M', 'Qwen3.5 0.8B Q8_0', 'Gemma 3 270M'])
+    const named = { id: id('a'), name: 'Qwen3.5 4B' }
+    const namedRoute = { ...route, choice: { model: named, tier: 2 } }
+    expect(await handlers['llm-model-info'](own)).to.deep.include({ model: 'Qwen3.5 4B', route: namedRoute })
+    const { id: run } = await handlers['llm-chat-stream'](own, { messages, plan: true })
+    expect(await readAll(handlers, own, run)).to.deep.equal([{ route: namedRoute }, { content: 'Hi' }, { recovered: { ...recovered, model: named } }])
+    expect(planned).to.deep.equal([namedRoute])
+    // What the mesh holds is left as it is.
+    expect(route.choice.model).to.equal(model)
   })
 
   it('says how another device split an answer, by name and numbers, to PeerSky\'s own pages only', async function () {
@@ -633,7 +663,7 @@ describe('window.llm on the built-in engine', function () {
     expect(out.models.map((m) => [m.name, m.where, m.local, m.vision])).to.deep.equal([
       ['Qwen3.5 0.8B', 'This computer', true, false],
       ['Gemma 4 26B', 'Studio', false, true],
-      ['gpt-oss 20B', 'the public mesh', false, false]
+      ['gpt oss 20b', 'the public mesh', false, false]
     ])
     for (const url of [SITE, 'peersky://myapps/notes/', 'file:///tmp/a.html']) {
       expect(await handlers['llm-models'](pageEvent(url)), url).to.deep.equal({ builtin: true, selected: '', models: [] })
@@ -1052,7 +1082,7 @@ describe('window.llm on the built-in engine', function () {
     mesh.ownPlans.length = 0
     for (const url of [OWN, 'peersky://settings/llm', SITE]) await handlers['llm-model-info'](pageEvent(url))
     expect(mesh.ownPlans).to.deep.equal([])
-    expect((await handlers['llm-models'](pageEvent(OWN))).models.map((m) => m.name)).to.include('gpt-oss 20B')
+    expect((await handlers['llm-models'](pageEvent(OWN))).models.map((m) => m.name)).to.include('gpt oss 20b')
   })
 
   it('says so when only the public mesh could have answered a question that stays on the person\'s devices', async function () {

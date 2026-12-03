@@ -24,7 +24,9 @@ const READING = {
   instructions: 'Keep my reading list in the P2PMD note Reading. When I send a link, read it, add a two line summary and tags.',
   tools: { readPages: true, readNotes: true, writeNotes: true }
 }
-const OWN_MODEL = async () => ({ ok: true, model: 'm'.repeat(64), name: 'Qwen3.5 4B', alias: 'Qwen3.5 4B', weak: false, local: false })
+// As the SDK picks it: the model's file name and alias. Pages and memory
+// get the name PeerSky on the phone gives it, "Qwen3.5 4B".
+const OWN_MODEL = async () => ({ ok: true, model: 'm'.repeat(64), name: 'Qwen3.5-4B-Q6_K', alias: 'qwen3.5-4b:q6_k', weak: false, local: false })
 
 describe('a message to an agent', function () {
   let dir

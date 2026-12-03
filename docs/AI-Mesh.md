@@ -153,14 +153,17 @@ runs it.
 
 The AI Chat app's header names the model and where it runs: on this
 computer, on Studio (AI mesh), split across 3 devices, or on the public
-mesh. Each answer's label says the same, such as Assistant · Studio. With
+mesh. Above each answer is the model that answered and where it ran, as
+PeerSky on the phone shows it: Qwen3.5 4B · On this computer, Qwen3.5 4B ·
+On Studio, or Qwen3.5 27B · On Studio, split across 3 devices. With
 Automatic the header says Automatic and where its models are, on this
-computer or on your devices, and each answer's label names the model that
-answered, such as Assistant · Qwen3 8B · Studio. An answer from a device
-that read experts from its disk adds From disk to its label, and the header
-adds from disk too, since such answers come slowly. An answer another device
-carried on says so under it, such as Continued on Laptop. The Model row in
-Settings says where the chosen model runs, such as Runs on Studio.
+computer or on your devices. Models go by one name in both apps, the one
+the SDK gives (`@p2plabs/peer-llm/model-name`): Qwen3.5 4B, not its file's
+name. An answer from a device that read experts from its disk adds from
+disk to that line, and the header adds from disk too, since such answers
+come slowly. An answer another device carried on says so under it, such as
+Continued on Laptop. The Model row in Settings says where the chosen model
+runs, such as Runs on Studio.
 
 ### When a device fails
 

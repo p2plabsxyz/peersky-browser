@@ -7,7 +7,7 @@ import { chooseModel, menuEntries, readSaved, saveChoice, storageKey } from '../
 import { ANSWER_NOW, ASK_FIRST, SLOW_AFTER, SLOW_LOADING_AFTER, SLOW_NOTE, SUGGESTIONS, WARM_FOR, answersAsk, asksFirst, pickSuggestions, slowAfter, trustLine } from '../../src/pages/p2p/ai-chat/start.js'
 import { AI_CHAT_WELCOME, KEPT_QUESTION, NO_MODEL_ACTION, SETTINGS_URL, needsModel, welcomeKeepsQuestion } from '../../src/pages/p2p/ai-chat/app-welcome.js'
 import { showWelcome } from '../../src/pages/p2p/ai-chat/welcome.js'
-import { cleanRoute, devicesText, labelFor, modelName, splitText, waitText, waitsOnDevices, withServed } from '../../src/pages/p2p/ai-chat/route.js'
+import { answerLine, cleanRoute, devicesText, labelFor, modelName, splitText, waitText, waitsOnDevices, withServed } from '../../src/pages/p2p/ai-chat/route.js'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages/p2p')
 
@@ -441,7 +441,7 @@ describe('AI Chat: the Thinking line and where an answer runs', function () {
       ]
     }
     const kept = cleanRoute(split)
-    expect(splitText(kept)).to.equal('Split: MacBook 40 layers (19.8 GB) \u00B7 Studio 40 layers (19.6 GB)')
+    expect(splitText(kept)).to.equal('Layers per device: MacBook 40 (19.8 GB) \u00B7 Studio 40 (19.6 GB)')
     // What the chat keeps: names and numbers, no keys, and the same again
     // when it opens.
     expect(JSON.stringify(kept)).to.not.include(KEY)
@@ -457,7 +457,7 @@ describe('AI Chat: the Thinking line and where an answer runs', function () {
     // the one device the answer went to.
     const far = cleanRoute({ ...PLAN, local: false, executorName: 'MacBook Air' })
     const served = withServed(far, { mode: 'pipeline', devices: [{ name: 'MacBook Air', layers: 60, modelBytes: 28 * GB, bytes: 30 * GB }, { name: 'Mac mini', layers: 20, modelBytes: 6 * GB, bytes: 7 * GB }] })
-    expect(splitText(served)).to.equal('Split: MacBook Air 60 layers (28.0 GB) \u00B7 Mac mini 20 layers (6.0 GB)')
+    expect(splitText(served)).to.equal('Layers per device: MacBook Air 60 (28.0 GB) \u00B7 Mac mini 20 (6.0 GB)')
     expect(served.executorName).to.equal('MacBook Air')
     expect(withServed(far, { devices: [{ name: 'One', layers: 1 }] })).to.equal(far)
 
@@ -465,6 +465,45 @@ describe('AI Chat: the Thinking line and where an answer runs', function () {
     const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
     expect(page).to.include("setSplit(div, route ? splitText(route) : '');")
     expect(page).to.include('route = withServed(route, chunk.served);')
+  })
+
+  // "Assistant \u00B7 qwen3.5-4b:q6_k \u00B7 This computer" stood above an answer the
+  // phone labels "Qwen3.5 4B \u00B7 On MacBook Air".
+  it('labels an answer as PeerSky on the phone does: the model, then where it ran', function () {
+    const GB = 1024 ** 3
+    const here = { ...cleanRoute(PLAN), model: 'Qwen3.5 4B' }
+    expect(answerLine(here)).to.equal('Qwen3.5 4B \u00B7 On this computer')
+    const far = { ...here, local: false, executorName: 'MacBook Air' }
+    expect(answerLine(far)).to.equal('Qwen3.5 4B \u00B7 On MacBook Air')
+    expect(answerLine({ ...far, storage: true })).to.equal('Qwen3.5 4B \u00B7 On MacBook Air, from disk')
+    expect(answerLine({ ...far, executorName: '' })).to.equal('Qwen3.5 4B \u00B7 On another device')
+    // A stranger's device is never named.
+    expect(answerLine({ ...far, public: true })).to.equal('Qwen3.5 4B \u00B7 On the public mesh')
+    // Split as planned, here or by the device it went to, or as that device
+    // split it at the end.
+    const stages = [{ name: 'MacBook', layers: 40 }, { name: 'Studio', layers: 40 }]
+    expect(answerLine(cleanRoute({ ...PLAN, mode: 'pipeline', stages, choice: undefined, model: 'Qwen3.5 4B' }))).to.equal('Qwen3.5 4B \u00B7 On this computer, split across 2 devices')
+    expect(answerLine(cleanRoute({ ...PLAN, mode: 'pipeline', stages, local: false, executorName: 'Studio', choice: undefined }), 'Qwen3.5 27B')).to.equal('Qwen3.5 27B \u00B7 On Studio, split across 2 devices')
+    const served = withServed(cleanRoute({ ...PLAN, local: false, executorName: 'MacBook Air', choice: undefined }), { mode: 'pipeline', devices: [{ name: 'MacBook Air', layers: 60, modelBytes: 28 * GB }, { name: 'Mac mini', layers: 20, modelBytes: 6 * GB }, { name: 'Desk', layers: 4, modelBytes: GB }] })
+    expect(answerLine(served, 'Qwen3.5 27B')).to.equal('Qwen3.5 27B \u00B7 On MacBook Air, split across 3 devices')
+    // Only what PeerSky said: the model alone before the route, nothing with neither.
+    expect(answerLine(null, 'Qwen3.5 4B')).to.equal('Qwen3.5 4B')
+    expect(answerLine(cleanRoute({ ...PLAN, choice: undefined }))).to.equal('On this computer')
+    expect(answerLine(null)).to.equal('')
+    // A chat kept before keeps its own name for the model, and reads the same way.
+    expect(answerLine(cleanRoute(JSON.parse(JSON.stringify(far))))).to.equal('Qwen3.5 4B \u00B7 On MacBook Air')
+
+    // AI Chat's answers and an agent's: no "Assistant" or agent's name, no
+    // line until there is something to say, and the device that carried an
+    // answer on last.
+    const page = fs.readFileSync(path.join(APP, 'ai-chat/llm-chat.js'), 'utf8')
+    const agents = fs.readFileSync(path.join(APP, 'ai-chat/agents-ui.js'), 'utf8')
+    expect(page).to.not.include("'Assistant'")
+    expect(page).to.include("if (role === 'user') roleEl.textContent = 'You';")
+    expect(page).to.include('roleEl.textContent = answerLine(route);\n  roleEl.hidden = !roleEl.textContent;')
+    expect(page).to.include("note.textContent = 'Continued on ' + (names[names.length - 1] || 'another device');")
+    expect(agents).to.include('role.textContent = answerLine(msg.route, msg.model);\n      role.hidden = !role.textContent;')
+    expect(agents).to.not.include("agent?.name || 'Agent'")
   })
 
   it('names the model one way in the Thinking line, the answer\'s label and the menu', function () {

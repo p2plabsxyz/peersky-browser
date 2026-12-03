@@ -23,6 +23,7 @@
 // as it is (test/llm/agent-run.test.js).
 
 import { runAgent, agentTools, agentSystem, againChat, AGAIN_NOTE, ownNotesRule, madeNote, stepText } from '@p2plabs/peer-llm/agent'
+import { modelName } from '@p2plabs/peer-llm/model-name'
 import { stepLine } from '../../pages/p2p/ai-chat/agents.js'
 import { AGENT_SITE_RULES, SITE_MAX_TOKENS, asksForSite } from '../../pages/p2p/ai-chat/site.js'
 
@@ -81,6 +82,12 @@ export function pageStep (step) {
   if (step.again === true) out.again = true
   if (step.error?.code) out.error = String(step.error.code).slice(0, 64)
   return out
+}
+
+// The model an agent runs on, named as AI Chat and PeerSky on the phone
+// name it (@p2plabs/peer-llm/model-name): "Qwen3.5 4B", not its file's name.
+export function pickedName (picked) {
+  return String(modelName({ id: picked?.model, name: picked?.name }) || picked?.alias || '').slice(0, 120)
 }
 
 // Where a turn runs, as AI Chat labels an answer (its route.js cleanRoute):
@@ -385,7 +392,7 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
           ? `The model ${cutWords(picked.asked, 80)} is not on your devices now. Choose another one in this agent's settings.`
           : agent.model.kind === 'device' ? WORDS.noModelHere : WORDS.noModel, 'ERR_NO_MODEL')
       }
-      push({ start: { model: String(picked.alias || picked.name || '').slice(0, 120), weak: picked.weak === true, local: picked.local === true } })
+      push({ start: { model: pickedName(picked), weak: picked.weak === true, local: picked.local === true } })
 
       const fetcher = web ? await web() : null
       // The notes it made in this run count as its own at once.
@@ -462,7 +469,7 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
             const line = agent.memory && answer.trim() ? memoryLine(question, answer, new Date(now()), [...steps.values()]) : null
             if (line) await store.remember(agentId, line, chatId).catch(() => {})
             // And in the person's own memory, as a chat in AI Chat is.
-            if (agent.aboutMe && personal && answer.trim()) await personal.keep({ agentId, chatId, question, answer, model: picked.alias || picked.name || '' }).catch(() => {})
+            if (agent.aboutMe && personal && answer.trim()) await personal.keep({ agentId, chatId, question, answer, model: pickedName(picked) }).catch(() => {})
             return { finish: value.finish_reason, content: answer, steps: [...steps.values()], title }
           }
           if (value.state) {
@@ -483,7 +490,7 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
           }
           if (value.turn) push({ turn: value.turn.n })
           if (value.route) {
-            route = pageRoute(value.route, picked.alias || picked.name)
+            route = pageRoute(value.route, pickedName(picked))
             push({ route })
           }
           if (value.retry) push({ retry: { attempt: value.retry.attempt, of: value.retry.of } })

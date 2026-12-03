@@ -9,7 +9,7 @@ import { onPageLeave } from '../page-leave.js'
 import { isChatId } from '../chat-store.js'
 import { MAX_LOCAL_BYTES } from '../../pages/p2p/ai-chat/attachments.js'
 import { AI_OFF } from '../agents/ipc.js'
-import { WORDS } from '../agents/run.js'
+import { WORDS, pickedName } from '../agents/run.js'
 import { FOLDER_LIMITS, closedPlaces, folderAt, realPlaces, within } from './places.js'
 import { startFolderRun } from './run.js'
 
@@ -246,7 +246,7 @@ export function setupFolderIpc (where = {}) {
       folder: grant,
       messages,
       model: picked.model,
-      modelName: picked.alias || picked.name || '',
+      modelName: pickedName(picked),
       local: picked.local === true,
       contextLength: Number.isInteger(length) && length >= 512 ? length : 8192,
       timeout: llm.REQUEST_TIMEOUT,

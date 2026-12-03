@@ -12,7 +12,7 @@ import { splitSources } from '../../pages/p2p/ai-chat/web.js'
 import { siteRecord } from '../../pages/p2p/ai-chat/site.js'
 import { agentStore } from './home.js'
 import { LIMITS, isAgentId } from './store.js'
-import { RUN_LIMITS, canGoOn, createAgentRunner } from './run.js'
+import { RUN_LIMITS, canGoOn, createAgentRunner, pickedName } from './run.js'
 import { createAgentNotes } from './notes.js'
 import { createAgentDrives, isDriveKey } from './drives.js'
 
@@ -363,7 +363,7 @@ export function setupAgentsIpc () {
       const { mesh } = await runtime()
       const picked = await mesh.aiMeshAgentModel(agent)
       if (!picked?.ok) return { ok: false, reason: picked?.reason === 'unknown-model' ? 'unknown-model' : 'no-model', device: agent.model.kind === 'device' }
-      return { ok: true, name: String(picked.alias || picked.name || '').slice(0, 120), weak: picked.weak === true, local: picked.local === true }
+      return { ok: true, name: pickedName(picked), weak: picked.weak === true, local: picked.local === true }
     } catch {
       return { ok: false, reason: 'failed' }
     }
