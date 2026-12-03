@@ -1,4 +1,6 @@
 import { setPinnedState, getPinnedApps, getAllApps } from 'peersky://p2p/p2p-list.js'
+// PeerSky's own question before an app is deleted, as Settings asks.
+import { askFirst } from './ask-first.js'
 
 const SKIPPED_BUNDLE_ENTRIES = new Set([
   '.git', '.hg', '.svn', '.ds_store', 'thumbs.db', 'desktop.ini',
@@ -499,7 +501,7 @@ class P2PAppManager extends HTMLElement {
     this.shadowRoot.querySelectorAll('.delete-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const appId = btn.getAttribute('data-delete-id')
-        if (!appId || !confirm('Are you sure you want to delete this app?')) return
+        if (!appId || !(await askFirst({ title: 'Are you sure you want to delete this app?', yes: 'Delete' }))) return
         const removeFn = window.electronAPI?.p2pApps?.removeApp
         if (!removeFn) {
           this.setStatus('Remove API is unavailable.', 'error')

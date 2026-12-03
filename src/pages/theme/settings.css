@@ -1,5 +1,6 @@
 @import url('browser://theme/vars.css');
 @import url('browser://theme/style.css');
+@import url('browser://theme/ask.css');
 
 body {
   padding: 0;
@@ -1817,51 +1818,6 @@ html[data-theme="light"] .archive-hash {
 
 .aim-details > .aim-warning {
   margin-bottom: 4px;
-}
-
-/* Add a device, as Link Device's dialogs. The theme makes every dialog 80%
-   of the window tall; fit-content, as Chromium's own. */
-.aim-dialog {
-  width: min(460px, calc(100vw - 32px));
-  height: fit-content;
-  max-height: calc(100vh - 48px);
-  padding: 0;
-  color: var(--settings-text-primary);
-  background: var(--settings-card-bg);
-  border: 1px solid var(--settings-border);
-  border-radius: 12px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
-}
-
-.aim-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.5);
-}
-
-.aim-dialog-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px 6px;
-}
-
-.aim-dialog-title {
-  font-size: 1.05rem;
-  font-weight: 650;
-}
-
-.aim-dialog-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 10px 20px 20px;
-  outline: none;
-}
-
-.aim-dialog-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
 }
 
 .aim-link-btn {

@@ -4,6 +4,7 @@ import path from 'path'
 import vm from 'vm'
 import { fileURLToPath } from 'url'
 import { AI_MESH_DEFAULTS as MAIN_DEFAULTS, validateAiMesh } from '../../src/llm/mesh-settings.js'
+import { askFirst as sharedAskFirst } from '../../src/pages/static/js/ask-first.js'
 import {
   AI_MESH_DEFAULTS,
   askFirst,
@@ -971,6 +972,87 @@ describe('Settings, AI: the mesh\'s devices', function () {
       expect(await leave).to.equal(false)
       // Nothing is left listening once it closed.
       expect(['ai-ask', 'ai-ask-no', 'ai-ask-yes'].map((id) => Object.values(els[id].on).flat().length)).to.deep.equal([0, 0, 0])
+    } finally {
+      delete globalThis.document
+    }
+  })
+
+  // Settings, the extensions page and the P2P apps page asked with the
+  // browser's own box ("peersky://settings says" over OK).
+  it('asks the same way on Settings, the extensions page and the P2P apps page, with the words their confirm() had', async function () {
+    const read = (file) => readFileSync(new URL(`../../src/pages/${file}`, import.meta.url), 'utf8')
+    const settings = read('static/js/settings.js')
+    const extensions = read('static/js/extensions-page.js')
+    const apps = read('static/js/p2p-app-manager.js')
+    for (const [name, script] of [['settings.js', settings], ['extensions-page.js', extensions], ['p2p-app-manager.js', apps]]) expect(script, name).to.not.match(/\bconfirm\(/)
+    expect(settings).to.include("askFirst({ title: 'Remove custom wallpaper and switch to default?', yes: 'Remove' })")
+    expect(settings).to.include("askFirst({ title: 'Clear browser cache?', text: 'This removes website cache, cookies, and temporary storage.', yes: 'Clear' })")
+    expect(settings).to.include("askFirst({ title: 'Are you sure you want to reset all settings to defaults?', text: 'This cannot be undone.', yes: 'Reset' })")
+    expect(settings).to.include("const title = isAll ? 'Clear everything from these lists?' : 'Clear the entries from the selected time range?'")
+    expect(settings).to.include("askFirst({ title, text: 'The P2P data itself stays. This cannot be undone.', yes: 'Clear' })")
+    expect(extensions).to.match(/askFirst\(\{ title: `Remove "\$\{disp\}" extension\?`, text: 'This action cannot be undone\.', yes: 'Remove' \}\)/)
+    // The two that are not modules load it when they ask; the P2P apps page imports it.
+    for (const script of [settings, extensions]) expect(script).to.include("await import('peersky://static/js/ask-first.js')")
+    expect(apps).to.include("import { askFirst } from './ask-first.js'")
+    expect(apps).to.include("askFirst({ title: 'Are you sure you want to delete this app?', yes: 'Delete' })")
+    expect(askFirst).to.equal(sharedAskFirst)
+    // Its look: Settings and the extensions page have it through settings.css,
+    // the P2P apps page imports it.
+    const theme = read('theme/settings.css')
+    expect(theme.startsWith("@import url('browser://theme/vars.css');\n@import url('browser://theme/style.css');\n@import url('browser://theme/ask.css');\n")).to.equal(true)
+    expect(theme).to.not.include('.aim-dialog {')
+    expect(read('theme/ask.css')).to.include('.aim-dialog {')
+    expect(read('extensions.html')).to.include('@import url("browser://theme/settings.css");')
+    expect(read('p2p/index.html')).to.include('@import url("browser://theme/ask.css");')
+
+    // A page with no dialog of its own gets the one settings.html has.
+    const byId = new Map()
+    const focused = []
+    const node = (tag) => {
+      const on = {}
+      return {
+        tag,
+        id: '',
+        className: '',
+        textContent: '',
+        open: false,
+        children: [],
+        attrs: {},
+        on,
+        setAttribute (name, value) { this.attrs[name] = value },
+        append (...kids) { this.children.push(...kids) },
+        addEventListener (type, fn, options) { (on[type] ||= []).push({ fn, once: options?.once === true }) },
+        removeEventListener (type, fn) { on[type] = (on[type] || []).filter((l) => l.fn !== fn) },
+        fire (type) { for (const l of [...(on[type] || [])]) { if (l.once) this.removeEventListener(type, l.fn); l.fn() } },
+        focus () { focused.push(this.id) },
+        showModal () { this.open = true },
+        close () { if (this.open) { this.open = false; this.fire('close') } }
+      }
+    }
+    const index = (n) => { if (n.id) byId.set(n.id, n); n.children.forEach(index) }
+    const body = node('body')
+    body.append = (...kids) => { body.children.push(...kids); kids.forEach(index) }
+    globalThis.document = { getElementById: (id) => byId.get(id) || null, createElement: node, body }
+    try {
+      const asked = sharedAskFirst({ title: 'Are you sure you want to delete this app?', yes: 'Delete' })
+      const dialog = byId.get('ai-ask')
+      expect(body.children).to.deep.equal([dialog])
+      expect([dialog.tag, dialog.className, dialog.attrs, dialog.open]).to.deep.equal(['dialog', 'aim-dialog', { 'aria-labelledby': 'ai-ask-title', 'aria-describedby': 'ai-ask-text' }, true])
+      const [head, main] = dialog.children
+      expect([head.className, head.children.map((n) => [n.tag, n.id, n.className])]).to.deep.equal(['aim-dialog-head', [['div', 'ai-ask-title', 'aim-dialog-title']]])
+      const [text, buttons] = main.children
+      expect([main.className, text.tag, text.id, text.className, buttons.className]).to.deep.equal(['aim-dialog-body', 'p', 'ai-ask-text', 'aim-note', 'aim-dialog-buttons'])
+      expect(buttons.children.map((b) => [b.tag, b.type, b.id, b.className])).to.deep.equal([['button', 'button', 'ai-ask-no', 'btn btn-secondary'], ['button', 'button', 'ai-ask-yes', 'btn btn-danger']])
+      expect([byId.get('ai-ask-title').textContent, text.textContent, byId.get('ai-ask-no').textContent, byId.get('ai-ask-yes').textContent]).to.deep.equal(['Are you sure you want to delete this app?', '', 'Cancel', 'Delete'])
+      expect(focused).to.deep.equal(['ai-ask-no'])
+      byId.get('ai-ask-yes').fire('click')
+      expect(await asked).to.equal(true)
+      // Asked again, the same dialog: Cancel is a no.
+      const again = sharedAskFirst({ title: 'Clear browser cache?', text: 'This removes website cache, cookies, and temporary storage.', yes: 'Clear' })
+      expect(body.children).to.have.length(1)
+      expect(text.textContent).to.equal('This removes website cache, cookies, and temporary storage.')
+      byId.get('ai-ask-no').fire('click')
+      expect(await again).to.equal(false)
     } finally {
       delete globalThis.document
     }

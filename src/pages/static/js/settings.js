@@ -27,6 +27,14 @@ let aiBarWanted = true
 
 const isAiOff = () => document.documentElement.dataset.peerskyAi === 'off'
 
+// PeerSky's own question before something is changed or removed, as AI
+// Settings asks (ask-first.js), not the browser's own box. This script is
+// not a module, so it loads that one when it asks.
+async function askFirst (question) {
+  const { askFirst: ask } = await import('peersky://static/js/ask-first.js')
+  return ask(question)
+}
+
 function showAiBarSetting () {
   const toggle = document.getElementById('show-ai-bar')
   const note = document.getElementById('show-ai-bar-note')
@@ -459,7 +467,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Handle remove custom wallpaper
   wallpaperRemove?.addEventListener('click', async () => {
-    if (confirm('Remove custom wallpaper and switch to default?')) {
+    if (await askFirst({ title: 'Remove custom wallpaper and switch to default?', yes: 'Remove' })) {
       try {
         // Switch back to default wallpaper
         await saveSettingToBackend('wallpaper', 'ten_lakes')
@@ -526,7 +534,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Handle clear cache button
   clearBrowserCacheBtn?.addEventListener('click', async () => {
     if (!settingsAPI?.settings?.clearBrowserCache) return
-    if (!confirm('Clear browser cache? This removes website cache, cookies, and temporary storage.')) return
+    if (!(await askFirst({ title: 'Clear browser cache?', text: 'This removes website cache, cookies, and temporary storage.', yes: 'Clear' }))) return
 
     try {
       clearBrowserCacheBtn.disabled = true
@@ -1097,7 +1105,7 @@ async function resetSettingsToDefaults () { // eslint-disable-line no-unused-var
     return
   }
 
-  if (!confirm('Are you sure you want to reset all settings to defaults? This cannot be undone.')) {
+  if (!(await askFirst({ title: 'Are you sure you want to reset all settings to defaults?', text: 'This cannot be undone.', yes: 'Reset' }))) {
     return
   }
 
@@ -1264,10 +1272,8 @@ function updateSectionUI (sectionName) {
       clearBtn.addEventListener('click', async () => {
         const filter = document.getElementById('export-time-filter')?.value || 'all'
         const isAll = filter === 'all'
-        const confirmMsg = isAll
-          ? 'Clear everything from these lists? The P2P data itself stays. This cannot be undone.'
-          : 'Clear the entries from the selected time range? The P2P data itself stays. This cannot be undone.'
-        if (!confirm(confirmMsg)) return
+        const title = isAll ? 'Clear everything from these lists?' : 'Clear the entries from the selected time range?'
+        if (!(await askFirst({ title, text: 'The P2P data itself stays. This cannot be undone.', yes: 'Clear' }))) return
         const now = Date.now()
         const durations = { '15m': 15 * 60 * 1000, '1h': 60 * 60 * 1000, '1d': 24 * 60 * 60 * 1000, '1w': 7 * 24 * 60 * 60 * 1000 }
         const cutoff = isAll ? 0 : now - (durations[filter] || 0)

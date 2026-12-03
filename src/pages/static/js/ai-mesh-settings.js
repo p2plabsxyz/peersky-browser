@@ -9,6 +9,8 @@
 //
 // The helpers up to start() are pure, for test/llm/settings-ui.test.js.
 
+import { askFirst } from './ask-first.js'
+
 // As src/llm/mesh-settings.js, which the page cannot import. The test checks
 // the two stay alike.
 export const AI_MESH_DEFAULTS = Object.freeze({
@@ -999,39 +1001,9 @@ export function createAiMeshSettings ({ get = null, set = null, onchange = () =>
 
 // --- The page ---
 
-/**
- * The question before something that cannot be undone, or a download that
- * may not run, in the page's own dialog (settings.html #ai-ask), not the
- * browser's. { title, text, yes, danger }: the question, what it means, and
- * the button that does it, red unless danger is false. Resolves true for
- * that button, and false for Cancel, Escape, or while another is open.
- * Cancel has the focus, so an Enter right away changes nothing.
- */
-export function askFirst ({ title, text = '', yes, danger = true }) {
-  const $ = (id) => document.getElementById(id)
-  const dialog = $('ai-ask')
-  if (dialog.open) return Promise.resolve(false)
-  const no = $('ai-ask-no')
-  const ok = $('ai-ask-yes')
-  $('ai-ask-title').textContent = title
-  $('ai-ask-text').textContent = text
-  ok.textContent = yes
-  ok.className = `btn ${danger ? 'btn-danger' : 'btn-primary'}`
-  return new Promise((resolve) => {
-    let answer = false
-    const onYes = () => { answer = true; dialog.close() }
-    const onNo = () => dialog.close()
-    ok.addEventListener('click', onYes)
-    no.addEventListener('click', onNo)
-    dialog.addEventListener('close', () => {
-      ok.removeEventListener('click', onYes)
-      no.removeEventListener('click', onNo)
-      resolve(answer)
-    }, { once: true })
-    dialog.showModal()
-    no.focus()
-  })
-}
+// The question before something that cannot be undone, or a download that
+// may not run, in the page's own dialog (ask-first.js), not the browser's.
+export { askFirst }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') start()
 
