@@ -58,6 +58,7 @@ import {
   DEVICE_MARKS,
   MARK_HINT,
   describeStranger,
+  meshHint,
   publicDevices,
   publicText
 } from '../../src/pages/static/js/ai-mesh-settings.js'
@@ -1178,6 +1179,20 @@ describe('Settings, AI: the page', function () {
   it('keeps a click on the QR from leaving the page, as on Link Device', function () {
     const css = read('theme/settings.css')
     expect(css).to.match(/\.aim-qr qr-code \{[^}]*pointer-events: none;/)
+  })
+
+  it('says under the mesh\'s switch that it works on one Wi-Fi with no internet, and over the internet anywhere', function () {
+    const what = 'Your devices run models for each other, connected directly.'
+    const where = 'On the same Wi-Fi the mesh works with no internet, and over the internet your devices find each other anywhere in the world.'
+    expect(meshHint(false)).to.equal(`${what} ${where} Prompts go only to the devices in your mesh.`)
+    expect(meshHint(true)).to.equal(`${what} ${where} With the public mesh in use, prompts can also go to strangers' computers.`)
+    // Anything but off says strangers may read prompts, never the other way.
+    for (const on of [true, 1, 'true']) expect(meshHint(on)).to.contain('strangers')
+    expect(meshHint()).to.equal(meshHint(false))
+    // The page says the same before its script runs, and the script draws it.
+    const hint = html.match(/<div class="aim-hint" id="ai-mesh-hint">([^<]*)<\/div>/)
+    expect(hint?.[1]).to.equal(meshHint(false))
+    expect(script).to.include("setText('ai-mesh-hint', meshHint(m.publicUse))")
   })
 
   it('names no em dashes', function () {

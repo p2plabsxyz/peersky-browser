@@ -545,6 +545,17 @@ export function meshDevices (status, { name = '' } = {}) {
 }
 
 /**
+ * The line under the mesh's switch: what the mesh does, where it works, so
+ * no one takes it for a home-only or an online-only thing, and where prompts
+ * go. They leave the person's own devices only with the public mesh in use.
+ */
+export function meshHint (publicUse = false) {
+  return 'Your devices run models for each other, connected directly. ' +
+    'On the same Wi-Fi the mesh works with no internet, and over the internet your devices find each other anywhere in the world. ' +
+    (publicUse ? 'With the public mesh in use, prompts can also go to strangers\' computers.' : 'Prompts go only to the devices in your mesh.')
+}
+
+/**
  * How many strangers' devices this computer sees on the public mesh now, and
  * how many of them lend models (the SDK's status().public seen and lending).
  * What this computer sees, not how many the public mesh has.
@@ -1849,10 +1860,7 @@ function start () {
     $('ai-lending').hidden = !m.enabled
     $('ai-public-box').hidden = !m.enabled
 
-    // Prompts leave the person's own devices only with the public mesh in use.
-    setText('ai-mesh-hint', m.publicUse
-      ? 'Your devices run models for each other, connected directly. With the public mesh in use, prompts can also go to strangers\' computers.'
-      : 'Your devices run models for each other, connected directly. Prompts go only to the devices in your mesh.')
+    setText('ai-mesh-hint', meshHint(m.publicUse))
 
     const meshes = Array.isArray(status?.meshes) ? status.meshes.filter((x) => x && typeof x.id === 'string') : []
     let note = ''

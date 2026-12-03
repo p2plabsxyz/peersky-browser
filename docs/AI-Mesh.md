@@ -10,6 +10,11 @@ it was: the whole of `aiMesh` is written down, so a saved off cannot be told
 from the earlier default. One from PeerSky 1.0, which had no AI mesh, starts
 with it on.
 
+On the same Wi-Fi the mesh works with no internet, once the models are on
+the devices. Over the internet, your devices find each other anywhere in the
+world. Web search needs the internet either way. The hint under the switch
+(`meshHint` in `ai-mesh-settings.js`) says both.
+
 It is built on [`@p2plabs/peer-llm`](https://github.com/p2plabsxyz/peer-llm).
 The mesh is the built-in engine's: the engine, its models and the local API
 are in [LLM.md](LLM.md). With Another server as the engine, this computer's own

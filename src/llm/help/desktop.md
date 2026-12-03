@@ -191,7 +191,7 @@ The folder stays with that chat until you press the X on it, turn AI off or quit
 
 ## AI mesh: connect your devices
 
-The AI mesh lets your own computers and phones use each other's models, connected directly and encrypted.
+The AI mesh lets your own computers and phones use each other's models, connected directly and encrypted. On the same Wi-Fi it works with no internet, once the models are on your devices, and over the internet your devices find each other anywhere in the world. Web search needs the internet.
 
 1. In Settings, "AI / LLMs", check that "Connect this computer with your other devices" is on. It is unless you turned it off.
 2. On the first computer, type a name and click "Create a mesh".
