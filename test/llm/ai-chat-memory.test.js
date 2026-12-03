@@ -450,6 +450,13 @@ describe('AI Chat: a question about the person is answered from what they said o
     }
   })
 
+  // "I am looking for a plumber" and "I have a question about taxes" were
+  // listed as what the person told of themselves.
+  it('leaves out asks that start with "I am" or "I have"', function () {
+    const asks = [...said, ...exchange('ai-chat', 'I am looking for a plumber in Pune.', 'Try a local directory.', 7), ...exchange('ai-chat', 'I have a question about taxes.', 'Sure, ask away.', 8), ...exchange('ai-chat', 'I am planning a trip to Kyoto.', 'Kyoto is lovely in spring.', 9)]
+    expect(saidOfSelf(asks, 'What do you know about me?')).to.deep.equal(['My dog is called Biscuit and she is a beagle.', 'I am allergic to peanuts.', 'My name is Priya and I live in Lisbon.'])
+  })
+
   it('gives the line about the dog to "what is the name of my dog?"', function () {
     // Its words share only "name" with that line, so it got no memory.
     expect(memoryContext(said, 'What is the name of my dog?')).to.include('- The person said: "My dog is called Biscuit')
