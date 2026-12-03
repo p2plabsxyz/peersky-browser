@@ -729,6 +729,21 @@ export function lendSizes (status, saved = 0) {
   return sizes.sort((a, b) => a - b)
 }
 
+// The line under Lend this computer, and how it reads ('on', 'off' or
+// plain): how much this computer lends, only while a device can ask for it
+// (a mesh of the person's, or the public mesh it serves). A new profile
+// said "Lending up to 23 GB" before it was in any mesh.
+export function lendNote (aiMesh, status) {
+  if (!aiMesh?.share) return { text: '', state: '' }
+  if (aiMesh.pluggedInOnly && status?.onBattery) return { text: 'On battery now, so not lending until it is plugged in.', state: 'off' }
+  const budget = status?.share?.enabled ? Number(status.share.budget) : 0
+  if (!Number.isFinite(budget) || budget <= 0) return { text: '', state: '' }
+  const inMesh = Array.isArray(status?.meshes) && status.meshes.some((x) => x && typeof x.id === 'string')
+  const servesPublic = aiMesh.publicServe === true && !!status?.public?.connected
+  if (!inMesh && !servesPublic) return { text: `Lends up to ${formatBytes(budget)} once you create or join a mesh.`, state: '' }
+  return { text: `Lending up to ${formatBytes(budget)}.`, state: 'on' }
+}
+
 // Why the local API is not running on that port, or null.
 export function apiProblem (status, aiMesh) {
   if (aiMesh?.api === false) return null
@@ -1918,19 +1933,11 @@ function start () {
     const nameInput = $('ai-device-name')
     const placeholder = plainName(status?.device) || 'This computer'
     if (nameInput.placeholder !== placeholder) nameInput.placeholder = placeholder
-    let shareNote = ''
-    let shareState = ''
-    if (m.share && m.pluggedInOnly && status?.onBattery) {
-      shareNote = 'On battery now, so not lending until it is plugged in.'
-      shareState = 'off'
-    } else if (m.share && status?.share?.enabled && status.share.budget > 0) {
-      shareNote = `Lending up to ${formatBytes(status.share.budget)}.`
-      shareState = 'on'
-    }
-    setText('ai-share-note', shareNote)
+    const lend = lendNote(m, status)
+    setText('ai-share-note', lend.text)
     const shareNoteEl = $('ai-share-note')
-    shareNoteEl.classList.toggle('aim-lend-on', shareState === 'on')
-    shareNoteEl.classList.toggle('aim-lend-off', shareState === 'off')
+    shareNoteEl.classList.toggle('aim-lend-on', lend.state === 'on')
+    shareNoteEl.classList.toggle('aim-lend-off', lend.state === 'off')
 
     // Public mesh
     setChecked('ai-public-use', m.publicUse)

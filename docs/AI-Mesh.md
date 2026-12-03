@@ -241,9 +241,10 @@ These show while the mesh is on.
   graphics chip built into the processor, no graphics card), it keeps at
   least 6 GB of the memory for them: a 32 GB Mac lends about 23 GB, an 8 GB
   Mac 2 GB. A size picked here is lent as picked, up to what a model can
-  use. Under Lend this computer, the page says how much it lends. This
-  computer's own requests can always use all a model can use, whatever it
-  lends.
+  use. Under Lend this computer, the page says how much it lends, and
+  before this computer is in a mesh (or serves the public mesh), that it
+  lends that much once you create or join one. This computer's own requests
+  can always use all a model can use, whatever it lends.
 - On a Mac, the free memory past the GPU's share holds part of a mixture of
   experts too, so a model a little larger than that share runs here whole.
 - A model this computer runs now gets the other devices' requests for it,

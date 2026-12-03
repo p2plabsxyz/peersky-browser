@@ -12,6 +12,7 @@ import {
   apiAddress,
   apiProblem,
   apiShownAddress,
+  lendNote,
   lendSizes,
   unfinishedRows,
   unfinishedText,
@@ -989,6 +990,21 @@ describe('Settings, AI: Memory to lend', function () {
     // Before the engine says: all of them.
     expect(lendSizes(null)).to.deep.equal([4, 8, 16, 32, 64, 128])
     expect(lendSizes({ local: { memory: { lend: 'a lot' } } })).to.deep.equal([4, 8, 16, 32, 64, 128])
+  })
+
+  // A new profile said "Lending up to 23 GB" before it was in any mesh.
+  it('says it lends only while a device can ask: in a mesh, or serving the public mesh', function () {
+    const m = { share: true, pluggedInOnly: false, publicServe: false }
+    const status = { share: { enabled: true, budget: 23 * GB }, meshes: [] }
+    expect(lendNote(m, status)).to.deep.equal({ text: 'Lends up to 23 GB once you create or join a mesh.', state: '' })
+    expect(lendNote(m, { ...status, meshes: [{ id: 'home' }] })).to.deep.equal({ text: 'Lending up to 23 GB.', state: 'on' })
+    expect(lendNote({ ...m, publicServe: true }, { ...status, public: { connected: true } })).to.deep.equal({ text: 'Lending up to 23 GB.', state: 'on' })
+    expect(lendNote({ ...m, publicServe: true }, { ...status, public: { connected: false } }).state).to.equal('')
+    expect(lendNote(m, { ...status, meshes: [null, { id: 7 }] }).state).to.equal('')
+    expect(lendNote({ ...m, pluggedInOnly: true }, { ...status, meshes: [{ id: 'home' }], onBattery: true })).to.deep.equal({ text: 'On battery now, so not lending until it is plugged in.', state: 'off' })
+    for (const [aiMesh, s] of [[{ ...m, share: false }, status], [m, { ...status, share: { enabled: false, budget: 23 * GB } }], [m, { share: { enabled: true, budget: 0 } }], [m, { share: { enabled: true, budget: 'all' } }], [m, null], [null, status]]) {
+      expect(lendNote(aiMesh, s)).to.deep.equal({ text: '', state: '' })
+    }
   })
 })
 
