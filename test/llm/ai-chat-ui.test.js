@@ -581,7 +581,7 @@ describe('AI Chat: the page', function () {
     // A sentence from the mesh that came without its full stop gets one.
     expect(page).to.include("function fullStop(text) {\n  const value = String(text || '').trim();\n  return !value || /[.!?…]$/.test(value) ? value : value + '.';\n}")
     // A chat cut as the page closed goes to memory when it is shown again.
-    expect(page).to.include('for (const m of saved) addMessage(m.role, m.content, false, m.route, m.files, m.web, m);\n    highlightActiveSession(savedSid);\n    toBottom();\n    await keepCutAnswer(savedSid);')
+    expect(page).to.include('for (const m of saved) addMessage(m.role, m.content, false, m.route, m.files, m.web, m); });\n    highlightActiveSession(savedSid);\n    toBottom();\n    await keepCutAnswer(savedSid);')
     const keep = page.slice(page.indexOf('async function keepCutAnswer(sessionId) {'), page.indexOf('// The chat shown, as it is now, kept by PeerSky'))
     expect(keep).to.include('if (!memoryEnabled || !window.llmMemory || isIncognito(sessionId)) return;')
     expect(keep).to.include("if (!last || last.dataset.role !== 'assistant' || !last._stopped) return;")
@@ -661,7 +661,7 @@ describe('AI Chat: the page', function () {
     expect(followAfterScroll(true, { top: 497, lastTop: 500, gap: 3 })).to.equal(false)
     // The list getting shorter under the bottom is not a scroll up.
     expect(followAfterScroll(true, { top: 450, lastTop: 500, gap: 0 })).to.equal(true)
-    expect(page).to.include("const { down: followDown, toBottom } = followList(messagesEl, { jump: document.getElementById('jump-btn') });")
+    expect(page).to.include("const { down: followDown, toBottom, many: drawMany } = followList(messagesEl, { jump: document.getElementById('jump-btn') });")
     expect(page).to.include('if (sessionId === currentSessionId) followDown();')
     expect(page).to.not.include('const atBottom = ')
     // The person's own message always shows.
@@ -749,6 +749,30 @@ describe('AI Chat: the page', function () {
     on['jump:click']()
     expect(list.scrollTop).to.equal(list.scrollHeight - list.clientHeight)
     expect(jump.hidden).to.equal(true)
+  })
+
+  it('lays a chat opened out once, not once for each of its messages', function () {
+    const { list } = fakeList()
+    // Each read of scrollHeight lays the whole list out in a page.
+    let height = list.scrollHeight
+    let reads = 0
+    Object.defineProperty(list, 'scrollHeight', { get () { reads++; return height }, set (value) { height = value } })
+    const { down, many } = followList(list)
+    many(() => {
+      for (let i = 0; i < 200; i++) {
+        height += 60
+        down()
+      }
+    })
+    expect(reads).to.be.below(5)
+    expect(list.scrollTop).to.equal(height - list.clientHeight)
+    // A message after that follows down at once, as before.
+    height += 60
+    down()
+    expect(list.scrollTop).to.equal(height - list.clientHeight)
+    // A chat kept on this computer or in memory, opened or shown at start.
+    expect(page.split('drawMany(() => { for (const m of saved) addMessage(').length - 1).to.equal(2)
+    expect(page.split("drawMany(() => { for (const e of entries) { if (e.role !== 'system') addMessage(").length - 1).to.equal(2)
   })
 
   it('leaves a list that does not show alone when keys scroll another one', function () {
