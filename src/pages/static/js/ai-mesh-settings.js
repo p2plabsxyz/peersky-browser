@@ -547,12 +547,14 @@ export function meshDevices (status, { name = '' } = {}) {
 }
 
 /**
- * The line under the mesh's switch: what the mesh does, where it works, so
- * no one takes it for a home-only or an online-only thing, and where prompts
- * go. They leave the person's own devices only with the public mesh in use.
+ * The line under the mesh's switch: what the mesh does, how two devices that
+ * can't reach each other still connect, where it works, so no one takes it
+ * for a home-only or an online-only thing, and where prompts go. They leave
+ * the person's own devices only with the public mesh in use.
  */
 export function meshHint (publicUse = false) {
   return 'Your devices run models for each other, connected directly. ' +
+    'Two that can\'t reach each other connect through one of your computers, such as this one. ' +
     'On the same Wi-Fi the mesh works with no internet, and over the internet your devices find each other anywhere in the world. ' +
     (publicUse ? 'With the public mesh in use, prompts can also go to strangers\' computers.' : 'Prompts go only to the devices in your mesh.')
 }

@@ -191,7 +191,7 @@ The folder stays with that chat until you press the X on it, turn AI off or quit
 
 ## AI mesh: connect your devices
 
-The AI mesh lets your own computers and phones use each other's models, connected directly and encrypted. On the same Wi-Fi it works with no internet, once the models are on your devices, and over the internet your devices find each other anywhere in the world. Web search needs the internet.
+The AI mesh lets your own computers and phones use each other's models, connected directly and encrypted. When two of them can't reach each other directly, as on some mobile networks, a computer of yours that reaches both passes the chat along, still encrypted, and can't read it. Only computers do this, and a model split across devices runs only over direct connections. On the same Wi-Fi it works with no internet, once the models are on your devices, and over the internet your devices find each other anywhere in the world. Web search needs the internet.
 
 1. In Settings, "AI / LLMs", check that "Connect this computer with your other devices" is on. It is unless you turned it off.
 2. On the first computer, type a name and click "Create a mesh".
@@ -208,7 +208,7 @@ In Settings, "AI / LLMs", while the mesh is on: "Lend this computer" lets your o
 ## AI: where your questions and data go
 
 AI Chat and P2PMD run the model on your computer, and your questions and data are not sent anywhere else, except:
-- In your AI mesh, a question can run on another of your own devices, which reads it.
+- In your AI mesh, a question can run on another of your own devices, which reads it. When two of your devices can't reach each other directly, a computer of yours passes it along, still encrypted, and can't read it.
 - With "Use public devices when mine can't" on (it is off unless you turn it on), strangers' computers can read a question, but never one with your files, pictures, notes or AI memory.
 - A question that needs the web sends DuckDuckGo the question and a few search words, and the pages found open from your computer. With the globe off, only one that clearly needs the web, like news, weather or prices, is searched, and AI Chat says so.
 - With "Another server" in Settings, "AI / LLMs", questions go to that server.

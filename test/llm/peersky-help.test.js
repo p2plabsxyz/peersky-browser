@@ -490,6 +490,14 @@ describe('PeerSky help in AI Chat: the help\'s steps', function () {
     expect(help).to.not.include('Create with AI')
   })
 
+  // Two of the person's devices that can't reach each other go through a
+  // computer of theirs (peer-llm's relay), as PRIVACY.md says.
+  it('says a computer of yours relays when two of your devices can\'t reach each other', function () {
+    const help = readFileSync(path.join(ROOT, 'src/llm/help/desktop.md'), 'utf8')
+    expect(help).to.include("connected directly and encrypted. When two of them can't reach each other directly, as on some mobile networks, a computer of yours that reaches both passes the chat along, still encrypted, and can't read it. Only computers do this, and a model split across devices runs only over direct connections.")
+    expect(help).to.include("which reads it. When two of your devices can't reach each other directly, a computer of yours passes it along, still encrypted, and can't read it.")
+  })
+
   it('tells AI Chat a question the help answers, which then goes without memory', async function () {
     const src = readFileSync(new URL('../../src/llm/index.js', import.meta.url), 'utf8')
     expect(src).to.include("const help = await asksAboutPeersky([{ role: 'user', content: words }]).catch(() => false)")

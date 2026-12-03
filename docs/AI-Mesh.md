@@ -15,6 +15,14 @@ the devices. Over the internet, your devices find each other anywhere in the
 world. Web search needs the internet either way. The hint under the switch
 (`meshHint` in `ai-mesh-settings.js`) says both.
 
+Two devices that cannot reach each other directly, as on some mobile
+networks, connect through a computer of the person's that is in a mesh with
+both and reaches both (peer-llm's relay, which `createNodeMesh` turns on).
+It passes along what they send still encrypted and cannot read it, and this
+computer does that for the person's other devices too. Phones never do, and
+a model split across devices never runs through one: a device reached only
+through a relay runs whole models.
+
 It is built on [`@p2plabs/peer-llm`](https://github.com/p2plabsxyz/peer-llm).
 The mesh is the built-in engine's: the engine, its models and the local API
 are in [LLM.md](LLM.md). With Another server as the engine, this computer's own

@@ -1384,9 +1384,12 @@ describe('Settings, AI: the page', function () {
 
   it('says under the mesh\'s switch that it works on one Wi-Fi with no internet, and over the internet anywhere', function () {
     const what = 'Your devices run models for each other, connected directly.'
+    // Two that cannot meet go through a computer of the person's own
+    // (peer-llm's relay), which this computer can be.
+    const how = 'Two that can\'t reach each other connect through one of your computers, such as this one.'
     const where = 'On the same Wi-Fi the mesh works with no internet, and over the internet your devices find each other anywhere in the world.'
-    expect(meshHint(false)).to.equal(`${what} ${where} Prompts go only to the devices in your mesh.`)
-    expect(meshHint(true)).to.equal(`${what} ${where} With the public mesh in use, prompts can also go to strangers' computers.`)
+    expect(meshHint(false)).to.equal(`${what} ${how} ${where} Prompts go only to the devices in your mesh.`)
+    expect(meshHint(true)).to.equal(`${what} ${how} ${where} With the public mesh in use, prompts can also go to strangers' computers.`)
     // Anything but off says strangers may read prompts, never the other way.
     for (const on of [true, 1, 'true']) expect(meshHint(on)).to.contain('strangers')
     expect(meshHint()).to.equal(meshHint(false))
