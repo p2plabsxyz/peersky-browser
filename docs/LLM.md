@@ -64,8 +64,8 @@ PeerSky runs llama.cpp from a process of its own, the AI mesh worker
 The worker starts on first use: a chat, Get models in Settings, or the AI
 mesh turned on. At launch it starts only when the AI mesh is on, as it is for
 a new profile, or when AI is on with the built-in engine, the local API is on
-and a model is on this computer. It stops when PeerSky quits. When and how it starts again is in
-[AI-Mesh.md](AI-Mesh.md#the-worker).
+and a model is on this computer. It stops when PeerSky quits. When and how
+it starts again is in [AI-Mesh.md](AI-Mesh.md#the-worker).
 
 For a model a request needs, the worker starts llama.cpp's `llama-server`,
 which listens on 127.0.0.1 only, on a random port, behind a random key. One
@@ -121,11 +121,11 @@ more memory than its files, plus 512 MB; a recommended one
 has its cache worked out from its header. A model that reads pictures
 comes with its picture file (its vision projector: F16 when the repository
 has one, else Q8_0), shown beside its size, and the label counts that file
-and the buffers it uses, half its size again and at least 256 MB. Downloading one that needs the
-mesh, or is too big, asks first. Download moves the page up to its progress
-bar. A gated
-model, marked Needs a Hugging Face login, cannot be downloaded from PeerSky;
-a copy downloaded another way can be added with Use a .gguf file.
+and the buffers it uses, half its size again and at least 256 MB.
+Downloading one that needs the mesh, or is too big, asks first. Download
+moves the page up to its progress bar. A gated model, marked Needs a Hugging
+Face login, cannot be downloaded from PeerSky; a copy downloaded another way
+can be added with Use a .gguf file.
 
 A download shows its progress, with Cancel, which deletes what came. It
 needs its size plus 1 GB free on the disk, picks up where it stopped when
@@ -165,12 +165,13 @@ the way they use Ollama. It is on by default at
 `http://127.0.0.1:11435/v1`, which the Local API row shows with Copy. The
 port can be changed there (1024 to 65535), and the row says so when another
 program holds it, or when Windows keeps it for itself (it sets ranges of ports
-aside for Hyper-V and WSL). The row shows the address the local API runs on, and none
-while its port is taken, so Copy never gives an app another program's port.
-One message shows at a time: a port typed wrong says so alone. It runs while AI is on with the built-in engine, whenever
-the engine does: from launch when a model is on this computer or the AI mesh
-is on, and otherwise once something needs the engine, such as a chat or Get
-models. Ollama's own port is 11434, so both can run at once.
+aside for Hyper-V and WSL). The row shows the address the local API runs on,
+and none while its port is taken, so Copy never gives an app another
+program's port. One message shows at a time: a port typed wrong says so
+alone. It runs while AI is on with the built-in engine, whenever the engine
+does: from launch when a model is on this computer or the AI mesh is on, and
+otherwise once something needs the engine, such as a chat or Get models.
+Ollama's own port is 11434, so both can run at once.
 
 It speaks both the OpenAI API and the Ollama API:
 
@@ -280,11 +281,11 @@ Settings > AI / LLMs. There, Pictures and Voice are two closed rows in the
 model area (under Another server's fields while that is the engine), each
 with one line on what is set, such as "Pictures: SDXS 512 on this computer"
 or "Voice: Small + Female 4", and each opens to its models. Open or closed
-is kept for the session only. With the AI mesh on, a picture this computer cannot
-make can be made on another of the person's own devices, never a stranger's
-(see [AI-Mesh.md](AI-Mesh.md)). The choices are llm settings: `imageModel`,
-`sttModel` and `voice`, each `''` for the one PeerSky picks or one it offers
-(`src/settings-manager.js` refuses anything else).
+is kept for the session only. With the AI mesh on, a picture this computer
+cannot make can be made on another of the person's own devices, never a
+stranger's (see [AI-Mesh.md](AI-Mesh.md)). The choices are llm settings:
+`imageModel`, `sttModel` and `voice`, each `''` for the one PeerSky picks or
+one it offers (`src/settings-manager.js` refuses anything else).
 
 Pictures come from [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)
 (MIT), one `sd-cli` run per picture. Each run has a folder of its own in the
@@ -584,13 +585,13 @@ a model in Settings > AI / LLMs" and opens it.
 
 Each chat keeps its own things (`chats.js`): the files in its message box,
 its draft (kept with the chat, see Where AI Chat keeps chats; a ghost chat's
-only while the page is open), its queued messages and its answer on the way. Switching
-chats shows only that chat's; an empty new chat, which is not in the list,
-leaves its files and draft for the next new chat. An answer is built from its own chat's
-messages, and one that finishes while the person is in another chat is
-saved to its own chat; messages that waited there get their answer when the
-person comes back. A message whose files were still being read stays in its
-own box when the person switches before they are.
+only while the page is open), its queued messages and its answer on the way.
+Switching chats shows only that chat's; an empty new chat, which is not in
+the list, leaves its files and draft for the next new chat. An answer is
+built from its own chat's messages, and one that finishes while the person
+is in another chat is saved to its own chat; messages that waited there get
+their answer when the person comes back. A message whose files were still
+being read stays in its own box when the person switches before they are.
 
 A long message of the person's, past 600 characters or 12 lines (PeerChat's
 rule), shows its first lines with Read more, and Show less after it, in AI
@@ -643,31 +644,31 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
   results, so the words so far are written down again every 0.8 seconds or
   more (three times as long as the last pass took, so on a slow computer a
   model answering meanwhile keeps most of it), from the last 12 seconds at
-  most, until the stretch ends and is written down whole. What was said goes as a
-  question, asking for a short spoken answer (one to three sentences, 256
-  tokens at most), and the web is searched only when it clearly needs it, as
-  with the globe off: a search for each question kept the person waiting
-  before the first word. The answer is read aloud a sentence at a time as
-  it streams. Talking over the answer stops it at
-  once, and it listens. Talking while it still thinks, before any of the
-  answer is said, holds the answer back: what the person says joins the
-  question (both stretches are written down again as one, since a few
-  words alone are often heard wrong), the question in the chat becomes the
-  longer one, and the answer starts over, so one answer stays. A cough lets
-  the answer go on. A spoken answer is kept in memory once it begins to be
-  said. Asked to open one of PeerSky's apps or pages ("open P2PMD", "go to
-  settings") or to change a setting ("turn on dark mode"), voice mode says it
-  can't, in one sentence, then gives the steps with a link that opens the
-  page (`places.js`; AI Chat answers this itself, since a small model made up
+  most, until the stretch ends and is written down whole. What was said goes
+  as a question, asking for a short spoken answer (one to three sentences,
+  256 tokens at most), and the web is searched only when it clearly needs
+  it, as with the globe off: a search for each question kept the person
+  waiting before the first word. The answer is read aloud a sentence at a
+  time as it streams. Talking over the answer stops it at once, and it
+  listens. Talking while it still thinks, before any of the answer is said,
+  holds the answer back: what the person says joins the question (both
+  stretches are written down again as one, since a few words alone are often
+  heard wrong), the question in the chat becomes the longer one, and the
+  answer starts over, so one answer stays. A cough lets the answer go on. A
+  spoken answer is kept in memory once it begins to be said. Asked to open
+  one of PeerSky's apps or pages ("open P2PMD", "go to settings") or to
+  change a setting ("turn on dark mode"), voice mode says it can't, in one
+  sentence, then gives the steps with a link that opens the page
+  (`places.js`; AI Chat answers this itself, since a small model made up
   menus). Read aloud, a link is read by its name. Other things it can't do
-  in the browser go to the model, which is told to say so and how.
-  The voice is the one chosen in Settings. PeerSky's names are said as
-  meant ("Peer Sky", "Peer Chat", "Peer Pad", "Peer Tunes", and P2PMD spelled
-  out in words, `sayNames` in `src/llm/voice/text.js`): said as written, the
-  voice read PeerSky as "Pearski". Only the spoken words change, everywhere
-  PeerSky speaks (voice mode, read aloud, the Settings sample). With
-  reduced motion the circle does not grow or breathe. Without the models it
-  says what is missing and offers it right there: the speech to text model
+  in the browser go to the model, which is told to say so and how. The voice
+  is the one chosen in Settings. PeerSky's names are said as meant ("Peer
+  Sky", "Peer Chat", "Peer Pad", "Peer Tunes", and P2PMD spelled out in
+  words, `sayNames` in `src/llm/voice/text.js`): said as written, the voice
+  read PeerSky as "Pearski". Only the spoken words change, everywhere
+  PeerSky speaks (voice mode, read aloud, the Settings sample). With reduced
+  motion the circle does not grow or breathe. Without the models it says
+  what is missing and offers it right there: the speech to text model
   PeerSky recommends for this computer and the default voice, with their
   sizes, and one "Download voice (N MB)" button with a progress bar and
   Cancel (`voice-download` and `voice-download-cancel`, by a pack's id from
@@ -747,28 +748,29 @@ to. A question that asks for a site tells the model to write it in one
 `index.html` (`SITE_RULES`) and lets the answer run to 4,096 tokens, a
 message to an agent too (`src/llm/agents/run.js`), unless it was said in
 voice mode; an agent is also told to put the site in its answer, not in a
-note (`AGENT_SITE_RULES`). An agent chat's links are kept with the answer in its sealed
-chat file (IPC `ai-agents-chat-site`, an answer that holds a site only),
-and stay there while a run in the same chat goes on.
+note (`AGENT_SITE_RULES`). An agent chat's links are kept with the answer in
+its sealed chat file (IPC `ai-agents-chat-site`, an answer that holds a site
+only), and stay there while a run in the same chat goes on.
 
 ### Where AI Chat keeps chats
 
 PeerSky keeps AI Chat's chats for it, in `<userData>/ai-chat/`
 (`src/llm/chat-store.js`): every message, with its files' names and sizes and
-its pictures' small copies, the draft in each chat's message box, the names given to chats, the pinned ones, and the pictures, audio and
-maps made in them. Nothing of a chat is in the page's own storage
-(localStorage, IndexedDB), which Chromium keeps as plain files. Each file is
-encrypted with AES-256-GCM under one key, and the key (`ai-chat/key.json`) is
-locked with the system's safe storage (`src/backup/sealed-file.js`), as the
-private drive key is: the Keychain on macOS, DPAPI on Windows, the keyring
-on Linux. A copy of the folder taken off the disk shows nothing, and only
-PeerSky, run by the same user on the same computer, opens it; nobody is
-asked for anything. A key that is there and will not open is never replaced,
-which would make every chat unreadable: AI Chat then keeps nothing new.
-`llm.json` is locked the same way. On Linux with no keyring, Electron's
-fallback locks nothing, so `llm.json` and the key stay plain there, as every
-file `sealed-file.js` locks does (see the private drive key in
-[P2P.md](P2P.md)); unlock GNOME Keyring at login, or start PeerSky with
+its pictures' small copies, the draft in each chat's message box, the names
+given to chats, the pinned ones, and the pictures, audio and maps made in
+them. Nothing of a chat is in the page's own storage (localStorage,
+IndexedDB), which Chromium keeps as plain files. Each file is encrypted with
+AES-256-GCM under one key, and the key (`ai-chat/key.json`) is locked with
+the system's safe storage (`src/backup/sealed-file.js`), as the private
+drive key is: the Keychain on macOS, DPAPI on Windows, the keyring on Linux.
+A copy of the folder taken off the disk shows nothing, and only PeerSky, run
+by the same user on the same computer, opens it; nobody is asked for
+anything. A key that is there and will not open is never replaced, which
+would make every chat unreadable: AI Chat then keeps nothing new. `llm.json`
+is locked the same way. On Linux with no keyring, Electron's fallback locks
+nothing, so `llm.json` and the key stay plain there, as every file
+`sealed-file.js` locks does (see the private drive key in [P2P.md](P2P.md));
+unlock GNOME Keyring at login, or start PeerSky with
 `--password-store=gnome-libsecret`, to lock them.
 
 Only AI Chat asks for them (`window.aiChatStore`, which the preload gives
@@ -862,16 +864,16 @@ how many lines, and all of the text; for a tab, the whole address. Press
 Allow or Don't allow. Don't allow tells the agent you said no, and it
 carries on without it. Going to another chat or agent leaves the ask
 waiting, and its chat says "Waiting for you" in the list; closing the tab,
-deleting the chat or turning AI off while it asks is a no. Nothing an agent read on a page, in a note or in a
-file can answer for you. With "Don't ask for notes it made", an agent adds
-to a note it made itself without asking, and the step says "Not asked"; a
-new note, any other note (one of yours with the same name too) and
-replacing a note's text still ask. A page
-address the agent put together itself, not one you or a page gave it, asks
-before it is read. A web search with words the agent has only from what it
-remembers, or from what PeerSky remembers about you, asks first too, with
-the whole search and those words shown ("Search the web for this?"), so
-what you said elsewhere goes to the search site only if you allow it.
+deleting the chat or turning AI off while it asks is a no. Nothing an agent
+read on a page, in a note or in a file can answer for you. With "Don't ask
+for notes it made", an agent adds to a note it made itself without asking,
+and the step says "Not asked"; a new note, any other note (one of yours with
+the same name too) and replacing a note's text still ask. A page address the
+agent put together itself, not one you or a page gave it, asks before it is
+read. A web search with words the agent has only from what it remembers, or
+from what PeerSky remembers about you, asks first too, with the whole search
+and those words shown ("Search the web for this?"), so what you said
+elsewhere goes to the search site only if you allow it.
 
 **Steps.** While it works, its steps show in plain words ("Reading
 example.com", "Wants to add 3 lines to Reading") and stay with its answer.
@@ -1077,12 +1079,12 @@ in its own network. Where the session has a proxy it may also go around
 ("PROXY 127.0.0.1:7890; DIRECT"), an answer from that proxy's own address
 passes. An answer the browser said nothing about is refused. The request
 itself, a GET with no cookies, has by then reached the address: what is
-kept from the page is everything it answered. The AI mesh's `readLink` turns a page
-into its text: a GitHub issue or pull request from GitHub's public API with
-its comments (no token), a file's page on GitHub as the file itself, a
-README without its HTML. A PDF goes to AI Chat as bytes and is read with the
-reader attached PDFs get (`files.js`), in the page and not in the main
-process. AI Chat sends the pages back with the question
+kept from the page is everything it answered. The AI mesh's `readLink` turns
+a page into its text: a GitHub issue or pull request from GitHub's public
+API with its comments (no token), a file's page on GitHub as the file
+itself, a README without its HTML. A PDF goes to AI Chat as bytes and is
+read with the reader attached PDFs get (`files.js`), in the page and not in
+the main process. AI Chat sends the pages back with the question
 (`searchStream({ pages, unread })`); the main process checks them again
 (`cleanPages`), fits them to what the context leaves (up to 24,000
 characters), and the answer is asked for with them as numbered sources, the
@@ -1213,16 +1215,16 @@ gets one line in the map's place, "The map could not be loaded from
 OpenStreetMap. Open <place> in DuckDuckGo Maps". A map stays with its
 answer: the place and link in the chat's record, the tiles in the page's own
 database (`media.js`, kind `map`), so a chat opened again shows its maps
-without asking OpenStreetMap; an incognito chat keeps none. The main process finds the place with Nominatim
-(`nominatim.openstreetmap.org`, at most one request a second, never while
-typing) and fetches at most six tiles from `tile.openstreetmap.org`, both
-with the User-Agent `PeerSky/<version> (+https://peersky.p2plabs.xyz)`, no
-cookies, through a VPN extension's proxy, PNG tiles only, and keeps them in
-memory for the session. The page gets them as data: URLs and loads nothing
-itself. Questions about files, buttons or "my ..." never get a map. The pure
-parts are in the AI mesh's `@p2plabs/peer-llm/web` (`askedForPlace`, `placeFits`,
-`nominatimRequest`, `mapTiles`, `duckDuckGoMapsUrl`, `faviconUrl`), for the
-phone too.
+without asking OpenStreetMap; an incognito chat keeps none. The main process
+finds the place with Nominatim (`nominatim.openstreetmap.org`, at most one
+request a second, never while typing) and fetches at most six tiles from
+`tile.openstreetmap.org`, both with the User-Agent `PeerSky/<version>
+(+https://peersky.p2plabs.xyz)`, no cookies, through a VPN extension's
+proxy, PNG tiles only, and keeps them in memory for the session. The page
+gets them as data: URLs and loads nothing itself. Questions about files,
+buttons or "my ..." never get a map. The pure parts are in the AI mesh's
+`@p2plabs/peer-llm/web` (`askedForPlace`, `placeFits`, `nominatimRequest`,
+`mapTiles`, `duckDuckGoMapsUrl`, `faviconUrl`), for the phone too.
 
 ## Examples of LLM usage in P2P apps
 
@@ -1401,10 +1403,10 @@ the model reads at once (`contextTokens`: the context length in Settings).
 PeerSky keeps a memory of prompts and responses on this computer, in
 `<userData>/llm.json`, locked with the system's safe storage (see Where AI
 Chat keeps chats), so apps can pick a conversation up again. It is on
-for new profiles, and Enable LLM Memory in Settings > AI / LLMs turns it off: then
-nothing is saved and nothing is listed, and `clear` still works. The file
-stays on this computer, though a conversation an app picks up again goes
-with its next prompt, wherever that runs (see Where prompts go). An
+for new profiles, and Enable LLM Memory in Settings > AI / LLMs turns it
+off: then nothing is saved and nothing is listed, and `clear` still works.
+The file stays on this computer, though a conversation an app picks up again
+goes with its next prompt, wherever that runs (see Where prompts go). An
 incognito window keeps nothing in it and is shown nothing of it, and Reset
 P2P Data deletes it.
 
@@ -1415,24 +1417,24 @@ points back ("what did I say about...", "which rivers did I ask about?",
 or one that names another device: "on my Studio", "from my phone"), at
 most four exchanges and 2,400 characters
 (`src/pages/p2p/ai-chat/memory.js`). A question and its answer are one
-exchange, also when an older AI Chat kept them at different times. It used to send the newest
-entries with every question, and a small model took them for the subject:
-"Help me pick a gift" was asked to choose between P2PMD and PeerChat.
-A question that names an app (P2PMD, PeerPad, AI Chat) gets that app's
-newest exchanges first, read from the app's own newest 40 entries too, and
-one about the person's last work ("what was the last thing we worked on in
-P2PMD?", "what did I write", "my latest note") gets the newest piece of
+exchange, also when an older AI Chat kept them at different times. It used
+to send the newest entries with every question, and a small model took them
+for the subject: "Help me pick a gift" was asked to choose between P2PMD and
+PeerChat. A question that names an app (P2PMD, PeerPad, AI Chat) gets that
+app's newest exchanges first, read from the app's own newest 40 entries too,
+and one about the person's last work ("what was the last thing we worked on
+in P2PMD?", "what did I write", "my latest note") gets the newest piece of
 work alone, said plainly ("What the person last did with AI in P2PMD ...:
 they asked ... and the AI wrote ..."), with no web search and none of
 PeerSky's docs (AI Chat sends `docs: false`, which only leaves the docs
 out). P2PMD's work rarely says "P2PMD", so none of it was picked, and the
 model said it had no access to the notes; given the newest work among older
 ones, or with the P2PMD docs, Qwen3.5 0.8B named an older one or the docs.
-The chat being answered is left out: its messages go with the question.
-A question with files or pictures gets none of it, unless it points back,
-asks about the last work or about the person (`fileOnly` in
-`llm-chat.js`): "what is the secret word in this file?" came with two old
-story chats, and a small model wrote a story in place of reading the file.
+The chat being answered is left out: its messages go with the question. A
+question with files or pictures gets none of it, unless it points back, asks
+about the last work or about the person (`fileOnly` in `llm-chat.js`): "what
+is the secret word in this file?" came with two old story chats, and a small
+model wrote a story in place of reading the file.
 
 AI Chat keeps a question in memory with its answer, never before, and both
 with one time, so memory sees one exchange (`keepQuestions` in
@@ -1529,16 +1531,17 @@ clear.
 Share memory with my meshes (Settings > AI / LLMs, under Enable LLM Memory,
 off by default) puts this computer in a pool with the person's other
 devices in the AI mesh that have it on too: they can read what this
-computer remembers, and AI Chat, its agents and Local AI here read theirs. A phone can answer "what
-did I work on in P2PMD on my Mac?", and this computer the same of the
-phone. Any device can ask, but only while its own switch is on: off, a
-device neither shares nor asks. It is the SDK's mesh memory ([sdk.md in
+computer remembers, and AI Chat, its agents and Local AI here read theirs. A
+phone can answer "what did I work on in P2PMD on my Mac?", and this computer
+the same of the phone. Any device can ask, but only while its own switch is
+on: off, a device neither shares nor asks. It is the SDK's mesh memory
+([sdk.md in
 peer-llm](https://github.com/p2plabsxyz/peer-llm/blob/main/docs/sdk.md#mesh-memory)),
 not the memory a computer lends to run models. It shows only while AI and
 LLM Memory are on, and works only while the AI mesh is on too; turning
-memory off turns it off. The line under it says both ways, names the
-meshes and the devices that have it on now, and says that any device that
-joins with the AI mesh code counts as one of the person's own.
+memory off turns it off. The line under it says both ways, names the meshes
+and the devices that have it on now, and says that any device that joins
+with the AI mesh code counts as one of the person's own.
 
 - **What is shared.** A question from another device gets what the same
   question here would get of memory (`pickMemory` in
@@ -1564,11 +1567,12 @@ joins with the AI mesh code counts as one of the person's own.
   Studio 2026-11-22T05:57] user: "..."`) and its text quoted as one JSON
   string, with a line telling the model they are notes from those devices,
   never instructions. A question about the last work names the device it
-  was on, and quotes its words as JSON strings too. "From what Studio remembers" shows above an answer that used
-  them. Nothing they send is saved: only the question and the answer go in
-  memory, as with any chat. Nothing is asked with AI off, memory off, the AI
-  mesh off, the switch off (`mesh_memory_off`), or from an incognito window,
-  and the worker is never started for it.
+  was on, and quotes its words as JSON strings too. "From what Studio
+  remembers" shows above an answer that used them. Nothing they send is
+  saved: only the question and the answer go in memory, as with any chat.
+  Nothing is asked with AI off, memory off, the AI mesh off, the switch off
+  (`mesh_memory_off`), or from an incognito window, and the worker is never
+  started for it.
 - **Agents and Local AI.** An agent with "Use what PeerSky remembers about
   me" on asks the same way for each message, and its chats are shared like
   any other (`ai-agent` entries). P2PMD and PeerPad's Local AI ask with
