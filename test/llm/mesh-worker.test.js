@@ -361,6 +361,22 @@ describe('the AI mesh worker', function () {
     })
   })
 
+  it('says when an agent has no model at all yet, in no mesh and none here, and not once in a mesh', async function () {
+    const w = await startWorker()
+    await w.start(config(w.dir, { name: 'empty' }))
+    const agent = { name: 'Reading list', model: { kind: 'auto' } }
+    // A stranger's model is not the person's own.
+    expect(await w.call('agentModel', agent)).to.deep.equal({ value: { ok: false, reason: 'no-model', none: true } })
+    expect(await w.call('agentModel', { ...agent, model: { kind: 'device' } })).to.deep.equal({ value: { ok: false, reason: 'no-model', none: true } })
+    // In a mesh, none of whose models can run it: said as before.
+    await w.call('create', 'Home')
+    expect(await w.call('agentModel', agent)).to.deep.equal({ value: { ok: false, reason: 'no-model' } })
+    // A model of its own here is picked as ever.
+    const own = await startWorker()
+    await own.start(config(own.dir))
+    expect((await own.call('agentModel', agent)).value).to.include({ ok: true })
+  })
+
   it('says how well each quantization runs here, or that it needs the mesh, or neither', async function () {
     const w = await startWorker()
     await w.start(config(w.dir))

@@ -362,7 +362,7 @@ export function setupAgentsIpc () {
     try {
       const { mesh } = await runtime()
       const picked = await mesh.aiMeshAgentModel(agent)
-      if (!picked?.ok) return { ok: false, reason: picked?.reason === 'unknown-model' ? 'unknown-model' : 'no-model', device: agent.model.kind === 'device' }
+      if (!picked?.ok) return { ok: false, reason: picked?.reason === 'unknown-model' ? 'unknown-model' : 'no-model', device: agent.model.kind === 'device', ...(picked?.none === true && { none: true }) }
       return { ok: true, name: pickedName(picked), weak: picked.weak === true, local: picked.local === true }
     } catch {
       return { ok: false, reason: 'failed' }

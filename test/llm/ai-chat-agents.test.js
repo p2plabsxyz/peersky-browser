@@ -148,6 +148,8 @@ describe('AI Chat: agents in words', function () {
     expect(modelNote({ ok: true, weak: true })).to.equal('Only a small model is available. This agent may not work well.')
     expect(modelNote({ ok: false, reason: 'no-model' })).to.equal('No model in your mesh can use tools. Add a bigger one in Settings.')
     expect(modelNote({ ok: false, reason: 'no-model', device: true })).to.equal('This device has no model that can use tools.')
+    // No model at all yet, in no mesh and none here, as the phone says it.
+    for (const device of [false, true]) expect(modelNote({ ok: false, reason: 'no-model', device, none: true })).to.equal('There is no model on your devices yet. Get one in Settings.')
     expect(modelNote({ ok: false, reason: 'not-builtin' })).to.include('built-in engine')
     expect(modelNote(null)).to.equal('')
     expect([modelLabel({ kind: 'auto' }), modelLabel({ kind: 'device' }), modelLabel({ kind: 'name', name: 'Qwen3.5 4B' })]).to.deep.equal(['Auto', 'Only this device', 'Qwen3.5 4B'])

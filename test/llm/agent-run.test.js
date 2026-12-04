@@ -246,7 +246,13 @@ describe('a message to an agent', function () {
     expect((await drain(none.runner.start({ agentId: device.id, chatId: 'chat2', text: 'Hi' }))).error.message).to.equal('This device has no model that can use tools.')
     const named = world(['x'], { pickModel: async () => ({ ok: false, reason: 'unknown-model', asked: 'Gemma 9' }) })
     expect((await drain(named.runner.start({ agentId: agent.id, chatId: 'chat3', text: 'Hi' }))).error.message).to.include('The model Gemma 9 is not on your devices now.')
-    expect(none.stub.requests.length + named.stub.requests.length).to.equal(0)
+    // No model at all yet, in no mesh and none here: get one, whatever the
+    // agent runs on, as the phone says it.
+    const nothing = world(['x'], { pickModel: async () => ({ ok: false, reason: 'no-model', none: true }) })
+    for (const [id, chatId] of [[agent.id, 'chat4'], [device.id, 'chat5']]) {
+      expect((await drain(nothing.runner.start({ agentId: id, chatId, text: 'Hi' }))).error.message).to.equal('There is no model on your devices yet. Get one in Settings.')
+    }
+    expect(none.stub.requests.length + named.stub.requests.length + nothing.stub.requests.length).to.equal(0)
   })
 
   it('goes on from the saved steps after the device running the model drops, and runs no tool twice', async function () {

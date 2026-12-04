@@ -572,7 +572,7 @@ export async function * aiMeshAgentChat (request, { signal } = {}) {
 
 // The model an agent runs on now, as the SDK's agentModel picks it where
 // the mesh is: { ok, model, name, alias, params, weak, local } or
-// { ok: false, reason }.
+// { ok: false, reason, none? }, none when there is no model at all yet.
 export async function aiMeshAgentModel (agent) {
   return call('agentModel', agent)
 }

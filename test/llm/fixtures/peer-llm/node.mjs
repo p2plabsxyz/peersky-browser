@@ -77,9 +77,15 @@ class FakeMesh extends EventEmitter {
     this.note = note
     // The worker's picture hook, when it makes pictures: { models(), generate() }.
     this.images = options.images || null
+    // The meshes made or joined here, as meshes() lists them.
+    this.joined = []
   }
 
   advertise () { this.note('advertise') }
+
+  meshes () {
+    return this.joined.map((m) => ({ ...m }))
+  }
 
   // As the SDK lists them: this device's picture models, and Studio's.
   imageModels () {
@@ -111,6 +117,7 @@ class FakeMesh extends EventEmitter {
 
   async create (name) {
     this.note('create', name)
+    this.joined.push({ id: 'mesh-1', name })
     this.emit('update')
     return { id: 'mesh-1', name, code: CODE }
   }
@@ -118,6 +125,7 @@ class FakeMesh extends EventEmitter {
   async join (code, name) {
     this.note('join', code, name)
     if (!code.startsWith('aimesh1')) throw new MeshError('This is not an AI mesh code', 'ERR_BAD_CODE')
+    this.joined.push({ id: 'mesh-2', name })
     return { id: 'mesh-2', name }
   }
 
@@ -130,7 +138,11 @@ class FakeMesh extends EventEmitter {
     return CODE
   }
 
-  async leave (id) { this.note('leave', id) }
+  async leave (id) {
+    this.note('leave', id)
+    this.joined = this.joined.filter((m) => m.id !== id)
+  }
+
   async rename (id, name) {
     this.note('rename', id, name)
     if (id !== 'mesh-1') throw new MeshError('No such mesh', 'ERR_NO_MESH')
@@ -171,13 +183,15 @@ class FakeMesh extends EventEmitter {
   }
 
   // What models() lists: one here, one only another of the person's devices
-  // has, and one only a stranger's has. A mesh named 'alone' has no second.
+  // has, and one only a stranger's has. A mesh named 'alone' has no second,
+  // and one named 'empty' only the stranger's: nothing of its own yet.
   models () {
     const models = [
       { id: 'a'.repeat(64), name: 'Qwen3.5 0.8B', local: true, peers: [] },
       { id: 'e'.repeat(64), name: 'Qwen3 8B', local: false, vision: true, peers: [{ id: 'b'.repeat(64), name: 'Studio', scope: 'private' }] },
       { id: 'f'.repeat(64), name: 'Qwen3 32B', local: false, vision: true, peers: [{ id: '9'.repeat(64), name: '', scope: 'public' }] }
     ]
+    if (this.options.name === 'empty') return [models[2]]
     return this.options.name === 'alone' ? [models[0], models[2]] : models
   }
 

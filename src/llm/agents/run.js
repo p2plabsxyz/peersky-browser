@@ -51,6 +51,8 @@ export const RUN_LIMITS = Object.freeze({
 export const WORDS = Object.freeze({
   noModel: 'No model in your mesh can use tools. Add a bigger one in Settings.',
   noModelHere: 'This device has no model that can use tools.',
+  // No model at all yet: no mesh, and none on this computer.
+  noModelYet: 'There is no model on your devices yet. Get one in Settings.',
   notOwn: 'This agent stopped: the answer was not kept on your own devices.',
   notHere: 'This agent runs on this device only, and this device could not run it now.',
   busy: 'This chat is still working. Wait for it, or stop it.',
@@ -401,7 +403,7 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
       if (!picked?.ok) {
         throw fail(picked?.reason === 'unknown-model'
           ? `The model ${cutWords(picked.asked, 80)} is not on your devices now. Choose another one in this agent's settings.`
-          : agent.model.kind === 'device' ? WORDS.noModelHere : WORDS.noModel, 'ERR_NO_MODEL')
+          : picked?.none === true ? WORDS.noModelYet : agent.model.kind === 'device' ? WORDS.noModelHere : WORDS.noModel, 'ERR_NO_MODEL')
       }
       push({ start: { model: pickedName(picked), weak: picked.weak === true, local: picked.local === true } })
 

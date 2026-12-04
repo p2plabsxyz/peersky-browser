@@ -305,14 +305,24 @@ function fileNeed (bytes) {
   return bytes * 1.15 + 512 * 1024 * 1024
 }
 
+// The model one of AI Chat's agents runs on now (the SDK's agentModel): the
+// strongest that calls tools, on the person's own devices only. When there
+// is no model at all yet, in no mesh and none on this computer, it says so
+// (none: true), and AI Chat says to get one, not a bigger one, as the phone
+// does.
+function agentModelOf (mesh, agent) {
+  const picked = agentModel(mesh, agent)
+  if (picked.ok || picked.reason !== 'no-model') return picked
+  const none = mesh.meshes().length === 0 && !mesh.models().some((m) => m.local === true)
+  return none ? { ...picked, none: true } : picked
+}
+
 async function call (method, args = []) {
   const { mesh, store, hf } = node
   switch (method) {
     case 'status': return status()
     case 'models': return chatModels(mesh)
-    // The model one of AI Chat's agents runs on now (the SDK's agentModel):
-    // the strongest that calls tools, on the person's own devices only.
-    case 'agentModel': return agentModel(mesh, args[0])
+    case 'agentModel': return agentModelOf(mesh, args[0])
     // The picture models on this computer and the person's other devices.
     case 'imageModels': return mesh.imageModels()
     // What the person's other devices remember, from those that share it.

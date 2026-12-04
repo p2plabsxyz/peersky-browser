@@ -433,6 +433,9 @@ describe('the agents\' channels', function () {
     const none = await load({ pickModel: async () => ({ ok: false, reason: 'no-model' }) })
     expect(await none.call(AI_CHAT, 'ai-agents-model', { ...READING, model: { kind: 'device' } })).to.deep.equal({ ok: false, reason: 'no-model', device: true })
     expect(await none.call(AI_CHAT, 'ai-agents-model', { name: '' })).to.deep.equal({ ok: false, reason: 'bad' })
+    // And when there is no model at all yet, so the page says to get one.
+    const nothing = await load({ pickModel: async () => ({ ok: false, reason: 'no-model', none: true }) })
+    expect(await nothing.call(AI_CHAT, 'ai-agents-model', READING)).to.deep.equal({ ok: false, reason: 'no-model', device: false, none: true })
   })
 
   it('offer the person\'s notes and drives to pick from in the editor', async function () {
