@@ -810,6 +810,14 @@ body.extension-side-panel-open .webview-container {
   min-height: 0;
 }
 
+/* PeerSky's own pages get the theme's background behind them: a new tab
+   shows it until its page paints, and the home page until its wallpaper is
+   drawn, not the see-through window (black in a recording). The transparent
+   theme has none, so its pages still show the window. */
+.tab-webview[src^="peersky://"] {
+  background-color: var(--browser-theme-background);
+}
+
 /* Apply solid white background only to external web content (not internal peersky:// pages) */
 .tab-webview[src^="https://"],
 .tab-webview[src^="http://"],

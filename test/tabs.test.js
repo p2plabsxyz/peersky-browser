@@ -318,6 +318,23 @@ describe('media autoplay', function () {
   })
 })
 
+// A new tab showed the see-through window (black in a recording) for about
+// 0.2 s: until its page painted, and on the home page until the wallpaper
+// was drawn. PeerSky's own pages now have the theme's background behind them.
+describe('a new tab before its page paints', function () {
+  it('shows the theme\'s background behind PeerSky\'s own pages', async function () {
+    const css = await source('../src/pages/theme/index.css')
+    expect(css).to.match(/\.tab-webview\[src\^="peersky:\/\/"\] \{\n {2}background-color: var\(--browser-theme-background\);\n\}/)
+    // A new tab starts on the home page, so the rule holds from its start.
+    expect(tabBar).to.contain("addTab (url = 'peersky://home'")
+  })
+
+  it('leaves the transparent theme see-through', async function () {
+    const themes = await source('../src/pages/theme/themes.css')
+    expect(themes).to.match(/\[data-theme="transparent"\] \{\n {2}--browser-theme-background: none;/)
+  })
+})
+
 // The restore handler was a stub, so a restored or moved tab had no history.
 // Electron can only restore before a guest's first load, so the guest starts
 // on a placeholder src that main blanks as it attaches.
