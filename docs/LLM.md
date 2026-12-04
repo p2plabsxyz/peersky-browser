@@ -1565,9 +1565,15 @@ with the AI mesh code counts as one of the person's own.
   `src/pages/p2p/ai-chat/memory.js`), except that it is a recall, so one
   word it shares is enough (`peer-llm recall rivers` finds "Name three
   rivers."): at most four exchanges, whole, a question always with its
-  answer and both with one time, each prompt and answer cut to 1,200
-  characters, read from `llm.json` when it is asked, so Clear memory clears
-  what is shared. The main process answers; the
+  answer and both with one time, each prompt and answer up to the 2,000
+  characters the AI mesh lets an item be, all of them under the 16 KiB it
+  sends of one device (which would cut off the newest), read from
+  `llm.json` when it is asked, so Clear memory clears what is shared. One
+  cut short ends at a line, a sentence or a word, then "…". The device that
+  asked gives a long one the room its other lines leave, cut the same way,
+  and says outside the quotes that it is "the start of a longer answer":
+  given "Saturday: Bel…", Qwen3.5 4B answered that the note was cut off.
+  The main process answers; the
   worker only carries the question (`memory-search` in `src/llm/mesh.js`,
   `sharedMemory` in `src/llm/memory.js`).
 - **Who can ask.** Only the devices of this computer's private meshes that
