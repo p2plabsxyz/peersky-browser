@@ -11,6 +11,7 @@ import { promises as fs, readFileSync, existsSync } from 'fs'
 import { fileURLToPath } from 'url'
 import esmock from 'esmock'
 import { minimatch } from 'minimatch'
+import { todayLine, withToday } from '@p2plabs/peer-llm/web'
 import {
   DOCS_INTRO,
   HELP_SOURCES,
@@ -356,7 +357,9 @@ describe('PeerSky help in AI Chat: who gets it', function () {
 
     for (const url of OTHERS) {
       await streamFrom(handlers, url, chat(SLIDES))
-      expect(chats[chats.length - 1], url).to.deep.equal(chat(SLIDES))
+      // PeerSky's own apps but AI Chat: today's date, and no docs.
+      const own = url.startsWith('peersky://p2p/')
+      expect(chats[chats.length - 1], url).to.deep.equal(own ? withToday(chat(SLIDES)) : chat(SLIDES))
     }
 
     // window.llm.chat, the call that waits for the whole answer, the same.
@@ -383,7 +386,7 @@ describe('PeerSky help in AI Chat: who gets it', function () {
       expect(stub.bodies).to.have.length(3)
       expect(stub.bodies[0].messages[0].content).to.include('P2PMD docs, part "Slides Mode":')
       expect(stub.bodies[1].messages).to.deep.equal(chat(SLIDES))
-      expect(stub.bodies[2].messages[0].content).to.equal(SYSTEM + '\n\n' + SHORT_ANSWERS)
+      expect(stub.bodies[2].messages[0].content).to.equal(SYSTEM + '\n\n' + todayLine() + '\n\n' + SHORT_ANSWERS)
     } finally {
       await stub.close()
     }
@@ -394,7 +397,8 @@ describe('PeerSky help in AI Chat: who gets it', function () {
     const { handlers, chats } = await loadLLM({ llm: { provider: 'builtin', builtinModel: '' }, help })
     const values = await streamFrom(handlers, AI_CHAT, chat(SLIDES))
     expect(values).to.deep.equal([{ content: 'Use three dashes.' }])
-    expect(chats[0]).to.deep.equal(chat(SLIDES))
+    // With only today's date, as every chat of PeerSky's own apps has it.
+    expect(chats[0]).to.deep.equal(withToday(chat(SLIDES)))
   })
 })
 

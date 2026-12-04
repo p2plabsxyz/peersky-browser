@@ -8,6 +8,7 @@ import { EventEmitter } from 'events'
 import fs from 'fs'
 import http from 'http'
 import esmock from 'esmock'
+import { todayLine } from '@p2plabs/peer-llm/web'
 
 const ROUTE = { mode: 'delegate', executorName: 'Studio', stages: [] }
 const messages = [{ role: 'user', content: 'hi' }]
@@ -271,6 +272,44 @@ describe('window.llm on the built-in engine', function () {
       // Only pieces with words, content always a string, so a page that
       // appends chunk.content as it comes never shows "undefined".
       expect(values, url).to.deep.equal([{ reasoning_content: 'Thinking.', content: '' }, { content: 'Hi' }, { content: ' there' }])
+    }
+  })
+
+  // Asked on a Thursday what was planned for that Saturday, a model that was
+  // never told the date said the plan was in the future.
+  it('tells the model today\'s date for PeerSky\'s own apps, once, and leaves other pages\' chats as they sent them', async function () {
+    const { handlers, mesh, search } = await loadLLM()
+    const line = todayLine()
+    const asked = [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'What did I plan for Saturday?' }]
+    const sent = async (url, args) => {
+      const event = pageEvent(url)
+      const from = mesh.chats.length
+      await handlers['llm-chat'](event, args)
+      const { id } = await handlers['llm-chat-stream'](event, args)
+      await readAll(handlers, event, id)
+      return mesh.chats.slice(from).map((chat) => chat.request.body.messages)
+    }
+    for (const url of ['peersky://p2p/p2pmd/', 'peersky://p2p/peerpad/']) {
+      for (const messages of await sent(url, { messages: asked })) expect(messages, url).to.deep.equal([{ role: 'system', content: `Be brief.\n\n${line}` }, asked[1]])
+      // A chat with no system message gets one of its own.
+      for (const messages of await sent(url, { messages: [asked[1]] })) expect(messages, url).to.deep.equal([{ role: 'system', content: line }, asked[1]])
+    }
+    // AI Chat, its answers and its web search, once however often it is sent.
+    const once = (messages) => messages[0].content.split('Today is ').length - 1
+    for (const messages of await sent(OWN, { messages: asked })) {
+      expect(messages[0].content).to.include(`Be brief.\n\n${line}`)
+      expect(once(messages)).to.equal(1)
+    }
+    const told = (await sent(OWN, { messages: asked }))[0]
+    for (const messages of await sent(OWN, { messages: told })) expect(once(messages)).to.equal(1)
+    const own = pageEvent(OWN)
+    const { id } = await handlers['llm-search-stream'](own, { messages: asked })
+    await readAll(handlers, own, id)
+    expect(search.calls.at(-1).messages[0].content).to.include(line)
+    expect(once(search.calls.at(-1).messages)).to.equal(1)
+    // Websites and apps someone added get the chat as they sent it.
+    for (const url of [SITE, 'peersky://myapps/notes/']) {
+      for (const messages of await sent(url, { messages: asked })) expect(messages, url).to.deep.equal(asked)
     }
   })
 

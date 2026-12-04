@@ -10,6 +10,7 @@
 // No Electron here: everything it reaches is passed in (test/llm/folder.test.js).
 
 import { runAgent, MARK_OPEN, MARK_CLOSE } from '@p2plabs/peer-llm/agent'
+import { withToday } from '@p2plabs/peer-llm/web'
 import { folderStep, folderTools } from './tools.js'
 
 export const FOLDER_RUN = Object.freeze({
@@ -78,7 +79,8 @@ export function startFolderRun (chat, { folder, messages, model, modelName = '',
   const options = {
     tools: folderTools(folder, { trash, platform }),
     confirm,
-    messages: withNote(messages, folderNote(folder)),
+    // Today's date last, as AI Chat's other answers have it (src/llm/index.js).
+    messages: withToday(withNote(messages, folderNote(folder))),
     model,
     local: local === true,
     maxSteps: FOLDER_RUN.steps,

@@ -6,7 +6,7 @@ import { mayUseLLM } from './access.js'
 import { cleanWaiting } from './waiting.js'
 import { asksAboutPeersky, withPeerskyHelp } from './help.js'
 import { askedToMake, audioKind, picturePrompt, speechText } from '@p2plabs/peer-llm/intent'
-import { smallModel } from '@p2plabs/peer-llm/web'
+import { smallModel, withToday } from '@p2plabs/peer-llm/web'
 import { modelName, modelNames } from '@p2plabs/peer-llm/model-name'
 import { isOwnPeerskyPage, isPeerskyAppPage, isPeerskyPage } from '../backup/ipc-caller.js'
 import { onPageLeave } from './page-leave.js'
@@ -194,6 +194,15 @@ async function withHelpFor (event, args, settings) {
   } catch {
     return rest
   }
+}
+
+// PeerSky's own apps tell the model today's date, in the SDK's words for it,
+// as its agents and web search do: AI Chat, P2PMD and PeerPad. Asked on a
+// Thursday about a plan for that Saturday, a model with no date said the
+// plan was in the future. Other pages get the chat as they sent it.
+function withTodayFor (event, args) {
+  if (!isOwnPage(event) || !Array.isArray(args?.messages)) return args
+  return { ...args, messages: withToday(args.messages) }
 }
 
 // names: false for a page that is not PeerSky's own, which never hears the
@@ -536,7 +545,7 @@ ipcMain.handle('llm-chat', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
-  args = await withHelpFor(event, args, settings)
+  args = await withHelpFor(event, withTodayFor(event, args), settings)
   if (isBuiltin(settings)) return builtinChat({ ...args, model: modelFor(event, args, settings), ownOnly: ownDevicesOnly(event, args) }, isOwnPage(event))
   return chat(args)
 })
@@ -758,7 +767,7 @@ ipcMain.handle('llm-chat-stream', async (event, args) => {
   const settings = settingsManager.settings || {}
   if (!settings.llm?.enabled) return Promise.reject(new Error('LLM API is disabled'))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
-  args = await withHelpFor(event, args, settings)
+  args = await withHelpFor(event, withTodayFor(event, args), settings)
   const controller = new AbortController()
   const own = isOwnPage(event)
   const stream = isBuiltin(settings) ? builtinChatStream({ ...args, model: modelFor(event, args, settings), plan: isAiChat(event), ownOnly: ownDevicesOnly(event, args) }, controller.signal, own) : chatStream(args, controller.signal)
@@ -867,7 +876,7 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
     const { pages, unread, ...rest } = args
     args = linked.pages.length ? { ...rest, docs: false } : rest
   }
-  args = await withHelpFor(event, args, settings)
+  args = await withHelpFor(event, withTodayFor(event, args), settings)
   const controller = new AbortController()
   const builtin = isBuiltin(settings)
   const model = builtin ? modelFor(event, args, settings) : undefined

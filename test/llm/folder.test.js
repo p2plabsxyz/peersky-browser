@@ -9,6 +9,7 @@ import { expect } from 'chai'
 import fs from 'fs'
 import path from 'path'
 import { DENIED } from '@p2plabs/peer-llm/agent'
+import { todayLine } from '@p2plabs/peer-llm/web'
 import { FOLDER_LIMITS, closedPlaces, folderAt, folderProblem, lookUp, namesIn, typedPath, within } from '../../src/llm/folder/places.js'
 import { folderStep, lineDiff } from '../../src/llm/folder/tools.js'
 import { FOLDER_RUN, startFolderRun } from '../../src/llm/folder/run.js'
@@ -211,6 +212,8 @@ describe('a folder AI Chat may work in', function () {
       // The model was told of the folder, after AI Chat's own words.
       const system = out.stub.requests[0].body.messages[0].content
       expect(system).to.match(/^You are AI Chat\.\n\nYou can work with the files in one folder/).and.to.include(folder.root)
+      // Today's date last, as AI Chat's other answers have it.
+      expect(system.endsWith(`\n\n${todayLine()}`)).to.equal(true)
       // Every turn is an agent's: never a stranger's device.
       for (const request of out.stub.requests) expect(request).to.include({ agent: true, public: false })
     })

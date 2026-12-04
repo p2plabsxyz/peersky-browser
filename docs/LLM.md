@@ -402,6 +402,15 @@ searched. Such a how-to also leaves AI Chat's memory of earlier chats out
 (`llm-intent` says `help: true`), unless it asks about them: an old wrong
 answer to the same question led a small model away from the steps.
 
+AI Chat, P2PMD and PeerSky's other own apps tell the model today's date at
+the end of the system message they send, in the AI mesh's words for it, as
+agents and the web search do: "Today is Thursday 2026-12-03. The days after
+it: Fri 2026-12-04, ...", on the computer's own calendar (the SDK's
+`withToday`, `src/llm/index.js`). Asked about a plan for that Saturday, a
+model that was never told the date said the plan was in the future. A chat
+that says today already gets it once. Other pages get the chat as they sent
+it.
+
 While an answer works, one line says what it does right now, each step set
 where it happens (`status.js`, as PeerSky on the phone says it): "Loading
 Qwen3.5 9B" while the model loads, "Asking your other devices what they
