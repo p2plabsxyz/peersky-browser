@@ -38,9 +38,9 @@ default:
   from what the page told the browser (`navigator.mediaSession`) or the
   tab's title. Never a private window's tab.
 - Transfers: downloads, torrents downloading and files going into a
-  Hyperdrive, by name. A private window's downloads never show. Torrents
-  and Hyperdrive files are PeerSky's own, as in the torrent manager and the
-  Hyperdrive app, whichever window started them.
+  Hyperdrive, by name. A private window's downloads and the files it puts
+  into a Hyperdrive never show. Torrents are PeerSky's own, as in the
+  torrent manager, whichever window started them.
 
 Text is plain: control characters and the ones that turn text around are
 taken out, and everything is cut to what the screen has room for.

@@ -1063,8 +1063,9 @@ async function handleHyperRequest (req, { navigation = false, listing = false } 
     const resp = await fetchFn(toHyperFetchUrl(url), {
       method,
       headers,
-      // A file's bytes are counted as they go, for the Peer Stat Display.
-      body: hasBody ? countUpload(getChunkedBody(req), upperMethod === 'PUT' ? url : null) : undefined,
+      // A file's bytes are counted as they go, for the Peer Stat Display,
+      // but for a private window's request.
+      body: hasBody ? countUpload(getChunkedBody(req), upperMethod === 'PUT' ? url : null, req) : undefined,
       ...(hasBody ? { duplex: 'half' } : {})
     })
 

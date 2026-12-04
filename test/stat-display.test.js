@@ -14,7 +14,7 @@ import {
   newMessages, peerChatCard, peerChatFeed, phaseFor, plain, transfersCard, transfersFeed, COVER_BASE64, COVER_SIDE,
   FIT, MAX_ROOMS
 } from '../src/stat-display/screens.js'
-import { activeUploads, countUpload, watchUploads } from '../src/protocols/hyper-uploads.js'
+import { activeUploads, countUpload, privateWindowHandlers, watchUploads } from '../src/protocols/hyper-uploads.js'
 
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src')
 
@@ -369,6 +369,33 @@ describe('Peer Stat Display', function () {
     it('leaves an upload untouched while the display is off', function () {
       const body = Readable.from([Buffer.alloc(10)])
       expect(countUpload(body, 'hyper://abc/a.txt')).to.equal(body)
+    })
+
+    it('never names an upload from a private window', async function () {
+      watchUploads(true)
+      // As hyper-handler.js counts a PUT, with the request it was given.
+      const upload = (request) => countUpload(Readable.from([Buffer.alloc(1000), Buffer.alloc(500)]), request.url, request)
+      const handlers = privateWindowHandlers({ hyperProtocolHandler: upload, fileProtocolHandler: (request) => request.url })
+      const seen = []
+      for await (const chunk of handlers.hyperProtocolHandler(new Request('hyper://abc/Secret%20Plans.pdf', { method: 'PUT' }))) {
+        seen.push(chunk.length)
+        expect(activeUploads()).to.deep.equal([])
+      }
+      expect(seen).to.deep.equal([1000, 500])
+      // Each of its handlers marks the request, and answers as before.
+      expect(handlers.fileProtocolHandler(new Request('file:///tmp/a.txt'))).to.equal('file:///tmp/a.txt')
+      // The same upload from any other window is named.
+      for await (const chunk of upload(new Request('hyper://abc/Shown.txt', { method: 'PUT' }))) {
+        expect(chunk.length).to.be.oneOf([1000, 500])
+        expect(activeUploads().map((u) => u.name)).to.deep.equal(['Shown.txt'])
+      }
+      // The private window's session, and only it, gets such handlers, and
+      // the Hyperdrive handler counts with the request it was given.
+      const main = await readFile(path.join(SRC, 'main.js'), 'utf8')
+      expect(main).to.include('registerProtocolHandlers(incognito.protocol, privateWindowHandlers(await protocolHandlers))')
+      expect(main.match(/privateWindowHandlers\(/g)).to.have.length(1)
+      const hyper = await readFile(path.join(SRC, 'protocols', 'hyper-handler.js'), 'utf8')
+      expect(hyper).to.include("countUpload(getChunkedBody(req), upperMethod === 'PUT' ? url : null, req)")
     })
   })
 

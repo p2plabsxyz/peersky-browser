@@ -34,6 +34,7 @@ import { restoreSavedProxy, logInToProxy } from './extensions/services/proxy-set
 import { chromeLikeUserAgent } from './user-agent.js'
 import { ipfsOptions, hyperOptions } from './protocols/config.js'
 import { gateRequest, stampVetted, requireVetted, frameUrlOf } from './protocols/request-gate.js'
+import { privateWindowHandlers } from './protocols/hyper-uploads.js'
 import { createMenuTemplate } from './actions.js'
 import WindowManager from './window-manager.js'
 import settingsManager, { runPendingP2PReset } from './settings-manager.js'
@@ -718,10 +719,12 @@ app.whenReady().then(async () => {
   // An incognito window's pages run in a session that lives in memory. It
   // gets the same protocol handlers and request gate as the normal one, and
   // no extensions, so nothing done there is kept or seen by them. Downloads
-  // still land in the downloads folder, but no record of them is kept.
+  // still land in the downloads folder, but no record of them is kept. Its
+  // handlers mark each request a private window's, so the Peer Stat Display
+  // never names what it uploads.
   async function setupIncognitoSession () {
     const incognito = getIncognitoSession()
-    registerProtocolHandlers(incognito.protocol, await protocolHandlers)
+    registerProtocolHandlers(incognito.protocol, privateWindowHandlers(await protocolHandlers))
     installRequestGate(incognito, { incognito: true })
     setupIncognitoPermissionHandler(incognito)
     setupSerialPorts(incognito)
