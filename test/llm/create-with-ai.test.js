@@ -25,7 +25,7 @@ describe('Local AI in P2PMD and PeerPad', function () {
 
     it('tells the model nothing of slides', function () {
       expect(wantsSlides(prompt)).to.equal(false)
-      const [system] = buildMessages(modeFor([prompt], ''), prompt, '', '', { slides: false })
+      const [system] = buildMessages(modeFor([prompt], ''), prompt, '', '', { format: '' })
       expect(system.content).to.not.match(/---|slide/i)
     })
 
@@ -40,7 +40,7 @@ describe('Local AI in P2PMD and PeerPad', function () {
 
     it('still makes slides when they are asked for', function () {
       expect(wantsSlides('Make 4 slides about the fastest animals')).to.equal(true)
-      const [system] = buildMessages('new', 'Make 4 slides', '', '', { slides: true })
+      const [system] = buildMessages('new', 'Make 4 slides', '', '', { format: 'slides' })
       // In the very format the slides view splits on: a --- with an empty
       // line on each side.
       expect(system.content).to.include('a line with only --- on it, with an empty line before it and an empty line after it')
@@ -102,8 +102,8 @@ describe('Local AI in P2PMD and PeerPad', function () {
         expect(declared(page, name), name).to.equal(declared(notes, name))
       }
       // Rules 2 and 4 name the page and its code where P2PMD names the note
-      // and slides (ai-mode.js says how).
-      expect(declared(page, 'isEditRequest')).to.equal(declared(notes, 'isEditRequest').replace('INTO_NOTE', 'INTO_PAGE').replace('SLIDES_NAMED', 'PAGE_CHANGES').replace('to the note', 'to the page'))
+      // and slides (ai-mode.js says how), and a page is never a paper.
+      expect(declared(page, 'isEditRequest')).to.equal(declared(notes, 'isEditRequest').replace('INTO_NOTE', 'INTO_PAGE').replace('SLIDES_NAMED', 'PAGE_CHANGES').replace(' || PAPER_NAMED.test(text)', '').replace('to the note', 'to the page'))
     })
 
     it('answers a question and a read, and changes the page only when asked, as P2PMD does a note', function () {
