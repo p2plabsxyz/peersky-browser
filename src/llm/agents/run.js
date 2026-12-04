@@ -280,7 +280,9 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
    * Starts a run and gives its events: { id, events }. events is an async
    * iterator of what AI Chat shows: { start }, { turn }, { route },
    * { content }, { waiting }, { step }, { ask }, { retry }, { limit } and
-   * last { done }. It throws what went wrong, in words for the person.
+   * last { done: { finish, content, steps, title, limit? } }, limit when it
+   * stopped at its step limit. It throws what went wrong, in words for the
+   * person.
    *
    * @param {object} options
    * @param {string} options.agentId
@@ -473,13 +475,17 @@ export function createAgentRunner ({ store, chat, pickModel, web = null, notes =
           if (done) {
             const answer = String(value.content || '')
             for (const s of value.steps) steps.set(s.id, pageStep(s))
-            const final = record({ content: answer, ...(value.finish_reason === 'steps' && { limit: RUN_LIMITS.steps }) })
+            // Stopped at its limit: the page says it now as the chat keeps
+            // it, by the limit. A call refused there is a step on the page
+            // too, so counting steps could say one more.
+            const limit = value.finish_reason === 'steps' ? { limit: RUN_LIMITS.steps } : {}
+            const final = record({ content: answer, ...limit })
             await store.saveChat(agentId, chatId, { messages: [...shown, final], model: value.messages, run: null }, { title })
             const line = agent.memory && answer.trim() ? memoryLine(question, answer, new Date(now()), [...steps.values()]) : null
             if (line) await store.remember(agentId, line, chatId).catch(() => {})
             // And in the person's own memory, as a chat in AI Chat is.
             if (agent.aboutMe && personal && answer.trim()) await personal.keep({ agentId, chatId, question, answer, model: pickedName(picked) }).catch(() => {})
-            return { finish: value.finish_reason, content: answer, steps: [...steps.values()], title }
+            return { finish: value.finish_reason, content: answer, steps: [...steps.values()], title, ...limit }
           }
           if (value.state) {
             last = value.state

@@ -788,4 +788,26 @@ describe('a message to an agent', function () {
     expect((await drain(runner.start({ agentId: a.id, chatId: 'chat2', text: '   ' }))).error.code).to.equal('ERR_BAD_REQUEST')
     expect((await drain(runner.start({ agentId: 'nobody', chatId: 'chat2', text: 'Hi' }))).error.code).to.equal('ERR_NO_AGENT')
   })
+
+  it('says the step limit the same on the page now as in the chat kept, though a call refused there is a step too', async function () {
+    const a = await store.save(READING)
+    // A model that keeps reading, and names two reads at once when only a
+    // change is left: both are refused, and the run stops at its limit.
+    const { runner } = world((messages, request) => {
+      const tools = request.body.tools || []
+      if (!tools.length) return 'Here is what I found.'
+      return tools.some((t) => t.function.name === 'list_notes') ? call('list_notes') : [call('list_notes'), call('read_note', { name: 'Reading' })]
+    })
+    const out = await drain(runner.start({ agentId: a.id, chatId: 'chat1', text: 'Read all my notes' }))
+    expect(out.done.finish).to.equal('steps')
+    expect(out.done.steps.length).to.equal(9)
+    expect(out.events.find((e) => e.limit).limit).to.deep.equal({ steps: 8 })
+    expect(out.done.limit).to.equal(8)
+    expect((await store.chat(a.id, 'chat1')).messages.at(-1).limit).to.equal(8)
+    // A run that ends on its own says no limit.
+    const own = world([call('list_notes'), 'None yet.'])
+    const done = (await drain(own.runner.start({ agentId: a.id, chatId: 'chat2', text: 'What notes do I have?' }))).done
+    expect(done.finish).to.equal('stop')
+    expect(done).to.not.have.property('limit')
+  })
 })

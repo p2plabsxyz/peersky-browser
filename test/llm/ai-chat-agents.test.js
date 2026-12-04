@@ -153,6 +153,14 @@ describe('AI Chat: agents in words', function () {
     expect([modelLabel({ kind: 'auto' }), modelLabel({ kind: 'device' }), modelLabel({ kind: 'name', name: 'Qwen3.5 4B' })]).to.deep.equal(['Auto', 'Only this device', 'Qwen3.5 4B'])
   })
 
+  it('says where a run stopped by its step limit, the same live as kept, never by counting its steps', function () {
+    const ui = fs.readFileSync(path.join(APP, 'agents-ui.js'), 'utf8')
+    // A kept answer, the limit as it comes, and the end of the run.
+    const said = ui.match(/msg\.setNote\(`It stopped after \$\{[^}]+\} steps\.`\)/g) || []
+    expect(said.map((line) => /\$\{([^}]+)\}/.exec(line)[1])).to.deep.equal(['record.limit', 'event.limit.steps', 'event.done.limit'])
+    expect(body(ui, 'function onEvent(')).to.match(/if \(event\.done\.limit\) msg\.setNote\(/)
+  })
+
   it('has a word for every answer style and every starting agent the SDK has', function () {
     expect(STYLES.map(([value]) => value)).to.deep.equal([...AGENT_STYLES])
     expect(Object.keys(STARTING).sort()).to.deep.equal(DEFAULT_AGENTS.map((a) => a.id).sort())
