@@ -108,7 +108,11 @@ A song's cover is made in the tab that plays it, a square of 96 pixels as
 raw RGBA, once per picture. A picture the page cannot read, such as one
 from another site, is fetched once through the tab's own session, without
 cookies, up to 4 MB in 5 seconds, one at a time, and made a cover in that
-tab too. No picture is decoded in PeerSky's main process.
+tab too. No picture is decoded in PeerSky's main process. Such a picture
+is fetched only over https, hyper or ipfs, and never from this computer
+or the local network: not from localhost or a .local, .lan, .internal or
+.home.arpa name, nor from a loopback, private or link-local address, IPv4
+inside IPv6 included. A redirect is not followed, as it could lead there.
 
 ## Building
 

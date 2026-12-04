@@ -265,6 +265,60 @@ describe('Peer Stat Display', function () {
       expect(buildScreens({ chosen: ['clock', 'music'] }).map((s) => s.screen)).to.deep.equal(['clock'])
       expect(buildScreens({ chosen: ['music'] })[0]).to.include({ screen: 'music', title: 'Nothing playing' })
     })
+
+    it('fetches a cover the page could not read only over https, hyper or ipfs, never from this computer or the local network', async function () {
+      // The picture the page names, as the tab's script returns it.
+      let art = ''
+      const asked = []
+      const tab = {
+        id: 1,
+        isDestroyed: () => false,
+        getType: () => 'webview',
+        isCurrentlyAudible: () => true,
+        getURL: () => 'https://music.example.com/',
+        executeJavaScriptInIsolatedWorld: async () => ({ title: 'Song', playing: true, art }),
+        session: {
+          isPersistent: () => true,
+          fetch: async (url, options) => {
+            asked.push({ url, options })
+            return { ok: false }
+          }
+        }
+      }
+      const music = await esmock.strict('../src/stat-display/music.js', {
+        electron: { webContents: { getAllWebContents: () => [tab] } }
+      })
+      const settled = () => new Promise((resolve) => setImmediate(resolve))
+      for (art of [
+        'http://example.com/cover.jpg',
+        'https://localhost/c.jpg', 'https://LOCALHOST./c.jpg', 'https://app.localhost/c.jpg', 'https://printer.local/c.jpg',
+        'https://router.lan/c.jpg', 'https://nas.home.arpa/c.jpg', 'https://box.internal/c.jpg',
+        'https://127.0.0.1/c.jpg', 'https://0x7f.1/c.jpg', 'https://2130706433/c.jpg', 'https://0.0.0.0:8080/c.jpg',
+        'https://10.1.2.3/c.jpg', 'https://172.16.0.1/c.jpg', 'https://172.31.255.255/c.jpg', 'https://192.168.1.1/c.jpg',
+        'https://169.254.169.254/c.jpg', 'https://100.64.0.1/c.jpg',
+        'https://[::1]/c.jpg', 'https://[::]/c.jpg', 'https://[fe80::1]/c.jpg', 'https://[fd12:3456::1]/c.jpg', 'https://[fec0::1]/c.jpg',
+        'https://[::ffff:127.0.0.1]/c.jpg', 'https://[::ffff:192.168.1.1]/c.jpg', 'https://[::ffff:a9fe:a9fe]/c.jpg',
+        'https://[::10.0.0.1]/c.jpg', 'https://[64:ff9b::192.168.0.1]/c.jpg',
+        'hyper://localhost/c.jpg', 'hyper://0x7f.1/c.jpg', 'hyper://192.168.1.1/c.jpg', 'hyper://[::1]/c.jpg', 'hyper:///c.jpg',
+        'ipfs://localhost/c.jpg', 'file:///etc/passwd', 'data:image/png;base64,AAAA', 'ftp://example.com/c.jpg'
+      ]) {
+        await music.nowPlaying()
+        await settled()
+      }
+      expect(asked).to.deep.equal([])
+      // Sites on the internet, a Hyperdrive and IPFS: fetched without
+      // cookies, and through no redirect, which could lead back here.
+      const fine = [
+        'https://cdn.example.com/c.jpg', 'https://172.32.0.1/c.jpg', 'https://100.128.0.1/c.jpg', 'https://[2001:db8::1]/c.jpg',
+        `hyper://${'a'.repeat(64)}/c.jpg`, 'ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi/c.jpg'
+      ]
+      for (art of fine) {
+        await music.nowPlaying()
+        await settled()
+      }
+      expect(asked.map((a) => a.url)).to.deep.equal(fine)
+      for (const { options } of asked) expect(options).to.include({ credentials: 'omit', redirect: 'error' })
+    })
   })
 
   describe('transfers', function () {

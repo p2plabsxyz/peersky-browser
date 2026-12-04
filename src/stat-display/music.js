@@ -67,8 +67,13 @@ const NOW_PLAYING = `(() => {
 
 // A cover the page could not read is fetched through the tab's own session
 // (so hyper:// and ipfs:// work too), without cookies, one at a time, and
-// its bytes go back to the tab to be made a cover.
-const FETCHED = new Set(['https:', 'http:', 'hyper:', 'ipfs:'])
+// its bytes go back to the tab to be made a cover. Only over https, hyper
+// or ipfs, never from this computer or the local network (localHost), and
+// through no redirect, which could lead there: a page that plays could
+// otherwise have PeerSky ask a router or a local server for any address.
+const FETCHED = new Set(['https:', 'hyper:', 'ipfs:'])
+// Names only this computer or the local network answers, "localhost." too.
+const LOCAL_NAME = /(?:^|\.)(?:localhost|local|lan|internal|home\.arpa)\.*$/
 const MAX_FETCH = 4 * 1024 * 1024
 const FETCH_MS = 5000
 const MAX_KEPT = 20
@@ -94,7 +99,7 @@ function run (tab, code) {
 
 async function fetchCover (tab, url) {
   const page = tab.getURL()
-  const res = await tab.session.fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(FETCH_MS) })
+  const res = await tab.session.fetch(url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(FETCH_MS) })
   if (!res.ok || !res.body) return ''
   const parts = []
   let size = 0
@@ -120,14 +125,62 @@ async function fetchCover (tab, url) {
   })()`))
 }
 
+// An IPv4 address of this computer or the local network, by its first two
+// bytes: 0.0.0.0/8 (which reaches this computer too), loopback, the private
+// ranges, the range networks share (100.64.0.0/10) and link-local.
+function localV4 ([a, b]) {
+  return a === 0 || a === 127 || a === 10 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
+
+// The same for IPv6, as a URL writes it (::1, ::ffff:7f00:1): :: and ::1,
+// unique local (fc00::/7), link-local (fe80::/10), the old site-local
+// (fec0::/10), and an IPv4 address inside, mapped (::ffff:0:0/96),
+// compatible (::/96) or through NAT64 (64:ff9b::/96).
+function localV6 (text) {
+  const [head, tail] = text.split('::')
+  const groups = (part) => (part ? part.split(':').map((group) => parseInt(group, 16)) : [])
+  const front = groups(head)
+  const back = groups(tail)
+  const g = tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill(0), ...back]
+  if (g.length !== 8 || !g.every((n) => n >= 0 && n <= 0xffff)) return true
+  const zero = (from, to) => g.slice(from, to).every((n) => n === 0)
+  if ((zero(0, 5) && g[5] === 0xffff) || zero(0, 6) || (g[0] === 0x64 && g[1] === 0xff9b && zero(2, 6))) {
+    return localV4([g[6] >> 8, g[6] & 0xff])
+  }
+  return (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xffc0) === 0xfec0
+}
+
+// Whether a host is this computer or the local network: a LOCAL_NAME or a
+// local address. Read as an https address reads it, so hyper://0x7f.1 is
+// 127.0.0.1 too. No host, or one no address could be, is never fetched.
+function localHost (hostname) {
+  let host
+  try {
+    host = new URL(`https://${hostname}`).hostname
+  } catch {
+    return true
+  }
+  if (LOCAL_NAME.test(host)) return true
+  if (host.startsWith('[')) return localV6(host.slice(1, -1))
+  const v4 = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/)
+  return v4 ? localV4([Number(v4[1]), Number(v4[2])]) : false
+}
+
+// Whether a cover may be fetched from url (FETCHED, above).
+function fetchable (url) {
+  if (typeof url !== 'string' || url.length > 4096) return false
+  try {
+    const { protocol, hostname } = new URL(url)
+    return FETCHED.has(protocol) && !localHost(hostname)
+  } catch {
+    return false
+  }
+}
+
 // The cover for url if it has come, starting to fetch it if not.
 function coverFor (tab, url) {
-  if (typeof url !== 'string' || url.length > 4096) return ''
-  let scheme = ''
-  try {
-    scheme = new URL(url).protocol
-  } catch {}
-  if (!FETCHED.has(scheme)) return ''
+  if (!fetchable(url)) return ''
   if (covers.has(url)) return covers.get(url)
   if (fetching) return ''
   fetching = true
