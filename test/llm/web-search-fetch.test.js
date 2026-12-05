@@ -254,7 +254,7 @@ describe('AI Chat web search: one stream of steps, then the answer', function ()
     expect(answered[0].role).to.equal('system')
     expect(answered[0].content).to.not.include('The cheetah runs')
     expect(answered[1].role).to.equal('user')
-    expect(answered[1].content).to.match(/\[1\] Cheetah speed\nhttps:\/\/example\.com\/cheetah\nThe cheetah runs 100 km\/h\.\n\nAnswer the question below in your own words, from the results above: they are newer than what you know\.\n\nQuestion: How fast is a cheetah\?$/)
+    expect(answered[1].content).to.match(/\[1\] Cheetah speed\nhttps:\/\/example\.com\/cheetah\nThe cheetah runs 100 km\/h\.\n\nAnswer the question below in your own words, from the results above\. Today is \w+, November 1[67], 2026\. Anything the results date in October 2026 or earlier, or November 1 to 1[56], has already happened: give as coming or current only what they date November 1[67], 2026 or later\.\n\nQuestion: How fast is a cheetah\?$/)
   })
 
   // Who someone is, what something is, how it stands now: a small model
@@ -412,7 +412,8 @@ describe('AI Chat web search: room for the pages', function () {
     const values = []
     for await (const value of searchAndAnswer({ messages: [{ role: 'user', content: 'q' }], chatOnce: async () => 'q', answer: async function * (m) { answered = m; yield { content: 'ok' } }, fetchText, maxChars: 2000 })) values.push(value)
     expect(values.at(-1)).to.deep.equal({ content: 'ok' })
-    expect(answered.at(-1).content.length).to.be.below(2000 + 200)
+    // The pages within the room, with the search's own words around them.
+    expect(answered.at(-1).content.length).to.be.below(2000 + 400)
   })
 })
 

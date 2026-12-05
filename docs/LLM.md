@@ -1144,9 +1144,11 @@ computer (`peersky:ai-chat:web`). With it on, a question goes as a web search
    answer were both searched.
 2. DuckDuckGo finds pages for the queries. PeerSky opens the first four,
    without cookies, and only public web pages.
-3. The model answers from what they say, and cites them as [1], [2]. It is
-   told the results are newer than what it learned, so where they differ it
-   goes by them, and to use only the links, prices and dates they give.
+3. The model answers from what they say, and cites them as [1], [2]. Where
+   they differ from what it learned it goes by them, and it uses only the
+   links, prices and dates they give. Pages may be older than today, so it
+   is told today's date and that what they date before today has already
+   happened: a page written in the summer still says "upcoming" in December.
 
 While it searches, the answer shows each step: "Deciding what to search for",
 "Searching the web for" and the words, then "Reading example.com and 3 more
