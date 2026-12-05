@@ -8,7 +8,6 @@ import { BACKUP_VERSION, MANIFEST_NAME, createBackupZip, extractBackupZip, readM
 import { decryptFile, encryptFile } from './crypto-file.js'
 import { decodeEncryptionPublicKey, getDeviceKeys, getPublicDeviceInfo } from './device-keys.js'
 import { canonicalJson, computeIdentityId, normalizeDeviceType } from './identity-metadata.js'
-import { buildDeviceLinkExport } from './private-drive-export.js'
 
 export const IDENTITY_TRANSFER_KIND = 'peersky-identity-transfer'
 export const IDENTITY_PAYLOAD_NAME = 'identity-payload.bin'
@@ -218,24 +217,22 @@ export async function createIdentityTransferZip (userDataDir, outPath, options =
     const chat = pairing.chat && typeof options.exportChat === 'function'
       ? options.exportChat(targetDeviceType)
       : null
-    const includePrivate = options.includePrivate !== false
     const toPhone = targetDeviceType === 'mobile'
+    // A phone always gets the private files key, and nothing private comes
+    // with it: each file comes when it is opened there. With the key it meets
+    // this desktop, opens its private files and adds its own. Another computer
+    // gets the files themselves, when the person says so.
+    const includePrivate = toPhone || options.includePrivate !== false
     // P2PMD notes, read by the caller beforehand, go only to a phone whose
     // code says it takes them.
     const notes = pairing.notes && toPhone && options.notes ? options.notes : null
-    // A phone sent no private files still meets this desktop, with a device
-    // link, when its code says it takes one.
-    const deviceLink = toPhone && !includePrivate && pairing.link
-      ? await buildDeviceLinkExport(userDataDir)
-      : null
     await createBackupZip(userDataDir, innerZip, {
       peerskyVersion: options.peerskyVersion || '',
       isIdentityTransfer: true,
       targetDeviceType,
       includePrivate,
       chatTransfer: chat ? Buffer.from(JSON.stringify(chat)) : null,
-      notesTransfer: notes ? Buffer.from(JSON.stringify(notes)) : null,
-      deviceLink
+      notesTransfer: notes ? Buffer.from(JSON.stringify(notes)) : null
     })
 
     const contentKey = crypto.randomBytes(32)
@@ -277,7 +274,6 @@ export async function createIdentityTransferZip (userDataDir, outPath, options =
       chat: Boolean(chat),
       notes: Boolean(notes),
       privateFiles: includePrivate,
-      linked: includePrivate || Boolean(deviceLink),
       // Says in its hello when it took this send.
       saysTook: toPhone && pairing.link
     }

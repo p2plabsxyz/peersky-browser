@@ -16,7 +16,6 @@ import {
 } from '../../src/backup/identity-transfer.js'
 import { extractBackupZip, readManifest } from '../../src/backup/backup-core.js'
 import { getPrivateDriveKey } from '../../src/backup/private-drive-key.js'
-import { deviceSyncLink } from '../../src/protocols/device-sync-protocol.js'
 
 async function makeTempDir (prefix) {
   return mkdtemp(path.join(os.tmpdir(), prefix))
@@ -199,10 +198,11 @@ describe('identity-transfer', function () {
     expect(JSON.parse(await readFile(path.join(newer.payloadDir, 'p2pmd-incoming.json'), 'utf8'))).to.deep.equal(notes)
   })
 
-  // He left private files out of a send to his phone, and the phone never
-  // met this desktop: it had no key to meet under. A phone whose code says it
-  // takes one gets a device link instead, which meets and opens nothing.
-  it('sends a phone a device link in place of the key when private files stay here', async function () {
+  // His decision: a phone always gets the private files key, and with it
+  // meets this desktop, opens its private files and adds its own. Left out,
+  // the phone could not upload a private file although it was linked. Nothing
+  // private goes with it: each file comes when it is opened on the phone.
+  it('always sends a phone the private files key, and no files', async function () {
     const source = await makeTempDir('peersky-id-link-src-')
     const target = await makeTempDir('peersky-id-link-target-')
     await seedIdentityData(source)
@@ -222,25 +222,22 @@ describe('identity-transfer', function () {
     }
     const phone = mobilePairingPayload(targetInfo.encryptionPublicKey)
 
-    const linked = await contents(`${phone}&link=1`, false)
-    expect(linked.manifest.files).to.have.property('device-link.json')
-    expect(linked.manifest.files).not.to.have.property('private-drive-key.json')
-    const file = JSON.parse(await readFile(path.join(linked.payloadDir, 'device-link.json'), 'utf8'))
-    const expected = deviceSyncLink(await getPrivateDriveKey(source))
-    expect(file).to.deep.include({ version: 1, topic: expected.topic.toString('hex'), proofKey: expected.proofKey.toString('hex') })
-    expect(JSON.stringify(file)).not.to.include((await getPrivateDriveKey(source)).toString('hex'))
-    expect(linked.created.included).to.deep.include({ privateFiles: false, linked: true, saysTook: true })
+    // Asked to leave private files out, as an older page did, and asked to
+    // put them in: the same for a phone.
+    for (const includePrivate of [false, true]) {
+      const sent = await contents(`${phone}&link=1`, includePrivate)
+      expect(sent.manifest.files).to.have.property('private-drive-key.json')
+      expect(sent.manifest.files).not.to.have.property('device-link.json')
+      expect(Object.keys(sent.manifest.files).filter((name) => name.startsWith('hyper-private') || name === 'privateHyperdrives.json')).to.deep.equal([])
+      const file = JSON.parse(await readFile(path.join(sent.payloadDir, 'private-drive-key.json'), 'utf8'))
+      expect(file).to.deep.include({ key: (await getPrivateDriveKey(source)).toString('hex'), entries: [] })
+      expect(sent.created.included).to.deep.include({ privateFiles: true, saysTook: true })
+    }
 
-    // A phone that does not say so refuses a file it does not know.
+    // A phone whose code does not say it takes a link has always taken the key.
     const older = await contents(phone, false)
-    expect(older.manifest.files).not.to.have.property('device-link.json')
-    expect(older.created.included).to.deep.include({ linked: false, saysTook: false })
-
-    // With private files, the key goes, as before, and no link.
-    const full = await contents(`${phone}&link=1`, true)
-    expect(full.manifest.files).to.have.property('private-drive-key.json')
-    expect(full.manifest.files).not.to.have.property('device-link.json')
-    expect(full.created.included).to.deep.include({ privateFiles: true, linked: true, saysTook: true })
+    expect(older.manifest.files).to.have.property('private-drive-key.json')
+    expect(older.created.included).to.deep.include({ privateFiles: true, saysTook: false })
   })
 
   it('stores a stable random identity id', async function () {

@@ -154,4 +154,26 @@ describe('Link Device steps', function () {
     expect(refused).to.be.above(-1)
     expect(refused).to.be.below(create.indexOf('showSaveDialog'))
   })
+
+  // His decision: a phone always gets the private files key, so there is no
+  // box for it, and the line says nothing private downloads until opened.
+  // Another computer keeps the box: it gets the files themselves.
+  it('offers a phone no private files box, and says what it gets', async function () {
+    const html = await read('pages/backup.html')
+    const choice = html.slice(html.indexOf('id="ld-send-private-choice"'), html.indexOf('id="ld-send-go"'))
+    expect(choice).to.contain('id="ld-send-private"')
+    expect(choice).to.contain('id="ld-send-private-list"')
+
+    const page = await read('pages/static/js/backup.js')
+    const render = page.slice(page.indexOf('function renderSync'), page.indexOf('function renderSending'))
+    expect(render).to.contain("show('ld-send-private-choice', !toPhone)")
+    expect(render).to.contain("? privateKeyHeld || privateCount > 0\n      ? 'The phone gets your open pages, bookmarks, PeerChat rooms, recent notes and the key to your private files. Nothing private downloads now. Each file comes when you open it on the phone.'\n      : 'The phone gets your open pages, bookmarks, PeerChat rooms and recent notes.'")
+    const send = page.slice(page.indexOf('async function send'), page.indexOf('function describeSent'))
+    expect(send).to.contain("const includePrivate = deviceTypeOf(sync.target) === 'mobile' || $('ld-send-private').checked")
+    expect(page).to.contain('privateKeyHeld = response.hasKey === true')
+
+    const ipc = await read('backup/ipc.js')
+    const list = ipc.slice(ipc.indexOf("handle('backup-private-hyperdrives'"), ipc.indexOf("handle('backup-identity-create'"))
+    expect(list).to.contain('return { success: true, items, hasKey }')
+  })
 })

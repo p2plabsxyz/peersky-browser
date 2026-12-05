@@ -2,10 +2,8 @@ import crypto from 'crypto'
 import z32 from 'z32'
 import { listPrivateHyperdrives } from '../protocols/private-hyperdrive-registry.js'
 import { getOrCreatePrivateDriveKey, getPrivateDriveKeyFor } from './private-drive-key.js'
-import { deviceSyncLink } from '../protocols/device-sync-protocol.js'
 
 export const PRIVATE_DRIVE_KEY_FILE = 'private-drive-key.json'
-export const DEVICE_LINK_FILE = 'device-link.json'
 
 // forPhone: a phone is receiving this, so the key goes even when there are no
 // private drives yet. The phone encrypts its own private uploads with it, and
@@ -44,26 +42,6 @@ export async function buildPrivateDriveKeyExport (userDataDir, now = Date.now(),
     announce: !deviceOnly,
     source: 'desktop',
     entries: drives
-  }, null, 2))
-}
-
-/**
- * What a phone is sent in place of the key when it is sent no private files:
- * a device link (device-sync-protocol.js), so it still meets this desktop and
- * the person's other devices and lists them as linked, and opens none of the
- * private drives. Null on a store kept on this device alone, which meets
- * nobody.
- */
-export async function buildDeviceLinkExport (userDataDir, now = Date.now()) {
-  if (process.env.PEERSKY_PRIVATE_DEVICE_ONLY === '1') return null
-  const link = deviceSyncLink(await getOrCreatePrivateDriveKey(userDataDir))
-  if (!link) return null
-  return Buffer.from(JSON.stringify({
-    version: 1,
-    createdAt: new Date(now).toISOString(),
-    topic: link.topic.toString('hex'),
-    proofKey: link.proofKey.toString('hex'),
-    source: 'desktop'
   }, null, 2))
 }
 

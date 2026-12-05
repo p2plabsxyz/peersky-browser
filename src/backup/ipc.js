@@ -12,6 +12,7 @@ import { tabsNotOpen } from './phone-sync.js'
 import { assertCaller } from './ipc-caller.js'
 import { linkDeviceCodeFrom, linkDeviceCodeKind } from './link-device-code.js'
 import { listPrivateHyperdrives } from '../protocols/private-hyperdrive-registry.js'
+import { getPrivateDriveKey } from './private-drive-key.js'
 import { chatTakesTransfers, getDeviceSyncSnapshot, hyperPublishProgress, stopHyperPublish } from '../protocols/hyper-handler.js'
 import { expectTook, tookAt } from './link-progress.js'
 import { forgetSyncedDevice } from '../protocols/device-sync-state.js'
@@ -164,7 +165,10 @@ export function setupBackupIpc ({ getTabs, saveTabs } = {}) {
   handle('backup-private-hyperdrives', async () => {
     try {
       const items = await listPrivateHyperdrives(app.getPath('userData'))
-      return { success: true, items }
+      // A send to a phone takes the private files key, which Link Device
+      // speaks of only when there is one.
+      const hasKey = Boolean(await getPrivateDriveKey(app.getPath('userData')).catch(() => null))
+      return { success: true, items, hasKey }
     } catch (error) {
       log.error(`Private Hyperdrive listing failed: ${error.message}`)
       return { success: false, error: error.message }

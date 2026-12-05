@@ -6,7 +6,6 @@ import { Transform } from 'stream'
 import { finished } from 'stream/promises'
 import {
   buildPrivateDriveKeyExport,
-  DEVICE_LINK_FILE,
   hashPrivateDriveKeyExport,
   PRIVATE_DRIVE_KEY_FILE
 } from './private-drive-export.js'
@@ -321,14 +320,6 @@ export async function createBackupZip (userDataDir, outPath, options = {}) {
         archive.append(keyBytes, { name: PRIVATE_DRIVE_KEY_FILE })
         uncompressedBytes += keyBytes.length
       }
-    }
-
-    // A phone sent no private files gets a device link in place of the key,
-    // when its code says it takes one (buildDeviceLinkExport).
-    if (isIdentityTransfer && targetDeviceType === 'mobile' && !includePrivate && Buffer.isBuffer(options.deviceLink)) {
-      manifest.files[DEVICE_LINK_FILE] = `sha256:${crypto.createHash('sha256').update(options.deviceLink).digest('hex')}`
-      archive.append(options.deviceLink, { name: DEVICE_LINK_FILE })
-      uncompressedBytes += options.deviceLink.length
     }
 
     // Only in a transfer: a backup is restored on the same device, and its

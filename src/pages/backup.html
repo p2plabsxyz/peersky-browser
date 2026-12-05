@@ -518,14 +518,16 @@
           <div class="ld-steps-body">
             <div id="ld-send-choose">
               <p class="ld-note" id="ld-send-what">A phone gets your open pages, bookmarks, PeerChat rooms and recent notes. Another computer gets everything on this one.</p>
-              <label class="ld-check" for="ld-send-private">
-                <input type="checkbox" id="ld-send-private" checked>
-                Include private files
-              </label>
-              <details class="ld-private" id="ld-send-private-list" hidden>
-                <summary></summary>
-                <ul data-private-list></ul>
-              </details>
+              <div id="ld-send-private-choice">
+                <label class="ld-check" for="ld-send-private">
+                  <input type="checkbox" id="ld-send-private" checked>
+                  Include private files
+                </label>
+                <details class="ld-private" id="ld-send-private-list" hidden>
+                  <summary></summary>
+                  <ul data-private-list></ul>
+                </details>
+              </div>
               <div class="ld-buttons">
                 <button type="button" class="ld-btn primary" id="ld-send-go">Send</button>
               </div>

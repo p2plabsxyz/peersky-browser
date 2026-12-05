@@ -259,6 +259,8 @@ $('ld-device-move').addEventListener('click', async () => {
 
 let privateCount = null
 let privateError = null
+// A phone is always sent the private files key (identity-transfer.js).
+let privateKeyHeld = false
 
 function updatePrivateSummaries () {
   for (const [checkbox, details] of [[$('ld-send-private'), $('ld-send-private-list')], [$('ld-backup-private'), $('ld-backup-private-list')]]) {
@@ -280,6 +282,7 @@ async function loadPrivateFiles () {
     if (!response.success) throw new Error(response.error)
     items = Array.isArray(response.items) ? response.items : []
     privateCount = items.length
+    privateKeyHeld = response.hasKey === true
     privateError = null
   } catch (error) {
     privateCount = null
@@ -299,6 +302,7 @@ async function loadPrivateFiles () {
     }
   }
   updatePrivateSummaries()
+  renderSync()
 }
 
 $('ld-send-private').addEventListener('change', updatePrivateSummaries)
@@ -416,8 +420,12 @@ function renderSync () {
   show('ld-send-target', toSend === 2 && !sync.packing)
   $('ld-send-target-text').textContent = toPhone ? 'A phone\'s code' : 'Another computer\'s code'
   $('ld-send-what').textContent = toPhone
-    ? 'The phone gets your open pages, bookmarks, PeerChat rooms and recent notes.'
+    ? privateKeyHeld || privateCount > 0
+      ? 'The phone gets your open pages, bookmarks, PeerChat rooms, recent notes and the key to your private files. Nothing private downloads now. Each file comes when you open it on the phone.'
+      : 'The phone gets your open pages, bookmarks, PeerChat rooms and recent notes.'
     : 'The other computer gets everything on this one.'
+  // A phone takes no choice here: it always gets the key, never the files.
+  show('ld-send-private-choice', !toPhone)
   show('ld-send-choose', !sync.packing)
   // A phone takes a send, never a saved file: it refuses a desktop's zip.
   show('ld-send-file-note', !toPhone)
@@ -810,7 +818,7 @@ $('ld-confirm-apply').addEventListener('click', async () => {
 
 async function send ({ toFile = false } = {}) {
   if (!api || !sync.target) return
-  const includePrivate = $('ld-send-private').checked
+  const includePrivate = deviceTypeOf(sync.target) === 'mobile' || $('ld-send-private').checked
   setSyncError('')
   if (toFile) {
     if (deviceTypeOf(sync.target) === 'mobile') return
