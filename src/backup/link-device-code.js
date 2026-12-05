@@ -2,7 +2,7 @@
 // a pairing code, which says "send to me", or a transfer link, which is
 // something to get. Pages may not read the clipboard, so the main process
 // reads it and hands over only text that starts like one of the two.
-import { decodePairingString } from './identity-transfer.js'
+import { decodePairingString, repairPairingString } from './identity-transfer.js'
 import { decodeDriveId } from './private-drive-export.js'
 
 const MAX_CODE_LENGTH = 4096
@@ -11,8 +11,15 @@ const TRANSFER_PREFIX = 'hyper://'
 // A drive key as it is typed: z-base-32 (52 characters) or hex (64).
 const PARTIAL_KEY = /^(?:[ybndrfg8ejkmcpqxot1uwisza345h769]{0,52}|[0-9a-f]{0,64})$/
 
-export function linkDeviceCodeFrom (text) {
+// A pairing code copied from a mail, put back as the other device made it
+// (repairPairingString).
+function asTyped (text) {
   const value = String(text || '').trim()
+  return value.toLowerCase().startsWith(PAIRING_PREFIX) ? repairPairingString(value) : value
+}
+
+export function linkDeviceCodeFrom (text) {
+  const value = asTyped(text)
   if (value.length > MAX_CODE_LENGTH) return ''
   return /^(peersky-identity:|hyper:\/\/)\S+$/i.test(value) ? value : ''
 }
@@ -49,7 +56,7 @@ function couldBecomeOne (value) {
  * else: another scheme, a key of the wrong length or with letters no key has.
  */
 export function linkDeviceCodeKind (text) {
-  const value = String(text || '').trim()
+  const value = asTyped(text)
   if (!value) return 'empty'
   if (value.length > MAX_CODE_LENGTH) return 'invalid'
   if (value.toLowerCase().startsWith(PAIRING_PREFIX) && isPairingCode(value)) return 'pairing'

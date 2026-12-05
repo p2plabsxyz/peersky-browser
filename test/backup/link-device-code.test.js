@@ -19,6 +19,13 @@ describe('what Paste on Link Device takes from the clipboard', function () {
     }
   })
 
+  it('takes a code copied from a mail as the device made it', function () {
+    const made = `peersky-identity:${'ab'.repeat(32)}?nonce=${'cd'.repeat(16)}&deviceType=mobile&chat=1&notes=1&link=1`
+    const mailed = made.replace('&notes', '¬es').replace('&chat', '\n&chat')
+    expect(linkDeviceCodeFrom(mailed)).to.equal(made)
+    expect(linkDeviceCodeKind(mailed)).to.equal('pairing')
+  })
+
   it('refuses anything far longer than a code', function () {
     expect(linkDeviceCodeFrom(`hyper://${'a'.repeat(5000)}`)).to.equal('')
   })

@@ -117,6 +117,17 @@ describe('identity-transfer', function () {
     expect(decodePairingString(mobilePairingPayload('44'.repeat(32))).chat).to.equal(false)
   })
 
+  // He mailed the phone's code to himself and pasted it here: the mail showed
+  // "&notes=1" as "¬es=1", and the send went with no PeerChat and no notes.
+  it('reads a code that came through a mail app as the device made it', function () {
+    const key = '44'.repeat(32)
+    const made = `${mobilePairingPayload(key)}&chat=1&notes=1&link=1`
+    const mailed = made.replace('&notes', '¬es').replace('&deviceType', '\n&deviceType').replace('&link', ' &link')
+    expect(new URLSearchParams(mailed.split('?')[1]).get('chat')).not.to.equal('1')
+    expect(decodePairingString(mailed)).to.deep.equal(decodePairingString(made))
+    expect(decodePairingString(mailed)).to.deep.include({ deviceType: 'mobile', encryptionPublicKey: key, chat: true, notes: true, link: true })
+  })
+
   it('sends PeerChat only to a device whose code says it takes it', async function () {
     const source = await makeTempDir('peersky-id-chat-src-')
     const target = await makeTempDir('peersky-id-chat-target-')

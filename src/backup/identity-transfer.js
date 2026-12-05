@@ -103,8 +103,18 @@ export function encodePairingString (session, { chat = false, notes = false } = 
   return `peersky-identity:${session.encryptionPublicKey}?${params}`
 }
 
-export function decodePairingString (str) {
-  if (typeof str !== 'string' || !str.startsWith('peersky-identity:')) {
+// A code sent by mail comes back changed: "&not" in "&notes=1" is the HTML
+// name of the sign ¬, so the mail shows "¬es=1", and a long code is broken
+// over lines. Read as it is, the code no longer asks for PeerChat or notes,
+// and the send goes without them. No code holds ¬ or a space of its own, so
+// both are put back as they were.
+export function repairPairingString (str) {
+  return String(str).replace(/\s+/g, '').replace(/¬/g, '&not')
+}
+
+export function decodePairingString (input) {
+  const str = typeof input === 'string' ? repairPairingString(input) : ''
+  if (!str.startsWith('peersky-identity:')) {
     throw new Error('Use the device pairing code shown by the receiving device')
   }
   const withoutScheme = str.slice('peersky-identity:'.length)
