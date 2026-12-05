@@ -348,17 +348,81 @@ export function chatTakesTransfers () {
     typeof peerchat.importChatTransfer === 'function'
 }
 
+// What a send that asked for PeerChat says when PeerChat cannot go with it.
+// Nothing is sent then: a phone given the rest without it asked for a new
+// name and looked as if PeerChat had never been used.
+export const CHAT_NOT_STARTED = 'PeerChat on this computer did not start, so nothing was sent. Restart PeerSky, then send again.'
+export const CHAT_LOCKED = 'PeerChat on this computer is locked and did not open, so nothing was sent. Restart PeerSky, then send again.'
+export const CHAT_NOT_PACKED = 'PeerChat on this computer could not be packed, so nothing was sent. Restart PeerSky, then send again.'
+export const CHAT_NAME_NOT_SENT = 'Your PeerChat name cannot be sent as it is, so nothing was sent. In PeerChat, use only letters, numbers and spaces in your name, then send again.'
+
+// How long a send waits for PeerChat to load, and how many more times it
+// tries a PeerChat file that did not open.
+const CHAT_START_WAIT_MS = 20_000
+const CHAT_LOCKED_TRIES = 3
+const CHAT_LOCKED_RETRY_MS = 1000
+
+function chatLocked (options) {
+  return peerchat.chatDataLocked?.(options) === true
+}
+
+// Run before the stores close for a send whose code asks for PeerChat.
+// PeerChat loads as Hyper starts, so a send made before that, or after a
+// start that failed, used to go without it. This waits for it, for a while,
+// and tries a locked PeerChat file a few more times. Throws when PeerChat
+// still cannot go.
+export async function prepareChatForTransfer ({ waitMs = CHAT_START_WAIT_MS, tries = CHAT_LOCKED_TRIES, retryMs = CHAT_LOCKED_RETRY_MS } = {}) {
+  if (!chatTakesTransfers()) return
+  let timer = null
+  try {
+    if (isSuspended || (!sdk && !savedSdkOptions)) throw new Error('Hyper is not running')
+    await Promise.race([
+      initializeHyperSDK(),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`not up after ${waitMs} ms`)), waitMs)
+      })
+    ])
+  } catch (error) {
+    log.warn(`PeerChat did not start for a transfer: ${error.message}`)
+    throw new Error(CHAT_NOT_STARTED)
+  } finally {
+    clearTimeout(timer)
+  }
+  for (let tried = 0; chatLocked() && tried < tries; tried++) {
+    await new Promise((resolve) => setTimeout(resolve, retryMs))
+    if (!chatLocked({ retry: true })) break
+  }
+  if (chatLocked()) {
+    log.warn('PeerChat could not be packed for a transfer: its file is locked and did not open')
+    throw new Error(CHAT_LOCKED)
+  }
+}
+
 // A person's PeerChat goes with their identity to their other devices: the
 // profile, every room with its key, and the label the other device takes.
-// Null when PeerChat has no profile yet, or cannot go in a transfer.
+// Null when PeerChat has no name yet, or this PeerChat takes no transfers.
+// Throws when it has one and it cannot be packed: the send then stops rather
+// than go without it.
 export function exportChatForTransfer (targetDeviceType) {
   if (!chatTakesTransfers()) return null
+  if (chatLocked()) {
+    log.warn('PeerChat could not be packed for a transfer: its file is locked and did not open')
+    throw new Error(CHAT_LOCKED)
+  }
+  let chat
   try {
-    return peerchat.exportChatTransfer({ targetType: targetDeviceType })
+    chat = peerchat.exportChatTransfer({ targetType: targetDeviceType })
   } catch (error) {
     log.warn(`PeerChat could not be packed for a transfer: ${error.message}`)
-    return null
+    throw new Error(CHAT_NOT_PACKED)
   }
+  // A name the other device would not take goes as none, and that device
+  // then asks for a new one.
+  if (chat && !chat.profile) {
+    log.warn('PeerChat could not be packed for a transfer: its name is not one a transfer takes')
+    throw new Error(CHAT_NAME_NOT_SENT)
+  }
+  return chat
 }
 
 // What a phone sends: its PeerChat name and rooms, taken while PeerChat runs.

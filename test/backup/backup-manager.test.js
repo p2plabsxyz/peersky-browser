@@ -23,6 +23,7 @@ async function loadBackupManager (options = {}) {
   const verifyManifest = options.verifyManifest || sinon.stub().resolves()
   const trustPrivateDriveHostname = sinon.stub()
   const exportChatForTransfer = sinon.stub().returns(null)
+  const prepareChatForTransfer = options.prepareChatForTransfer || sinon.stub().resolves()
   const importChatFromPhone = options.importChatFromPhone || sinon.stub().resolves({ ok: true, added: 0 })
   const startPrivateSync = sinon.stub().resolves(null)
   const restartPrivateSync = sinon.stub().resolves(null)
@@ -88,7 +89,7 @@ async function loadBackupManager (options = {}) {
       decryptEncryptedBackupZip: sinon.stub(),
       isEncryptedBackupManifest: sinon.stub().returns(false)
     },
-    [hyperHandlerPath]: { suspendHyper, resumeHyper, trustPrivateDriveHostname, exportChatForTransfer, importChatFromPhone, startPrivateSync, restartPrivateSync },
+    [hyperHandlerPath]: { suspendHyper, resumeHyper, trustPrivateDriveHostname, exportChatForTransfer, prepareChatForTransfer, importChatFromPhone, startPrivateSync, restartPrivateSync },
     '../../src/backup/p2pmd-notes.js': { exportP2pmdNotes, importP2pmdNotes },
     '../../src/backup/mobile-pairing.js': { assertMobilePairingAllowed, setPairedMobile },
     [ipfsHandlerPath]: { suspendIPFS, resumeIPFS }
@@ -112,6 +113,7 @@ async function loadBackupManager (options = {}) {
       startPrivateSync,
       restartPrivateSync,
       importChatFromPhone,
+      prepareChatForTransfer,
       exportP2pmdNotes,
       importP2pmdNotes,
       isLivePairingNonce,
@@ -406,6 +408,46 @@ describe('backup-manager', function () {
         expect(exportP2pmdNotes.called).to.equal(false)
       }
     }
+  })
+
+  // A code that asks for PeerChat once went without it when PeerChat had not
+  // loaded yet, and the phone then asked for a new name.
+  it('loads PeerChat before the stores close when the code asks for it, and sends nothing when it cannot', async function () {
+    const cases = [
+      [{ deviceType: 'mobile', chat: true }, true],
+      [{ deviceType: 'desktop', chat: true }, true],
+      [{ deviceType: 'mobile', chat: false }, false]
+    ]
+    for (const [pairing, asked] of cases) {
+      const { backupManager, stubs } = await loadBackupManager({
+        identityTransfer: {
+          decodePairingString: sinon.stub().returns(pairing),
+          createIdentityTransferZip: sinon.stub().resolves({ bytes: 1 })
+        }
+      })
+      await backupManager.createIdentityTransferBackup(path.join(os.tmpdir(), 'unused.zip'), { targetPairingPayload: 'code' })
+      expect(stubs.prepareChatForTransfer.called).to.equal(asked)
+      if (asked) expect(stubs.prepareChatForTransfer.calledBefore(stubs.suspendHyper)).to.equal(true)
+      expect(stubs.identityTransfer.createIdentityTransferZip.calledOnce).to.equal(true)
+    }
+
+    const notLoaded = 'PeerChat on this computer did not start, so nothing was sent. Restart PeerSky, then send again.'
+    const { backupManager, stubs } = await loadBackupManager({
+      prepareChatForTransfer: sinon.stub().rejects(new Error(notLoaded)),
+      identityTransfer: {
+        decodePairingString: sinon.stub().returns({ deviceType: 'mobile', chat: true }),
+        createIdentityTransferZip: sinon.stub().resolves({ bytes: 1 })
+      }
+    })
+    let error = null
+    try {
+      await backupManager.createIdentityTransferBackup(path.join(os.tmpdir(), 'unused.zip'), { targetPairingPayload: 'code' })
+    } catch (err) {
+      error = err
+    }
+    expect(error?.message).to.equal(notLoaded)
+    expect(stubs.suspendHyper.called).to.equal(false)
+    expect(stubs.identityTransfer.createIdentityTransferZip.called).to.equal(false)
   })
 
   it('counts only the phone tabs that were opened, not those already open here', async function () {
