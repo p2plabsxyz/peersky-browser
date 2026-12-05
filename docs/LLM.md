@@ -659,9 +659,10 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
   model answering meanwhile keeps most of it), from the last 12 seconds at
   most, until the stretch ends and is written down whole. What was said goes
   as a question, asking for a short spoken answer (one to three sentences,
-  256 tokens at most), and the web is searched only when it clearly needs
-  it, as with the globe off: a search for each question kept the person
-  waiting before the first word. The answer is read aloud a sentence at a
+  256 tokens at most), searched as a typed question is, by the globe: never
+  searched with the globe on, "find a link to buy a notebook" got "I can't
+  find it" in voice mode alone. Once a web answer is done, its [1], [2]
+  open its sources there too. The answer is read aloud a sentence at a
   time as it streams. Talking over the answer stops it at once, and it
   listens. Talking while it still thinks, before any of the answer is said,
   holds the answer back: what the person says joins the question (both

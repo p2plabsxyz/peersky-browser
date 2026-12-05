@@ -135,10 +135,10 @@ describe('AI Chat: web search steps', function () {
     // A follow-up that sends earlier pictures again counts as one.
     expect(src).to.match(/const fresh\s*=\s*hasFreshFiles\(\) \|\| sendsPicturesAgain\(chat\);/)
     // Not as an ordinary search, nor an ordinary strict one.
-    expect(src).to.match(/const search\s*=\s*web && searchAvailable\(\) && !fresh && !askFirst && !spoken && !folder;/)
+    expect(src).to.match(/const search\s*=\s*web && searchAvailable\(\) && !fresh && !askFirst && !folder;/)
     expect(src).to.match(/const auto\s*=\s*!search && searchAvailable\(\) && !fresh && !askFirst && !folder;/)
     // As a search with files, which the AI mesh's webSearch runs strictly.
-    expect(src).to.include('const fileSearch = fresh && searchAvailable() && !askFirst && !spoken && !folder;')
+    expect(src).to.include('const fileSearch = fresh && searchAvailable() && !askFirst && !folder;')
     expect(src).to.match(/if \(fileSearch && webAsk\) \{\s*args\.strict = true;\s*args\.files = true;\s*\}/)
     // No longer said to stay off.
     expect(src).to.not.include("setWebNote(me.msgEl, 'files')")

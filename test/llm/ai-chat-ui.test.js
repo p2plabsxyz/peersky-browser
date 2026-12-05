@@ -195,7 +195,7 @@ describe('AI Chat: a question first for the person\'s own plans', function () {
     expect(page).to.include("+ memory + facts + (askFirst ? '\\n\\n' + ASK_FIRST : ")
     // Not in every chat's prompt: small models then ask before everything.
     expect(page.slice(page.indexOf('const SYSTEM_PROMPT ='), page.indexOf('const APP_ID'))).to.not.include('ASK_FIRST')
-    expect(page).to.include('const search  = web && searchAvailable() && !fresh && !askFirst && !spoken && !folder;')
+    expect(page).to.include('const search  = web && searchAvailable() && !fresh && !askFirst && !folder;')
   })
 
   it('has a few suggestions of that kind', function () {

@@ -197,19 +197,35 @@ describe('AI Chat: voice mode', function () {
     expect(stateText('muted')).to.equal('Microphone off')
   })
 
-  // Every spoken question went as a typed one: searched on the web first
-  // while the globe was on, and answered at full length, so the person
-  // waited long before the first word was said.
-  it('asks for a short spoken answer, searched only when it clearly needs the web', function () {
+  // Every spoken question was answered at full length, so the person
+  // waited long before the first word was said. Then, never searched with
+  // the globe on, "find a link to buy a notebook" got "I can't find it" in
+  // voice mode alone: it is searched as a typed question is, by the globe.
+  it('asks for a short spoken answer, searched as the globe is set, links allowed', function () {
     expect(VOICE_MAX_TOKENS).to.equal(256)
     expect(VOICE_ANSWERS).to.include('one to three short sentences of plain speech')
+    expect(VOICE_ANSWERS).to.include('No lists, headings, tables or code.')
+    expect(VOICE_ANSWERS).to.not.include('link')
     const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
     expect(page).to.include('send: (text) => send(text, { voice: true }),')
     expect(page).to.include('msgEl._voice = voice === true;')
     expect(page).to.include("const spoken = [...chat].reverse().find(m => m.dataset.role === 'user')?._voice === true;")
-    expect(page).to.include('const search  = web && searchAvailable() && !fresh && !askFirst && !spoken && !folder;')
+    expect(page).to.include('const search  = web && searchAvailable() && !fresh && !askFirst && !folder;')
+    expect(page).to.include('const fileSearch = fresh && searchAvailable() && !askFirst && !folder;')
+    expect(page).to.not.match(/const (?:search|fileSearch)\s*=[^;]*!spoken/)
     expect(page).to.include("SYSTEM_PROMPT + services + (spoken ? '\\n\\n' + VOICE_ANSWERS : '') + site + memory")
     expect(page).to.include('if (spoken) args.maxTokens = VOICE_MAX_TOKENS;')
+  })
+
+  // Its [n] were plain text in voice mode: the links were only in the chat.
+  it('opens a web answer\'s sources from its [n] in voice mode, as in the chat', function () {
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include('tap?.end({ answer, aborted: controller.signal.aborted, sources });')
+    const view = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/voice-mode.js', import.meta.url), 'utf8')
+    expect(view).to.include("import { linkCitations } from './web.js'")
+    expect(view).to.include('end ({ answer, aborted, sources } = {}) {')
+    expect(view).to.include('showSaid(mine.text || answer, false, sources)')
+    expect(view).to.include('if (Array.isArray(sources)) linkCitations(drawn, sources, document)')
   })
 
   it('sends words, not a cough written down', function () {
