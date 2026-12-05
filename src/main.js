@@ -623,7 +623,7 @@ app.whenReady().then(async () => {
   await restoreSavedProxy(userSession, app.getPath('userData'))
     .then((saved) => saved && extensionProxy.check())
     .catch((error) => log.warn('[startup] could not restore the VPN extension\'s proxy:', error?.message || error))
-  setupBackupIpc({ getTabs: () => windowManager.getTabs() })
+  setupBackupIpc({ getTabs: () => windowManager.getTabs(), saveTabs: () => windowManager.saveOpened(true) })
   setupDeviceSyncIpc()
   setupHyperdriveViewsIpc()
   // The counts on the apps in the home page's bar.

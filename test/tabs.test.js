@@ -105,6 +105,22 @@ describe('dragging a tab between private and normal windows', function () {
   })
 })
 
+// A window that comes back with no saved tabs of its own still shows tabs,
+// from its own copy. Saves stopped while it was the only window, so tabs.json,
+// which a send to a phone packs, never got them.
+describe('a window that came back without saved tabs', function () {
+  it('is saved like any other, also when it is the only window', async function () {
+    const { manager } = await loadWindowManager()
+    const win = manager.open({ url: 'peersky://home', savedTabs: null })
+    expect(win.savedTabs).to.equal(null)
+    const save = sinon.stub(manager, 'saveCompleteState').resolves()
+
+    await manager.saveOpened()
+
+    expect(save.calledOnce).to.equal(true)
+  })
+})
+
 /** A WindowManager over stubbed Electron, for driving its IPC handlers. */
 async function loadWindowManager () {
   const handlers = new Map()

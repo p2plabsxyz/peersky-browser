@@ -38,6 +38,18 @@ async function notesForPairing (pairing) {
   return exportP2pmdNotes()
 }
 
+// The open tabs go as tabs.json, which the windows write on their own time.
+// It is written again first, so a backup or a send has the tabs open now. A
+// write that fails leaves the last one, and the rest still goes.
+async function saveOpenTabs (save) {
+  if (typeof save !== 'function') return
+  try {
+    await save()
+  } catch (error) {
+    log.warn(`The open tabs were not written down first: ${error.message}`)
+  }
+}
+
 const WORKER_PATH = fileURLToPath(new URL('./backup-worker.js', import.meta.url))
 
 // Something fetched over the network waits here, checked and decrypted, until
@@ -187,6 +199,7 @@ class BackupManager {
   // Create a .zip of persistent data at outPath. onProgress: ({processedBytes,...}).
   async createBackup (outPath, passphrase, onProgress, options = {}) {
     log.info(`Creating backup at ${outPath}`)
+    await saveOpenTabs(options.saveOpenTabs)
     // Suspend P2P stores so the worker sees a consistent snapshot on disk.
     // Services are always resumed in the finally block, even on failure.
     await suspendHyper()
@@ -231,12 +244,14 @@ class BackupManager {
     // A code that asks for PeerChat gets it or nothing: PeerChat is loaded
     // before the stores close, and a send it cannot go with stops here.
     if (pairing?.chat) await prepareChatForTransfer()
+    const { saveOpenTabs: saveTabs, ...transferOptions } = options
+    await saveOpenTabs(saveTabs)
 
     await suspendHyper()
     await suspendIPFS()
     try {
       const result = await createIdentityTransferZip(userDataDir(), outPath, {
-        ...options,
+        ...transferOptions,
         peerskyVersion: app.getVersion(),
         exportChat: exportChatForTransfer,
         notes

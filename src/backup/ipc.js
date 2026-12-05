@@ -40,6 +40,7 @@ async function openTabsBeside (event, tabs, getTabs) {
 
 // Register IPC handlers for the backup & restore UI. getTabs reads every
 // window's tabs, so a phone's tab already open here is not opened again.
+// saveTabs writes them down, so a backup or a send has the tabs open now.
 // Onboarding shows this computer's code and has Paste link and the link field
 // too.
 const ONBOARDING_CHANNELS = new Set(['backup-device-info', 'backup-read-code', 'backup-check-code'])
@@ -67,7 +68,7 @@ function driveOf (address) {
   }
 }
 
-export function setupBackupIpc ({ getTabs } = {}) {
+export function setupBackupIpc ({ getTabs, saveTabs } = {}) {
   backupManager.clearLeftoverStaging().catch((error) => {
     log.error(`Could not clear leftover restore staging: ${error.message}`)
   })
@@ -98,7 +99,7 @@ export function setupBackupIpc ({ getTabs } = {}) {
         if (!event.sender.isDestroyed()) {
           event.sender.send('backup-progress', { phase: 'create', ...data })
         }
-      }, { includePrivate: payload.includePrivate === true })
+      }, { includePrivate: payload.includePrivate === true, saveOpenTabs: saveTabs })
       return { success: true, filePath: result.filePath, bytes: result.bytes }
     } catch (error) {
       log.error(`Backup create failed: ${error.message}`)
@@ -191,7 +192,8 @@ export function setupBackupIpc ({ getTabs } = {}) {
 
       const result = await backupManager.createIdentityTransferBackup(filePath, {
         targetPairingPayload,
-        includePrivate: payload.includePrivate !== false
+        includePrivate: payload.includePrivate !== false,
+        saveOpenTabs: saveTabs
       })
       await backupManager.recordPairedMobile(result.mobileKey)
       return { success: true, filePath: result.filePath, bytes: result.bytes, manifest: result.manifest }
@@ -231,7 +233,8 @@ export function setupBackupIpc ({ getTabs } = {}) {
       const { targetPairingPayload } = payload
       const result = await backupManager.createIdentityTransferBackup(outPath, {
         targetPairingPayload,
-        includePrivate: payload.includePrivate !== false
+        includePrivate: payload.includePrivate !== false,
+        saveOpenTabs: saveTabs
       })
       const ttlMs = result.manifest.identityTransfer.expiresAt - Date.now()
       const upload = await uploadBackup(result.filePath, 'hyper', { ephemeral: true, ttlMs })

@@ -897,20 +897,11 @@ class WindowManager {
     return this.pendingSave.flush()
   }
 
+  // A window that comes back with no saved tabs of its own still shows tabs,
+  // from its own copy, and is saved like any other. Saves used to stop while
+  // it was the only window, so tabs.json, which a send or a backup packs,
+  // never got its tabs.
   async saveOpened (forceSave = false) {
-    // Prevent saving when the last window has no tabs (closing last tab)
-    if (
-      this.windows.size === 1 &&
-      !this.isQuitting &&
-      !this.shutdownInProgress
-    ) {
-      const onlyWindow = [...this.windows][0]
-      if (onlyWindow && onlyWindow.savedTabs === null) {
-        log.info('Preventing save: last window has no tabs (closing last tab).')
-        return
-      }
-    }
-
     // Never save(periodic saves) during shutdown. The final save on quit goes
     // through saveCompleteState, which deliberately bypasses this.
     if (this.shutdownInProgress) {

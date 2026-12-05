@@ -248,6 +248,37 @@ describe('backup-manager', function () {
     expect(workerCalls[0].openedFiles).to.have.property('privateHyperdrives.json')
   })
 
+  // tabs.json is what a backup and a send carry of the open tabs, and the
+  // windows write it on their own time, so it is written again first.
+  it('writes down the open tabs before a backup or a send packs them', async function () {
+    const { backupManager, stubs, workerCalls } = await loadBackupManager({
+      identityTransfer: {
+        decodePairingString: sinon.stub().returns({ deviceType: 'mobile', chat: false }),
+        createIdentityTransferZip: sinon.stub().resolves({ bytes: 1 })
+      }
+    })
+    const saveOpenTabs = sinon.stub().resolves()
+
+    await backupManager.createBackup('/tmp/backup.zip', 'passphrase', null, { saveOpenTabs })
+    expect(saveOpenTabs.calledOnce).to.equal(true)
+    expect(saveOpenTabs.calledBefore(stubs.suspendHyper)).to.equal(true)
+    expect(workerCalls[0]).to.not.have.property('saveOpenTabs')
+
+    saveOpenTabs.resetHistory()
+    stubs.suspendHyper.resetHistory()
+    await backupManager.createIdentityTransferBackup(path.join(os.tmpdir(), 'unused.zip'), { targetPairingPayload: 'code', saveOpenTabs })
+    expect(saveOpenTabs.calledOnce).to.equal(true)
+    expect(saveOpenTabs.calledBefore(stubs.suspendHyper)).to.equal(true)
+    expect(stubs.identityTransfer.createIdentityTransferZip.firstCall.args[2]).to.not.have.property('saveOpenTabs')
+
+    // A write that fails leaves the last one, and the send still goes.
+    await backupManager.createIdentityTransferBackup(path.join(os.tmpdir(), 'unused.zip'), {
+      targetPairingPayload: 'code',
+      saveOpenTabs: sinon.stub().rejects(new Error('the window did not answer'))
+    })
+    expect(stubs.identityTransfer.createIdentityTransferZip.calledTwice).to.equal(true)
+  })
+
   it('preserves live data when staging the restore fails', async function () {
     const copy = sinon.stub().rejects(new Error('disk full'))
     const { backupManager, userData } = await loadBackupManager({
