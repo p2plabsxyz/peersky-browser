@@ -5,7 +5,7 @@ import { createLogger } from '../logger.js'
 import backupManager, { defaultBackupName } from './backup-manager.js'
 import { uploadBackup, downloadBackupFromAddress } from './p2p-backup.js'
 import { getDeviceKeys, getPublicDeviceInfo } from './device-keys.js'
-import { createPairingSession, encodePairingString } from './identity-transfer.js'
+import { createPairingSession, decodePairingString, encodePairingString } from './identity-transfer.js'
 import { clearPairedMobile, readPairedMobile } from './mobile-pairing.js'
 import { rememberPairingNonce } from './pairing-sessions.js'
 import { tabsNotOpen } from './phone-sync.js'
@@ -47,6 +47,16 @@ const ONBOARDING_CHANNELS = new Set(['backup-device-info', 'backup-read-code', '
 // The mark each send out from here waits on, by its drive (link-progress.js).
 const sendMarks = new Map()
 const MAX_SEND_MARKS = 16
+
+export const PHONE_TAKES_NO_FILE = 'A phone cannot open a saved file. Choose Send instead, and scan it with the phone.'
+
+function deviceTypeOfCode (code) {
+  try {
+    return decodePairingString(code).deviceType
+  } catch {
+    return ''
+  }
+}
 
 function driveOf (address) {
   try {
@@ -163,6 +173,10 @@ export function setupBackupIpc ({ getTabs } = {}) {
   handle('backup-identity-create', async (event, payload = {}) => {
     try {
       const { targetPairingPayload } = payload
+      // A phone takes a send, never a saved file: it refuses a desktop's zip.
+      if (deviceTypeOfCode(targetPairingPayload) === 'mobile') {
+        return { success: false, error: PHONE_TAKES_NO_FILE }
+      }
       const win = ownerWindow(event)
       const saveOptions = {
         title: 'Save Peersky Identity Transfer',

@@ -137,4 +137,21 @@ describe('Link Device steps', function () {
     expect(typed).to.contain("setCodeError(res?.kind === 'invalid' ? invalidCodeText() : '')")
     expect(typed).to.contain("input.addEventListener('input', () => checkTyped(input))")
   })
+
+  // A phone refuses a desktop's zip, so a file saved for one could never be
+  // opened there.
+  it('offers no saved file for a phone, and refuses one if asked', async function () {
+    const page = await read('pages/static/js/backup.js')
+    const render = page.slice(page.indexOf('function renderSync'), page.indexOf('function renderSending'))
+    expect(render).to.contain("show('ld-send-file-note', !toPhone)")
+    const send = page.slice(page.indexOf('async function send'), page.indexOf('function describeSent'))
+    expect(send).to.contain("if (toFile) {\n    if (deviceTypeOf(sync.target) === 'mobile') return\n")
+
+    const ipc = await read('backup/ipc.js')
+    expect(ipc).to.contain("export const PHONE_TAKES_NO_FILE = 'A phone cannot open a saved file. Choose Send instead, and scan it with the phone.'")
+    const create = ipc.slice(ipc.indexOf("handle('backup-identity-create'"))
+    const refused = create.indexOf("if (deviceTypeOfCode(targetPairingPayload) === 'mobile') {\n        return { success: false, error: PHONE_TAKES_NO_FILE }")
+    expect(refused).to.be.above(-1)
+    expect(refused).to.be.below(create.indexOf('showSaveDialog'))
+  })
 })

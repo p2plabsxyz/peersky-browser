@@ -419,6 +419,8 @@ function renderSync () {
     ? 'The phone gets your open pages, bookmarks, PeerChat rooms and recent notes.'
     : 'The other computer gets everything on this one.'
   show('ld-send-choose', !sync.packing)
+  // A phone takes a send, never a saved file: it refuses a desktop's zip.
+  show('ld-send-file-note', !toPhone)
   show('ld-send-working', sync.packing)
   renderSending()
   renderLives()
@@ -811,6 +813,7 @@ async function send ({ toFile = false } = {}) {
   const includePrivate = $('ld-send-private').checked
   setSyncError('')
   if (toFile) {
+    if (deviceTypeOf(sync.target) === 'mobile') return
     try {
       const res = await api.createIdentityTransfer(sync.target, includePrivate)
       if (res.canceled) return
