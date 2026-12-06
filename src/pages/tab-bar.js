@@ -24,7 +24,13 @@ function titleFromAddress (url) {
 // it from its address, such as "example.com/notes.txt", or else its file's
 // name or its site.
 function titleWithoutOwn (url, made) {
-  return made && made !== url ? made : titleFromAddress(url)
+  if (!made || made === url) return titleFromAddress(url)
+  // Chromium names a local file by its name with # and % left escaped, so
+  // "Invoice #12.txt" said "Invoice %2312.txt".
+  if (url.startsWith('file:')) {
+    try { return decodeURIComponent(made) } catch {}
+  }
+  return made
 }
 
 // A failed load is shown by navigating the tab to peersky://error.html, so a

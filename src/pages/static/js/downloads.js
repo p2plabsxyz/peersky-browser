@@ -223,14 +223,10 @@ class DownloadBox extends HTMLElement {
 
       const infoEl = downloadElement.querySelector('.download-info')
       if (!isMissing) {
-        infoEl.addEventListener('click', (event) => {
-          const savePath = event.currentTarget.dataset.path
-          if (savePath) {
-            const normalizedPath = savePath.replace(/\\/g, '/')
-            window.electronAPI.downloads.openFileUrl(
-              `file://${normalizedPath.startsWith('/') ? '' : '/'}${normalizedPath}`
-            )
-          }
+        // By its id: the main process makes the file:// address from the
+        // saved path, with #, % and the like escaped (download-file-url.js).
+        infoEl.addEventListener('click', () => {
+          window.electronAPI.downloads.open(item.id)
         })
       }
 

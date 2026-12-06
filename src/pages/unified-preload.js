@@ -962,7 +962,7 @@ const downloadsAPI = {
   getHistory: () => ipcRenderer.invoke('get-downloads'),
   getActive: () => ipcRenderer.invoke('get-active-downloads'),
   remove: (savePath) => ipcRenderer.invoke('remove-download', savePath),
-  openFileUrl: (url) => ipcRenderer.send('open-url-in-tab', url),
+  open: (id) => ipcRenderer.send('open-download', id),
   onProgress: (callback) => {
     const wrappedCallback = (_, data) => callback(data)
     ipcRenderer.on('download-progress', wrappedCallback)
@@ -1335,7 +1335,7 @@ try {
       downloads: downloadsAPI
     })
 
-    console.log('Unified-preload: Downloads APIs exposed (getHistory, remove, openFileUrl)')
+    console.log('Unified-preload: Downloads APIs exposed (getHistory, remove, open)')
   } else if (isTabsPage) {
     contextBridge.exposeInMainWorld('electronAPI', {
       getTabs: () => ipcRenderer.invoke('get-tabs'),

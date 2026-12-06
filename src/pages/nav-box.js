@@ -932,13 +932,14 @@ class NavBox extends HTMLElement {
         document.execCommand('insertText', false, safe)
       })
 
+      // Node writes the address, so a name with #, % or %20 in it opens
+      // that file. Put together by hand, # cut the name short, a stray %
+      // would not open and a%20b.txt opened a b.txt.
       const normalizeFilePathToUrl = (filePath) => {
         if (!filePath) return null
-        if (process.platform === 'win32') {
-          const normalized = filePath.replace(/\\/g, '/')
-          return `file://${normalized.startsWith('/') ? '' : '/'}${normalized}`
-        }
-        return `file://${filePath}`
+        // Inside the function: the shell's scripts share one global scope.
+        const { pathToFileURL } = require('url')
+        return pathToFileURL(filePath).href
       }
 
       const handleDropNavigate = (event) => {

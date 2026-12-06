@@ -11,6 +11,7 @@ import { createHandler as createHyperHandler, warmupHyper, suspendHyper, getPeer
 import { createHandler as createHSHandler, MAX_DOCUMENT_SIZE } from './protocols/hs-handler.js'
 import { createHandler as createWeb3Handler } from './protocols/web3-handler.js'
 import { createHandler as createFileHandler } from './protocols/file-handler.js'
+import { downloadFileUrl } from './download-file-url.js'
 import { attachTrackpadZoom, handlePinchZoom } from './trackpad-zoom.js'
 import { setupTabDialogs } from './tab-dialogs.js'
 import { setupSerialPorts } from './serial-ports.js'
@@ -1456,19 +1457,24 @@ ipcMain.on('window-control', (_event, command) => {
   }
 })
 
-// IPC handler for opening a download in a new tab, from the downloads page
-ipcMain.on('open-url-in-tab', (event, fileUrl) => {
-  // The downloads page alone opens a local file in a tab this way.
+// Opens a download in a new tab, from the downloads page. The page names the
+// download by its id; the address is made here, from the saved path in the
+// history (download-file-url.js), so the page opens nothing else.
+ipcMain.on('open-download', async (event, id) => {
   let sender = null
   try { sender = new URL(event.senderFrame?.url || '') } catch {}
   if (sender?.protocol !== 'peersky:' || sender.hostname !== 'downloads') {
-    log.warn('[IPC] open-url-in-tab blocked a page other than the downloads page')
+    log.warn('[IPC] open-download blocked a page other than the downloads page')
     return
   }
 
-  // Security: only allow file:// URLs
-  if (typeof fileUrl !== 'string' || !fileUrl.startsWith('file://')) {
-    log.warn('[IPC] open-url-in-tab blocked non-file URL:', fileUrl)
+  let downloads = []
+  try {
+    downloads = JSON.parse(await fs.readFile(DOWNLOADS_FILE, 'utf-8'))
+  } catch {}
+  const fileUrl = downloadFileUrl(downloads, id)
+  if (!fileUrl) {
+    log.warn('[IPC] open-download found no download with that id')
     return
   }
 
