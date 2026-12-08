@@ -9,6 +9,7 @@ import {
   unseenNote, utf8Length, withThumbsWithin
 } from '../../src/pages/p2p/ai-chat/attachments.js'
 import * as attachments from '../../src/pages/p2p/ai-chat/attachments.js'
+import { asksWhole, withNotes } from '../../src/pages/p2p/ai-chat/whole.js'
 import { SENT_LIMITS, TYPES, cleanMedia } from '../../src/pages/p2p/ai-chat/media.js'
 import { keptOwn } from '../../src/pages/p2p/ai-chat/privacy.js'
 import { createStore } from '../../src/pages/p2p/ai-chat/store.js'
@@ -515,6 +516,8 @@ function planner ({ remote = false } = {}) {
   const drawn = []
   const scope = {
     ...attachments,
+    asksWhole,
+    withNotes,
     FILES_WEB_RESERVE,
     MIN_PAGES_TOKENS,
     WEB_RESERVE,
@@ -555,6 +558,26 @@ describe('AI Chat: what goes with a question, and what the model is told of the 
   ]).flat()
   const pictures = (request) => request.messages.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p) => p.type === 'image_url') : []))
   const textOf = (m) => (Array.isArray(m.content) ? m.content[0].text : m.content)
+
+  it('sends a long file read in parts as its notes for a question about all of it, and says the rest is the person\'s', async function () {
+    const { buildRequest } = planner()
+    const long = Array.from({ length: 10 }, (_, p) => `[Page ${p + 1}]\n` + Array.from({ length: 60 }, (_, i) => p === 6 && i === 12 ? 'Table 2 lists the pelican run on four devices.' : `Paragraph ${p}-${i} says the mesh holds steady under load and the planner keeps its plan.`).join('\n\n')).join('\n')
+    const withFile = (text, file) => message('user', text, { _files: [{ ...file, att: 0 }], _attached: [{ name: 'paper.pdf', kind: 'pdf' }] })
+    const file = { kind: 'text', name: 'paper.pdf', text: long }
+    // Not read in parts: its passages, and the model is told it has parts.
+    let request = await buildRequest(SYSTEM, { vision: false, contextTokens: 8192 }, null, false, [withFile('critique this paper', file)])
+    expect(textOf(request.messages.at(-1))).to.include('(cut short)').and.to.include('[You have only parts of paper.pdf: [...] marks text left out. The person attached it whole, so never ask them to share or paste it or any part.')
+    // Read in parts: the notes go in its place, whole.
+    const read = { ...file, notes: { key: 'k', read: ['n'], text: 'Your notes on all of this file, read in 3 parts. NOTES-OF-EVERY-PART' } }
+    request = await buildRequest(SYSTEM, { vision: false, contextTokens: 8192 }, null, false, [withFile('critique this paper', read)])
+    expect(textOf(request.messages.at(-1))).to.include('NOTES-OF-EVERY-PART').and.not.to.include('(cut short)').and.not.to.include('You have only parts')
+    // A follow-up about all of it is answered from them too.
+    request = await buildRequest(SYSTEM, { vision: false, contextTokens: 8192 }, null, false, [withFile('critique this paper', read), answer('It is a sound paper.'), message('user', 'summarize it')])
+    expect(JSON.stringify(request.messages)).to.include('NOTES-OF-EVERY-PART')
+    // A question about one part keeps the passages that match it.
+    request = await buildRequest(SYSTEM, { vision: false, contextTokens: 8192 }, null, false, [withFile('what is in Table 2?', read)])
+    expect(textOf(request.messages.at(-1))).to.include('Table 2 lists the pelican run').and.not.to.include('NOTES-OF-EVERY-PART')
+  })
 
   it('sends a big screenshot in a long chat drawn smaller, the oldest messages giving way', async function () {
     const { buildRequest, drawn } = planner()

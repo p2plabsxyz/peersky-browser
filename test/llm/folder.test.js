@@ -13,7 +13,7 @@ import { todayLine } from '@p2plabs/peer-llm/web'
 import { FOLDER_LIMITS, closedPlaces, folderAt, folderProblem, lookUp, namesIn, typedPath, within } from '../../src/llm/folder/places.js'
 import { folderStep, lineDiff } from '../../src/llm/folder/tools.js'
 import { FOLDER_RUN, startFolderRun } from '../../src/llm/folder/run.js'
-import { folderIn, folderProblem as problemWords } from '../../src/pages/p2p/ai-chat/folder.js'
+import { SAVE_HOW, folderIn, folderProblem as problemWords, namedFolder, placeIn, saveAnswer, savesFile } from '../../src/pages/p2p/ai-chat/folder.js'
 import { askWords, stepLine } from '../../src/pages/p2p/ai-chat/agents.js'
 import { call, stubMesh, tmp } from './fixtures/agents/stub.js'
 
@@ -386,6 +386,81 @@ describe('a folder AI Chat may work in', function () {
       expect(folderIn('(see /home/me/app)')).to.equal('/home/me/app')
       expect(folderIn('error at /Users/me/app/src/a.js:10:5')).to.equal('/Users/me/app/src/a.js')
       for (const none of ['read https://example.com/a/b', 'and/or', '1 / 2', '24/7', 'hello', '~', '```\n/Users/me/app\n```', 'www.example.com/x']) expect(folderIn(none), none).to.equal('')
+    })
+
+    it('finds a folder of the home folder named in words, and asks about it as about a path', async function () {
+      // His words, after an answer with a game's code.
+      expect(namedFolder('please save file in sites folder on desktop')).to.equal('~/Desktop/sites')
+      const named = {
+        'Save it in the sites folder on my Desktop.': '~/Desktop/sites',
+        'Nice game! Please save it in the sites folder on desktop': '~/Desktop/sites',
+        'write the game to a folder called sites on my desktop': '~/Desktop/sites',
+        'save it on my desktop, in a folder called "my games"': '~/Desktop/my games',
+        'save it in Documents/notes': '~/Documents/notes',
+        'save the snake game to Documents/games/snake.html': '~/Documents/games',
+        'put it in my Downloads': '~/Downloads',
+        'Can you save it to the desktop?': '~/Desktop',
+        'save it in a new folder on my desktop': '~/Desktop',
+        'make a folder called games on my desktop and save it there': '~/Desktop',
+        'list the files in my Downloads folder': '~/Downloads',
+        'move it to the desktop so I can find it': '~/Desktop',
+        'put it in Documents and open it': '~/Documents',
+        // A written path is taken as written, as before.
+        'save it in ~/Documents/site': '~/Documents/site'
+      }
+      for (const [words, where] of Object.entries(named)) expect(namedFolder(words), words).to.equal(where)
+      // Not an ask to work with files there, or no plain folder in it.
+      for (const none of ['how do I save a file to my desktop in python?', 'what is on my desktop?', 'I keep my notes in Documents', 'where is my Downloads folder?', 'write a function that saves a file to the desktop', 'write code that saves files to my Documents', 'save it to Documents/../.ssh', 'save it on my desktop, in a folder called ".ssh"', 'write an essay about working on the desktop computer', 'add the music videos to the playlist', '```\nsave it to my desktop\n```', 'save it']) {
+        expect(placeIn(none), none).to.equal('')
+      }
+      // Named in words, it is the path PeerSky checks and asks about, in
+      // the home folder: never outside it, and only a folder that is there.
+      fs.mkdirSync(path.join(home, 'Desktop', 'sites'), { recursive: true })
+      expect(await folderAt(namedFolder('please save file in sites folder on desktop'), { home, places })).to.include({ ok: true, root: path.join(home, 'Desktop', 'sites'), name: 'sites' })
+      expect(await folderAt(namedFolder('save it on the desktop'), { home, places })).to.include({ ok: true, root: path.join(home, 'Desktop') })
+      expect((await folderAt(namedFolder('save it in the games folder on my desktop'), { home, places })).why).to.equal('missing')
+    })
+
+    it('answers a save ask in a chat with no folder with how to give it one', function () {
+      for (const ask of ['please save file in sites folder on desktop', 'save this as index.html', 'save it', 'Thanks! Save it.', 'write it to a file', 'create a file called game.html', 'put it in index.html', 'store it on my computer', 'export the notes', 'can you save the code to my desktop?', 'write it on my desktop', 'write a story in a new file']) {
+        expect(savesFile(ask), ask).to.equal(true)
+      }
+      for (const not of ['how do I save a file in python?', 'write a story about a cat', 'write a python script that reads a file', 'write a function that saves a file to the desktop', 'make it shorter', 'save time with these tips?', 'copy this to my clipboard', 'keep it short', 'write an essay on the desktop computer', 'write a poem on my laptop', 'write a guide to the files app', '```js\nsave(file)\n```']) {
+        expect(savesFile(not), not).to.equal(false)
+      }
+      expect(saveAnswer()).to.equal(SAVE_HOW)
+      expect(SAVE_HOW).to.include('folder button').and.to.include('save it in the sites folder on my Desktop').and.to.include('PeerSky asks you first')
+      expect(saveAnswer({ why: 'missing', path: '~/Desktop/sites' })).to.equal(`There is no folder at ~/Desktop/sites. ${SAVE_HOW}`)
+      expect(saveAnswer({ why: 'denied', path: '~/Desktop/sites' })).to.equal(`AI Chat was not allowed in that folder. ${SAVE_HOW}`)
+      expect(saveAnswer({ builtin: false })).to.equal('Folders work on PeerSky\'s built-in engine. Choose it in Settings > AI / LLMs.')
+      expect(SAVE_HOW).to.not.match(/cannot|can't|\u2014/i)
+      // In AI Chat: answered so before any web search or model, and only in
+      // a chat with no folder; with one, the model writes the file.
+      const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+      expect(page).to.include('const saving = !folder && !!window.aiFolder && savesFile(lastQuestion(null, chat));')
+      expect(page).to.include('if (search && !saving && !hasLinks(question)) askMap();')
+      const runs = page.slice(page.indexOf('async function runInference('))
+      expect(runs.indexOf('assistantContent = saveAnswer({ builtin, why: asker?._folder?.why, path: asker?._folder?.path });')).to.be.above(-1).and.to.be.below(runs.indexOf('await untilStop(askOf(question, chat)'))
+      const send = page.slice(page.indexOf('async function send('), page.indexOf('function markQueued('))
+      expect(send).to.include('const offered = await offerFolder(').and.to.include('msgEl._folder = offered && !offered.ok ? offered : null;')
+    })
+
+    it('writes the code of an earlier answer when asked to save it in the folder', async function () {
+      const game = '<!doctype html>\n<title>Snake</title>\n<canvas id="board"></canvas>\n'
+      const messages = [
+        { role: 'system', content: 'You are AI Chat.' },
+        { role: 'user', content: 'Write a snake game in one HTML file.' },
+        { role: 'assistant', content: 'Here it is:\n\n```html\n' + game + '```' },
+        { role: 'user', content: 'please save file in sites folder on desktop' }
+      ]
+      // The model writes what the chat it was given holds.
+      const out = await run((msgs, request, n) => n === 0 ? call('write_file', { path: 'snake.html', text: /```html\n([\s\S]*?)```/.exec(msgs.find((m) => m.role === 'assistant')?.content || '')?.[1] || '' }) : 'Saved snake.html.', { messages })
+      expect(out.asks).to.have.length(1)
+      expect(fs.readFileSync(path.join(folder.root, 'snake.html'), 'utf8')).to.equal(game)
+      // Told that a path leaves out the folder's own name: asked to save "in
+      // the sites folder", a 4B model wrote sites/snake.html inside sites.
+      expect(out.stub.requests[0].body.messages[0].content).to.include('without the folder\'s own name: index.html, not app/index.html')
+      expect(out.done.content).to.equal('Saved snake.html.')
     })
 
     it('says why a folder cannot be used, plainly', function () {

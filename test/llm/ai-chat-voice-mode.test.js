@@ -334,7 +334,7 @@ describe('AI Chat voice mode: asked to open something in PeerSky', function () {
   it('is answered by AI Chat itself in voice mode, with no model', function () {
     const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
     expect(page).to.include("const steps = spoken ? openAnswer(question) : '';\n    if (steps) {\n      assistantContent = steps;\n      made = true;")
-    expect(page).to.include('const ask = made ? null : await untilStop(intentOf(question), controller.signal);')
+    expect(page).to.include('const ask = made ? null : await untilStop(askOf(question, chat), controller.signal);')
     // Other things it cannot do are the model's, told so.
     expect(VOICE_ANSWERS).to.include('You cannot open apps, press buttons or change settings in PeerSky. When asked to, say so in one short sentence, then say how they can do it.')
   })

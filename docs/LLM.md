@@ -463,6 +463,26 @@ message gives the parts that match the question being answered. A question
 that may go to another device stays under the 4 MB such a request may
 carry.
 
+A question about all of a long file that does not fit, such as "critique
+this paper", "summarize it" or "what are the main points?" (`whole.js`
+`asksWhole`), has the file read in parts first (`whole.js` `readInParts`).
+The model picked for the answer reads each part in turn, the same way the
+answer goes, on the person's own devices only and without PeerSky's docs,
+and writes notes on it: its sections, claims, methods, numbers and results.
+The answer is made from the notes on every part, in place of the file's
+text. The step line says where it is: "Reading pages 4 to 7 of 10". Stop
+ends the part being read at once. The notes stay with the file in the tab:
+a later question about all of it ("summarize it" after "critique this
+paper") is answered from them without reading it again, and a read that
+was stopped goes on from the part it stopped at. A part is what the model
+reads at once less room for its notes, and the notes of all parts take at
+most half of what the answer reads. A file of more than 48 parts is read up
+to there, and the notes say which pages were not read. A question about one
+part ("what is in Table 2?", "the related work") keeps the quick way, the
+passages that match it. Sent in passages, a ten-page paper went at a
+quarter of its text, and Qwen3.5 4B asked to be sent the sections it never
+got.
+
 A question's own files come before the rest of the chat, then the earlier
 pictures a follow-up sends again. Pictures keep their room first
 (`attachments.js` `pictureRoom`): the question's own at up to 1,568 pixels,
@@ -519,7 +539,9 @@ plainly.]". Worded so, a 4B model said so 3 times in 5 when asked about an
 earlier screenshot in a chat of five, where "was not sent again" got none,
 and 5 in 5 for a picture that did not fit or a model with no pictures. A
 long file read in part says "(cut short)" in its heading, for the model
-too.
+too, and the question tells the model the person attached it whole: never
+to ask them to share or paste any of it, and to say which part it needs
+instead (`attachments.js` `cutNote`).
 
 The model menu at the bottom left of the message box lists Automatic, then
 each model with every place it is ("This computer and Mac mini"), never a
@@ -695,6 +717,19 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
   stops it. When this computer has no picture model but another of the
   person's devices does, it is made there (`llm-mesh-image`, the AI mesh's
   `aiMeshImage`) and the label names that device.
+- An ask with no picture word ("generate a cat in the snow") and, after a
+  picture, a change to it ("make it blue", "now at night", "one more with a
+  dog", "make it a dog") are read in AI Chat (`picture-ask.js`): "a cat in
+  the snow", then that picture's words with the change ("a cat in the snow,
+  blue", "a dog in the snow"). An ask for something written ("generate a
+  list of names", "create a website", "generate code", "make a plan") and a
+  question stay the text model's. Such an ask is a picture only when
+  PeerSky says it can make one, here or on another device (`llm-intent` of
+  "generate a picture of ..."); else the model answers as before.
+- A click on a picture made, or Enter on it, opens it bigger over the chat
+  in the view a picture sent with a question opens in (`file-view.js`),
+  with its words, the model, the time, Save and Close. Esc or a click
+  outside shuts it, and the focus goes back to the picture.
 - "Read this aloud" or "make an audio of this: ..." makes a WAV file of the
   last answer, or of the words given, with an audio player and Save. A song
   or music cannot be made, and AI Chat says so. The speaker button under
@@ -702,7 +737,11 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
 - Pictures and audio are kept with the chat on this computer only (see
   Where AI Chat keeps chats), the newest 120 and at most 300 MB; LLM memory
   gets only "Picture: ..." or "Audio: ...". A chat started with the ghost
-  button keeps none.
+  button keeps none. A question about the pictures made ("what pictures
+  did you make for me?", "show me the cat picture from before") gets from
+  memory those it names, or else the newest, eight at most, with when and
+  with which model, from any chat but the one it is asked in (`memory.js`
+  `asksPictures`); with none, the model is told none were made.
 
 A text model can't make pictures or audio. AI Chat asks PeerSky whether a
 message asks for one (`window._llmBridge.intent`, the AI mesh's
@@ -997,6 +1036,27 @@ and change files in ...?" Allow for this chat, or Don't allow. A path in a
 message is never opened before you say yes. The folder shows above the
 message box; its X takes it away. It stays with that chat until you take
 it away, turn AI off or quit PeerSky.
+
+A folder in the home folder can be named in words too: "save it in the
+sites folder on my Desktop", "put it in Documents/notes", "save it to my
+Downloads" (`folder.js` `placeIn`). That is `~/Desktop/sites`,
+`~/Documents/notes` or `~/Downloads`, and goes through the same check and
+the same question as a written path, with `~` the home folder. Only plain
+names, never `..` or a hidden one, and only in an ask to work with files
+there ("save", "write", "put" and the like), not a question on how to save
+a file or a request for code that saves one. A Desktop kept elsewhere, as
+OneDrive can on Windows, is named by its path. A folder that is not there
+is said so.
+
+A save ask in a chat with no folder ("save this as index.html") gets AI
+Chat's own answer, before any web search or model: how to give the chat a
+folder, with the folder button or by name, and why the folder named could
+not be used, when there was one (`folder.js` `saveAnswer`). Asked so, a
+model said it could not reach the computer's files. A later message with a
+folder takes the code of the answers before it into the folder: the folder
+run gets the whole chat. Paths there leave out the folder's own name; asked
+to save "in the sites folder", a 4B model first wrote `sites/snake.html`
+inside it.
 
 In such a chat the model can list the folder and read its text files
 without asking. Every change asks first, with the change on screen: a new
