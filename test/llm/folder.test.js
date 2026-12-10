@@ -22,7 +22,9 @@ const CASELESS = process.platform === 'darwin' || process.platform === 'win32'
 describe('a folder AI Chat may work in', function () {
   let dir, home, places, folder, outside, trashed
   beforeEach(async function () {
-    dir = fs.realpathSync(tmp('folder'))
+    // The native one, as PeerSky's own fs.promises.realpath: on Windows the
+    // plain one keeps a short name such as RUNNER~1 for the temporary folder.
+    dir = fs.realpathSync.native(tmp('folder'))
     home = path.join(dir, 'home')
     for (const sub of ['Library/Keychains', '.ssh', 'Documents/app/css', 'Documents/app/.git/hooks', 'Data/peersky']) fs.mkdirSync(path.join(home, sub), { recursive: true })
     fs.writeFileSync(path.join(home, '.ssh', 'id_ed25519'), 'PRIVATE KEY')
@@ -89,8 +91,8 @@ describe('a folder AI Chat may work in', function () {
       expect(await at(`${folder.root}\u0000/x`)).to.equal('bad')
       expect(await at('/' + 'a'.repeat(FOLDER_LIMITS.pathChars + 1))).to.equal('bad')
       expect(await at(path.join(home, 'Documents', 'gone'))).to.equal('missing')
-      expect(typedPath('~/x', { home, platform: 'linux' })).to.equal(path.posix.join(home, 'x'))
-      expect(typedPath('~user/x', { home, platform: 'linux' })).to.equal(null)
+      expect(typedPath('~/x', { home: '/home/me', platform: 'linux' })).to.equal('/home/me/x')
+      expect(typedPath('~user/x', { home: '/home/me', platform: 'linux' })).to.equal(null)
     })
 
     it('knows the system\'s own folders on each kind of computer', function () {
@@ -145,7 +147,8 @@ describe('a folder AI Chat may work in', function () {
       refused('css/.secret', 'Hidden files')
       refused('index\u202e.html', 'characters a file name cannot have')
       refused('a\u0000b', 'characters a file name cannot have')
-      refused('a\\b', 'not a name a file can have')
+      // On Windows \ divides a path, as / does.
+      if (process.platform !== 'win32') refused('a\\b', 'not a name a file can have')
       refused('c:x', 'not a name a file can have')
       refused('a'.repeat(256), 'too long')
       refused('é'.repeat(128), 'too long')

@@ -78,7 +78,8 @@ describe('AI Chat\'s store', function () {
       expect(onDisk(dir, word), word).to.equal(false)
     }
     expect(isSealedText(fs.readFileSync(path.join(dir, 'key.json'), 'utf8'))).to.equal(true)
-    expect(fs.statSync(path.join(dir, 'chats', 'chat1.bin')).mode & 0o777).to.equal(0o600)
+    // Windows keeps no such modes.
+    if (process.platform !== 'win32') expect(fs.statSync(path.join(dir, 'chats', 'chat1.bin')).mode & 0o777).to.equal(0o600)
 
     // Read again as at the next start.
     const again = createChatStore(dir)

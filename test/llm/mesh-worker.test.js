@@ -10,6 +10,7 @@ import { chmod, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'fs/promise
 import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { sdSupport } from '../../src/llm/image/binaries.js'
 
 const WORKER = fileURLToPath(new URL('../../src/llm/mesh-worker.js', import.meta.url))
 const REGISTER = new URL('./fixtures/peer-llm/register.mjs', import.meta.url).href
@@ -534,6 +535,9 @@ describe('the AI mesh worker', function () {
 
   it('has the main process make the pictures for the person\'s other devices, with the one picture engine, and stops them there', async function () {
     if (process.platform === 'win32') this.skip()
+    // A computer PeerSky makes no pictures on (a Mac before macOS 26, as CI's
+    // macOS 15) lists none of its own.
+    if (!sdSupport().ok) this.skip()
     const w = await startWorker()
     // stable-diffusion.cpp's sd-cli, as a stand-in, and SDXS 512 as a file of
     // its size (sparse: nothing is written).

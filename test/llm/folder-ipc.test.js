@@ -20,7 +20,9 @@ const OTHERS = ['https://example.com/', 'peersky://p2p/p2pmd/', 'peersky://p2p/a
 describe('the folder channels', function () {
   let dir, home, site
   beforeEach(function () {
-    dir = fs.realpathSync(tmp('folder-ipc'))
+    // The native one, as PeerSky's own fs.promises.realpath: on Windows the
+    // plain one keeps a short name such as RUNNER~1 for the temporary folder.
+    dir = fs.realpathSync.native(tmp('folder-ipc'))
     home = path.join(dir, 'home')
     site = path.join(home, 'Documents', 'site')
     fs.mkdirSync(path.join(home, 'Library'), { recursive: true })

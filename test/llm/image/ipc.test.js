@@ -25,7 +25,9 @@ function fakePage (url) {
 
 const from = (page) => ({ senderFrame: { url: page.url }, sender: page })
 
-async function load ({ settings = {}, installed = ['sdxs-512'], engineRun = null, support = { ok: true, key: 'darwin-arm64' } } = {}) {
+// memory: what this computer has, whatever the machine the tests run on (a
+// CI Mac has 7 GB, under what FLUX.2 klein 4B needs).
+async function load ({ settings = {}, installed = ['sdxs-512'], engineRun = null, support = { ok: true, key: 'darwin-arm64' }, memory = 16 * GiB } = {}) {
   const userData = await mkdtemp(path.join(os.tmpdir(), 'peersky-image-ipc-'))
   const handlers = new Map()
   const chat = fakePage('peersky://p2p/ai-chat/')
@@ -60,8 +62,10 @@ async function load ({ settings = {}, installed = ['sdxs-512'], engineRun = null
     async remove (id) { env.removed.push(id); return { id, installed: false } }
     async close () {}
   }
+  const fakeOs = { ...os, totalmem: () => memory }
   // strict: the real modules behind these, which load Electron, never load.
   const ipc = await esmock.strict('../../../src/llm/image/ipc.js', {
+    'node:os': { ...fakeOs, default: fakeOs },
     electron: {
       app: { getPath: () => userData, isPackaged: false },
       ipcMain: { handle: (channel, fn) => { if (handlers.has(channel)) throw new Error('twice'); handlers.set(channel, fn) } },
@@ -198,6 +202,14 @@ describe('AI pictures: IPC', function () {
     m.env.settings.llm.imageModel = 'sdxs-512'
     await m.call('ai-image-generate', m.chat, { job: 'b', prompt: 'a cat' })
     expect(m.env.generated[1].input.model).to.equal('sdxs-512')
+    // On a computer FLUX.2 klein 4B is too big for, the one that fits.
+    const small = await load({ installed: ['sdxs-512', 'flux2-klein-4b'], settings: { llm: { enabled: true, imageModel: 'z-image-turbo' } }, memory: 7 * GiB })
+    try {
+      await small.call('ai-image-generate', small.chat, { job: 'c', prompt: 'a cat' })
+      expect(small.env.generated[0].input.model).to.equal('sdxs-512')
+    } finally {
+      await small.cleanup()
+    }
     await m.cleanup()
     m = await load({ installed: [] })
     const err = await m.rejection(m.call('ai-image-generate', m.chat, { job: 'c', prompt: 'a cat' }))
@@ -294,7 +306,13 @@ describe('AI pictures: IPC', function () {
   it('lists the picture models here that fit, for the mesh worker', async () => {
     m = await load({ installed: ['sdxs-512', 'z-image-turbo'] })
     const fits = await m.ipc.installedImageModels()
-    expect(fits.map((x) => x.id)).to.deep.equal(os.totalmem() >= 10 * GiB ? ['sdxs-512', 'z-image-turbo'] : ['sdxs-512'])
+    expect(fits.map((x) => x.id)).to.deep.equal(['sdxs-512', 'z-image-turbo'])
+    const small = await load({ installed: ['sdxs-512', 'z-image-turbo'], memory: 8 * GiB })
+    try {
+      expect((await small.ipc.installedImageModels()).map((x) => x.id)).to.deep.equal(['sdxs-512'])
+    } finally {
+      await small.cleanup()
+    }
   })
 
   it('says whether a picture can be made, for the intent check', async () => {

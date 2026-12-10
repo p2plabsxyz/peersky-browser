@@ -11,7 +11,8 @@ import { downloadFileUrl } from '../../src/download-file-url.js'
 // done.txt" made the file handler throw, and "a%20b.txt" opened "a b.txt".
 const source = async (file) => (await fs.readFile(new URL(`../../src/${file}`, import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
 
-const NAMES = ['Invoice #12.txt', '100% done.txt', 'a%20b.txt', 'a b.txt', 'what?.txt', 'plain.txt']
+// Windows allows no ? in a file name.
+const NAMES = ['Invoice #12.txt', '100% done.txt', 'a%20b.txt', 'a b.txt', ...(process.platform === 'win32' ? [] : ['what?.txt']), 'plain.txt']
 
 describe('file:// addresses for names with #, % and %20 (issue 249)', () => {
   let dir
