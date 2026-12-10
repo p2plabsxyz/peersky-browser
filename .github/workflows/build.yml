@@ -98,10 +98,16 @@ jobs:
           shell: bash
           command: npm run test:ci
 
+      # Real app windows that talk to each other: a busy runner can be slow
+      # to, so a second try before the release fails, as the tests above get.
       - name: Run integration test (Windows/macOS)
         if: ${{ !startsWith(matrix.os, 'ubuntu') }}
-        timeout-minutes: 10
-        run: npm run test:integration
+        uses: nick-fields/retry@v3
+        with:
+          timeout_minutes: 10
+          max_attempts: 2
+          shell: bash
+          command: npm run test:integration
 
       - name: Build binaries with electron-builder
         uses: coparse-inc/action-electron-builder@29a7606c7d726b5b0f4dc2f334026f58bea0e1bb # v1.6.0 but safer than a tag that can be changed

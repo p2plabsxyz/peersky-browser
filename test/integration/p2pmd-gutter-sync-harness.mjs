@@ -27,7 +27,9 @@ const USER_DATA_ROOT = cliArgs['user-data'] || os.tmpdir()
 const TEST_KEY = 'hs://0000e2eguttersynctestruntimekey000000000000000000000000'
 
 const BOOT_TIMEOUT_MS = 25_000
-const EDITOR_READY_TIMEOUT_MS = 30_000
+// A guest's note is read only until the host's copy is in, and P2PMD asks
+// again every 5 s: a busy Windows runner with three windows took over 30 s.
+const EDITOR_READY_TIMEOUT_MS = 60_000
 const BETWEEN_PASTE_MS = 1_600
 const CONVERGENCE_TIMEOUT_MS = 40_000
 

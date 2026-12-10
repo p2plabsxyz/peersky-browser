@@ -79,6 +79,13 @@ jobs:
           shell: bash
           command: npm run test:ci
 
+      # Real app windows that talk to each other: a busy runner can be slow
+      # to, so a second try before the run fails, as the suites above get.
       - name: Run integration test (Windows/macOS)
         if: ${{ !startsWith(matrix.os, 'ubuntu') }}
-        run: npm run test:integration
+        uses: nick-fields/retry@v3
+        with:
+          timeout_minutes: 10
+          max_attempts: 2
+          shell: bash
+          command: npm run test:integration

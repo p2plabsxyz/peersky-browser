@@ -22,3 +22,19 @@ describe('line endings in the workflows that run the tests', function () {
     })
   }
 })
+
+// The integration tests open real app windows that talk to each other, and a
+// busy Windows runner once took too long for one (P2PMD's 3-peer sync): each
+// workflow tries them a second time before it fails.
+describe('the integration tests in the workflows', function () {
+  for (const name of ['ci.yml', 'build.yml']) {
+    it(`${name} tries them twice before failing`, async function () {
+      const workflow = await read(name)
+      const step = workflow.slice(workflow.indexOf('- name: Run integration test'))
+      const body = step.slice(0, step.indexOf('\n      - name:', 1) + 1 || undefined)
+      expect(body).to.include('uses: nick-fields/retry@v3')
+      expect(body).to.include('max_attempts: 2')
+      expect(body).to.include('command: npm run test:integration')
+    })
+  }
+})
