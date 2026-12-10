@@ -293,19 +293,28 @@ describe('llama.cpp in the packaged app', function () {
     })
 
     it('runs from the command line, for this computer or the target it is given', async function () {
-      const target = await runScript(tmp, ['linux', 'arm64'])
+      // A target other than this computer, so the run for this computer
+      // downloads its own (a Linux arm64 runner already had it from the first).
+      const [system, arch] = `${process.platform}-${process.arch}` === 'linux-arm64' ? ['linux', 'x64'] : ['linux', 'arm64']
+      const other = `${system}-${arch}`
+      const target = await runScript(tmp, [system, arch])
       expect(target.code, target.output).to.equal(0)
       expect(target.stdout).to.deep.equal([
-        '[fetch-llama] downloading llama.cpp b12063 for linux-arm64',
+        `[fetch-llama] downloading llama.cpp b12063 for ${other}`,
         '[fetch-llama] 100% of 1.0 MB',
-        `[fetch-llama] llama.cpp b12063 for linux-arm64 is in ${path.join('vendor', 'llama', 'linux-arm64', 'b12063')}`
+        `[fetch-llama] llama.cpp b12063 for ${other} is in ${path.join('vendor', 'llama', other, 'b12063')}`
       ])
-      expect(fs.existsSync(path.join(tmp, 'vendor', 'llama', 'linux-arm64', 'b12063', 'ggml-rpc-server'))).to.equal(true)
+      expect(fs.existsSync(path.join(tmp, 'vendor', 'llama', other, 'b12063', 'ggml-rpc-server'))).to.equal(true)
 
       const here = await runScript(tmp, [])
       expect(here.code, here.output).to.equal(0)
       expect(here.stdout.at(-1)).to.equal(`[fetch-llama] llama.cpp b12063 for ${process.platform}-${process.arch} is in ${path.join('vendor', 'llama', `${process.platform}-${process.arch}`, 'b12063')}`)
-      expect(fs.readdirSync(path.join(tmp, 'vendor', 'llama')).sort()).to.deep.equal([...new Set(['linux-arm64', `${process.platform}-${process.arch}`])].sort())
+      expect(fs.readdirSync(path.join(tmp, 'vendor', 'llama')).sort()).to.deep.equal([other, `${process.platform}-${process.arch}`].sort())
+
+      // Asked again, it is there already and nothing is downloaded.
+      const again = await runScript(tmp, [system, arch])
+      expect(again.code, again.output).to.equal(0)
+      expect(again.stdout).to.deep.equal([`[fetch-llama] llama.cpp b12063 for ${other} is already in ${path.join('vendor', 'llama', other)}`])
 
       const none = await runScript(tmp, ['linux', 'armv7l'])
       expect(none.code).to.equal(1)
