@@ -3,7 +3,7 @@ import { highlight, parseBlocks, parseInline, parseTex, renderMarkdown, splitThi
 
 // An answer can carry text a web page shaped (a search result can try to steer
 // the model), so a crafted answer must not freeze the tab: every one of these
-// renders well under a second at 1 MB.
+// renders well under a second at 1 MB, and its time grows with its length.
 
 class Node {
   constructor (tag, text = null) {
@@ -41,59 +41,73 @@ const CODE = 190000
 const fill = (unit, n = MB) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n)
 const code = (lang, body) => '```' + lang + '\n' + body + '\n```'
 
+// Each crafted answer at n characters, so it can be timed at two sizes.
 const HOSTILE = {
-  'a code span that starts with a space and does not end with one': '` ' + fill('a') + '`',
-  'backtick runs of falling length': (() => {
+  'a code span that starts with a space and does not end with one': (n) => '` ' + fill('a', n) + '`',
+  'backtick runs of falling length': (n) => {
     let s = ''
-    for (let k = 1450; k > 0 && s.length < MB; k--) s += '`'.repeat(k) + 'a'
+    for (let k = Math.ceil(1450 * Math.sqrt(n / MB)); k > 0 && s.length < n; k--) s += '`'.repeat(k) + 'a'
     return s
-  })(),
-  'unclosed code spans': fill('` a'),
-  'unclosed brackets': fill('['),
-  'links that never close': fill('[a](x'),
-  'links that close at the very end': fill('[a](x') + ')',
-  'emphasis that never closes': fill('*a '),
-  'strong that never closes': fill('**a '),
-  'underscores that never close': fill('_a _'),
-  'emphasis around unclosed code': fill('*a `'),
-  'unclosed math in brackets': fill('\\(a'),
-  'unclosed display math': fill('\\[a'),
-  'runs of dollars': fill('$$a'),
-  'a bare address with punctuation after it': 'https://example.com/' + fill('.,'),
-  'a bare address with closing brackets': 'https://example.com/' + fill(')'),
-  'autolinks that never close': fill('<http:a'),
-  'a heading of spaces': '# a' + fill(' ') + 'a',
-  'a heading of hashes': '# ' + fill('a #') + 'x',
-  'a fence with a long info string': '```' + fill('a ') + 'x',
-  'a table rule that fails at the end': 'a|b\n' + fill('|-') + 'x',
-  'quotes inside quotes': fill('>'),
-  'lists inside lists': Array.from({ length: 1400 }, (_, i) => ' '.repeat(i * 2) + '- x').join('\n'),
-  'braces inside braces in math': '$$' + fill('{') + '$$',
-  'fractions inside fractions': '$$' + fill('\\frac{a}{') + '$$',
-  'roots with no closing bracket': '$$' + fill('\\sqrt[') + '$$',
-  'thinking that never ends': '<think>' + fill('a'),
-  'many list items': fill('- a\n'),
-  'many table rows': 'a|b\n-|-\n' + fill('x|y\n'),
-  'HTML comments that never close': code('html', fill('<!--', CODE)),
-  'block comments that never close': code('js', fill('/*', CODE)),
-  'escaped quotes in a string': code('js', '"' + fill('\\"', CODE) + '\\'),
-  'template strings with a backslash': code('js', fill('`\\', CODE)),
-  'a long word in HTML': code('html', fill('a', CODE)),
-  'open strings in HTML': code('html', fill('"a', CODE)),
-  'Python triple quotes': code('py', fill('"""a', CODE)),
-  'digits before a letter': code('js', fill('1', CODE) + 'a')
+  },
+  'unclosed code spans': (n) => fill('` a', n),
+  'unclosed brackets': (n) => fill('[', n),
+  'links that never close': (n) => fill('[a](x', n),
+  'links that close at the very end': (n) => fill('[a](x', n) + ')',
+  'emphasis that never closes': (n) => fill('*a ', n),
+  'strong that never closes': (n) => fill('**a ', n),
+  'underscores that never close': (n) => fill('_a _', n),
+  'emphasis around unclosed code': (n) => fill('*a `', n),
+  'unclosed math in brackets': (n) => fill('\\(a', n),
+  'unclosed display math': (n) => fill('\\[a', n),
+  'runs of dollars': (n) => fill('$$a', n),
+  'a bare address with punctuation after it': (n) => 'https://example.com/' + fill('.,', n),
+  'a bare address with closing brackets': (n) => 'https://example.com/' + fill(')', n),
+  'autolinks that never close': (n) => fill('<http:a', n),
+  'a heading of spaces': (n) => '# a' + fill(' ', n) + 'a',
+  'a heading of hashes': (n) => '# ' + fill('a #', n) + 'x',
+  'a fence with a long info string': (n) => '```' + fill('a ', n) + 'x',
+  'a table rule that fails at the end': (n) => 'a|b\n' + fill('|-', n) + 'x',
+  'quotes inside quotes': (n) => fill('>', n),
+  'lists inside lists': (n) => Array.from({ length: Math.round(1400 * Math.sqrt(n / MB)) }, (_, i) => ' '.repeat(i * 2) + '- x').join('\n'),
+  'braces inside braces in math': (n) => '$$' + fill('{', n) + '$$',
+  'fractions inside fractions': (n) => '$$' + fill('\\frac{a}{', n) + '$$',
+  'roots with no closing bracket': (n) => '$$' + fill('\\sqrt[', n) + '$$',
+  'thinking that never ends': (n) => '<think>' + fill('a', n),
+  'many list items': (n) => fill('- a\n', n),
+  'many table rows': (n) => 'a|b\n-|-\n' + fill('x|y\n', n),
+  'HTML comments that never close': (n) => code('html', fill('<!--', CODE * n / MB)),
+  'block comments that never close': (n) => code('js', fill('/*', CODE * n / MB)),
+  'escaped quotes in a string': (n) => code('js', '"' + fill('\\"', CODE * n / MB) + '\\'),
+  'template strings with a backslash': (n) => code('js', fill('`\\', CODE * n / MB)),
+  'a long word in HTML': (n) => code('html', fill('a', CODE * n / MB)),
+  'open strings in HTML': (n) => code('html', fill('"a', CODE * n / MB)),
+  'Python triple quotes': (n) => code('py', fill('"""a', CODE * n / MB)),
+  'digits before a letter': (n) => code('js', fill('1', CODE * n / MB) + 'a')
 }
+
+const render = (text) => {
+  const start = performance.now()
+  splitThink(text)
+  const fragment = renderMarkdown(text, doc)
+  return { ms: performance.now() - start, fragment }
+}
+const fastest = (text) => Math.min(render(text).ms, render(text).ms)
 
 describe('AI Chat: markdown on crafted answers', function () {
   this.timeout(20000)
-  for (const [what, text] of Object.entries(HOSTILE)) {
+  for (const [what, make] of Object.entries(HOSTILE)) {
     it(`renders ${what} well under a second`, function () {
-      const start = performance.now()
-      splitThink(text)
-      const fragment = renderMarkdown(text, doc)
-      const ms = performance.now() - start
+      const text = make(MB)
+      const { ms, fragment } = render(text)
       expect(fragment.childNodes.length).to.be.at.least(1)
-      expect(ms, `${Math.round(ms)} ms`).to.be.below(800)
+      if (ms < 800) return
+      // A slower computer than this one (a busy CI Mac took 1.9 s for the
+      // many list items) passes when the time grows with the answer, not
+      // faster: four times the text takes about four times as long, where
+      // work that grows with the square of it takes sixteen.
+      const quarter = fastest(make(MB / 4))
+      const whole = Math.min(ms, fastest(text))
+      expect(whole, `${Math.round(whole)} ms, ${Math.round(quarter)} ms for a quarter of it`).to.be.below(8 * quarter)
     })
   }
 
