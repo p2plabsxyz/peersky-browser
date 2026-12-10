@@ -352,7 +352,7 @@
     "@libp2p/mplex": "^12.0.30",
     "@libp2p/tls": "^3.1.9",
     "@p2plabs/hyperdht-mdns": "^2.0.1",
-    "@p2plabs/peer-llm": "file:../peer-llm",
+    "@p2plabs/peer-llm": "^1.0.0",
     "@p2plabs/peersky-chrome-extensions": "^2.0.1",
     "archiver": "^7.0.1",
     "b4a": "^1.6.7",
@@ -395,6 +395,9 @@
     },
     "viem": {
       "ws": "^8.22.0"
+    },
+    "@p2plabs/peer-llm": {
+      "udx-native": "^1.22.2"
     }
   },
   "devDependencies": {
