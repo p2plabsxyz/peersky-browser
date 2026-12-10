@@ -35,6 +35,7 @@ import { restoreSavedProxy, logInToProxy } from './extensions/services/proxy-set
 import { chromeLikeUserAgent } from './user-agent.js'
 import { ipfsOptions, hyperOptions } from './protocols/config.js'
 import { gateRequest, stampVetted, requireVetted, frameUrlOf } from './protocols/request-gate.js'
+import { privateWindowHandlers } from './protocols/hyper-uploads.js'
 import { createMenuTemplate } from './actions.js'
 import WindowManager from './window-manager.js'
 import settingsManager, { runPendingP2PReset } from './settings-manager.js'
@@ -68,6 +69,7 @@ import { setupSiteInfoIpc } from './site-info-ipc.js'
 import { setErrorPageKey } from './utils.js'
 import { startPeerChatPresence } from './peerchat-presence.js'
 import { setupAiMeshIpc, warmupAiMesh, shutdownAiMesh } from './llm/mesh.js'
+import { applyStatDisplaySettings, setStatDownloads, setupStatDisplayIpc, stopStatDisplay } from './stat-display/index.js'
 import { setupDevToolsDock } from './devtools-dock.js'
 import { setupP2pmdPdfExportIpc } from './pages/p2p/p2pmd/pdf-export-ipc.js'
 import { setupBackupIpc } from './backup/ipc.js'
@@ -629,6 +631,8 @@ app.whenReady().then(async () => {
   setupHyperdriveViewsIpc()
   // The counts on the apps in the home page's bar.
   setupAppBadgesIpc({ userDataDir: app.getPath('userData'), peerChatRooms: getPeerChatRooms })
+  // The Peer Stat Display's page, and Settings listing displays for it.
+  setupStatDisplayIpc()
   setupSiteInfoIpc(userSession)
   setupDevToolsDock()
   // People in a PeerChat room see a yellow dot while you are away.
@@ -716,10 +720,12 @@ app.whenReady().then(async () => {
   // An incognito window's pages run in a session that lives in memory. It
   // gets the same protocol handlers and request gate as the normal one, and
   // no extensions, so nothing done there is kept or seen by them. Downloads
-  // still land in the downloads folder, but no record of them is kept.
+  // still land in the downloads folder, but no record of them is kept. Its
+  // handlers mark each request a private window's, so the Peer Stat Display
+  // never names what it uploads.
   async function setupIncognitoSession () {
     const incognito = getIncognitoSession()
-    registerProtocolHandlers(incognito.protocol, await protocolHandlers)
+    registerProtocolHandlers(incognito.protocol, privateWindowHandlers(await protocolHandlers))
     installRequestGate(incognito, { incognito: true })
     setupIncognitoPermissionHandler(incognito)
     setupSerialPorts(incognito)
@@ -784,6 +790,13 @@ app.whenReady().then(async () => {
   // Onboarding included: a link that arrives then opens beside it rather than
   // waiting for the user to finish.
   startDeliveringLaunchUrls(openLaunchUrl)
+
+  // The Peer Stat Display, when Settings has it on (src/stat-display/),
+  // after the first window so that window stays the app's first.
+  setStatDownloads(() => [...activeDownloadItems.values()]
+    .filter((item) => !item.incognito && item.getState() === 'progressing')
+    .map((item) => ({ name: item.getFilename(), received: item.getReceivedBytes(), total: item.getTotalBytes(), paused: item.isPaused() })))
+  applyStatDisplaySettings()
 
   // Register shortcuts from menu template (NOTE: all these shortcuts works on a window only if a window is in focus)
   refreshAppMenu()
@@ -972,6 +985,13 @@ app.on('before-quit', async (event) => {
     log.info('BitTorrent shutdown successfully')
   } catch (error) {
     log.error('Error shutting down BitTorrent:', error)
+  }
+
+  // The board's light goes off, and a monitor's window closes.
+  try {
+    await withTimeout(stopStatDisplay(), 1000, 'Peer Stat Display stop')
+  } catch (error) {
+    log.error('Error stopping the Peer Stat Display:', error)
   }
 
   // The AI mesh worker stops its llama.cpp processes on the way out. It also

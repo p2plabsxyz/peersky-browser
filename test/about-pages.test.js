@@ -26,7 +26,8 @@ const SPECIAL_ROUTES = ['history']
  */
 const NOT_A_DESTINATION = {
   index: 'the browser shell itself, so it would nest the whole UI inside a tab',
-  error: 'reads its title and message from the query string, so it is stuck on "Loading Error Details..." when opened bare'
+  error: 'reads its title and message from the query string, so it is stuck on "Loading Error Details..." when opened bare',
+  'stat-display': 'the Peer Stat Display draws in a window of its own, with its own preload, so a tab opened on it stays blank'
 }
 
 const CHECK_PATHS = [p => p, p => p + '/index.html', p => p + '.html']

@@ -25,6 +25,7 @@ import { enforceExtensionWritePolicy } from '../extensions/request-policy.js'
 import { resolveHyperdriveUploadTarget } from './hyper-drive-visibility.js'
 import { listPrivateHyperdrives, rememberPrivateHyperdrive } from './private-hyperdrive-registry.js'
 import { makePrivateDriveFetcher, decodesWithKey, catchUpWithPeers, encryptLegacyPrivateDrives } from './private-hyperdrive.js'
+import { countUpload } from './hyper-uploads.js'
 import { isOwnedPrivateDrive, setPrivateDriveOwnership } from './private-drive-ownership.js'
 import { getPrivateDriveKey } from '../backup/private-drive-key.js'
 import { decodeDriveId } from '../backup/private-drive-export.js'
@@ -1126,7 +1127,9 @@ async function handleHyperRequest (req, { navigation = false, listing = false } 
     const resp = await fetchFn(toHyperFetchUrl(url), {
       method,
       headers,
-      body: hasBody ? getChunkedBody(req) : undefined,
+      // A file's bytes are counted as they go, for the Peer Stat Display,
+      // but for a private window's request.
+      body: hasBody ? countUpload(getChunkedBody(req), upperMethod === 'PUT' ? url : null, req) : undefined,
       ...(hasBody ? { duplex: 'half' } : {})
     })
 

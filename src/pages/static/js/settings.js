@@ -728,6 +728,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     await saveSettingToBackend('autoUpdateEnabled', e.target.checked)
   })
 
+  // Peer Stat Display: where it shows, which screens, and message text.
+  setupStatDisplay()
+
   const refreshDefaultBrowserRow = async () => {
     if (!setDefaultBrowserBtn || !settingsAPI?.settings?.getDefaultBrowserStatus) return
     try {
@@ -939,6 +942,11 @@ function populateFormFields (settings) {
   if (autoUpdateEnabled && typeof settings.autoUpdateEnabled === 'boolean') {
     autoUpdateEnabled.checked = settings.autoUpdateEnabled
   }
+  if (settings.statDisplay && typeof settings.statDisplay === 'object') {
+    statDisplay = { ...statDisplay, ...settings.statDisplay }
+    showStatDisplay()
+    if (statDisplay.enabled) loadStatTargets()
+  }
   if (memorySaverEnabled && typeof settings.memorySaverEnabled === 'boolean') {
     memorySaverEnabled.checked = settings.memorySaverEnabled
   }
@@ -1065,6 +1073,7 @@ async function saveSettingToBackend (key, value) {
       verticalTabs: 'Vertical tabs setting updated successfully!',
       keepTabsExpanded: 'Tabs setting updated successfully!',
       autoUpdateEnabled: 'Automatic updates setting updated successfully!',
+      statDisplay: 'Peer Stat Display updated successfully!',
       memorySaverEnabled: 'Memory saver setting updated successfully!',
       memorySaverExclusions: 'Memory saver sites updated successfully!',
       llm: 'AI settings updated successfully!'
@@ -1368,6 +1377,154 @@ async function loadAppVersion () {
   } catch (error) {
     console.error('Failed to load app version:', error)
     for (const el of elements) el.textContent = 'Unknown'
+  }
+}
+
+// ---------------------------------------------------------------- Peer Stat Display
+
+const STAT_SCREENS = ['birds', 'peerchat', 'ai', 'music', 'transfers', 'clock']
+const STAT_SETS = { all: STAT_SCREENS, clock: ['clock'], birds: ['birds'], messages: ['peerchat'], ai: ['ai'], music: ['music'], transfers: ['transfers'] }
+let statDisplay = { enabled: false, target: '', screens: 'all', custom: STAT_SCREENS.slice(), previews: false }
+let statTargets = []
+// Why there are no boards, or why the one picked is not on, from PeerSky.
+let statNote = ''
+
+// The screens that show: the AI mesh's only while AI is on.
+function statChosen () {
+  const names = statDisplay.screens === 'custom' ? statDisplay.custom : (STAT_SETS[statDisplay.screens] || STAT_SCREENS)
+  return names.filter((name) => name !== 'ai' || !isAiOff())
+}
+
+function showStatDisplay () {
+  const byId = (id) => document.getElementById(id)
+  if (!byId('stat-display-enabled')) return
+  const on = statDisplay.enabled === true
+  byId('stat-display-enabled').checked = on
+  byId('stat-display-target-row').hidden = !on
+  byId('stat-display-screens-row').hidden = !on
+  byId('stat-display-custom-row').hidden = !on || statDisplay.screens !== 'custom'
+  byId('stat-display-previews-row').hidden = !on || !statChosen().includes('peerchat')
+  byId('stat-display-previews').checked = statDisplay.previews === true
+  // With AI off the AI mesh choice is hidden, and the clock shows instead,
+  // in the hidden input too: the page's pass over every list reads it.
+  const shown = statDisplay.screens === 'ai' && isAiOff() ? 'clock' : statDisplay.screens
+  byId('stat-display-screens').value = shown
+  const screensSelect = byId('stat-display-screens-select')
+  const option = screensSelect.querySelector(`.select-option[data-value="${shown}"]`)
+  if (option) {
+    const display = screensSelect.querySelector('.select-display')
+    display.textContent = option.textContent
+    display.dataset.value = shown
+    screensSelect.querySelectorAll('.select-option').forEach((o) => o.classList.toggle('selected', o === option))
+  }
+  const boxes = [...document.querySelectorAll('#stat-display-custom-row input[data-screen]')]
+  boxes.forEach((box) => { box.checked = statDisplay.custom.includes(box.dataset.screen) })
+  // One screen always stays, of those showing.
+  const showing = boxes.filter((box) => box.checked && (box.dataset.screen !== 'ai' || !isAiOff()))
+  boxes.forEach((box) => { box.disabled = showing.length === 1 && showing[0] === box })
+  showStatTarget()
+}
+
+function showStatTarget () {
+  const select = document.getElementById('stat-display-target-select')
+  const hint = document.getElementById('stat-display-target-hint')
+  if (!select) return
+  const display = select.querySelector('.select-display')
+  const current = statTargets.find((t) => t.value === statDisplay.target)
+  if (current) display.textContent = current.label
+  else if (statTargets.length) display.textContent = 'Pick a display'
+  display.dataset.value = statDisplay.target
+  select.querySelectorAll('.select-option').forEach((o) => o.classList.toggle('selected', o.dataset.value === statDisplay.target))
+  if (statNote) hint.textContent = statNote
+  else if (statDisplay.target.startsWith('board:')) hint.textContent = 'Press BOOT on the board for the next screen.'
+  else if (statDisplay.target) hint.textContent = 'Press Esc on it to close it, or Space for the next screen.'
+  else hint.textContent = ''
+}
+
+async function saveStatDisplay (changes) {
+  statDisplay = { ...statDisplay, ...changes }
+  showStatDisplay()
+  await saveSettingToBackend('statDisplay', statDisplay)
+}
+
+// The monitors and boards there are now. Nothing shows until one is
+// picked here.
+async function loadStatTargets () {
+  const select = document.getElementById('stat-display-target-select')
+  if (!select || !settingsAPI?.settings?.statDisplayTargets) return
+  let result = null
+  try {
+    result = await settingsAPI.settings.statDisplayTargets()
+  } catch (error) {
+    console.error('Failed to list displays:', error)
+  }
+  statTargets = Array.isArray(result?.targets) ? result.targets : []
+  statNote = typeof result?.note === 'string' ? result.note : ''
+  const dropdown = select.querySelector('.select-dropdown')
+  dropdown.textContent = ''
+  for (const target of statTargets) {
+    const option = document.createElement('div')
+    option.className = 'select-option'
+    option.dataset.value = target.value
+    option.textContent = target.label
+    option.addEventListener('click', (e) => {
+      e.stopPropagation()
+      select.classList.remove('open')
+      if (target.value !== statDisplay.target) saveStatDisplay({ target: target.value })
+    })
+    dropdown.appendChild(option)
+  }
+  if (!statTargets.length) select.querySelector('.select-display').textContent = 'No display found'
+  showStatTarget()
+}
+
+function setupStatDisplay () {
+  const enabled = document.getElementById('stat-display-enabled')
+  if (!enabled) return
+  enabled.addEventListener('change', async () => {
+    await saveStatDisplay({ enabled: enabled.checked })
+    if (enabled.checked) loadStatTargets()
+  })
+  // Turned off on the monitor itself, or changed in another Settings tab.
+  if (settingsAPI?.onStatDisplayChanged) {
+    eventCleanupFunctions.push(settingsAPI.onStatDisplayChanged((value) => {
+      if (!value || typeof value !== 'object') return
+      statDisplay = { ...statDisplay, ...value }
+      showStatDisplay()
+      if (statDisplay.enabled && !statTargets.length) loadStatTargets()
+    }))
+  }
+  document.addEventListener('peersky-ai-change', showStatDisplay)
+  document.getElementById('stat-display-screens')?.addEventListener('change', (e) => {
+    if (STAT_SETS[e.target.value] || e.target.value === 'custom') saveStatDisplay({ screens: e.target.value })
+  })
+  document.querySelectorAll('#stat-display-custom-row input[data-screen]').forEach((box) => {
+    box.addEventListener('change', () => {
+      const custom = STAT_SCREENS.filter((name) => {
+        const input = document.querySelector(`#stat-display-custom-row input[data-screen="${name}"]`)
+        return input?.checked
+      })
+      if (custom.length) saveStatDisplay({ custom })
+      else showStatDisplay()
+    })
+  })
+  document.getElementById('stat-display-previews')?.addEventListener('change', (e) => {
+    saveStatDisplay({ previews: e.target.checked })
+  })
+  // A board plugged in or a monitor connected since: the list is looked at
+  // again when it opens.
+  const targetDisplay = document.querySelector('#stat-display-target-select .select-display')
+  targetDisplay?.addEventListener('click', () => {
+    if (document.getElementById('stat-display-target-select').classList.contains('open')) loadStatTargets()
+  })
+  // Near the bottom of the page a list opens upward, so all of it shows.
+  for (const select of document.querySelectorAll('#stat-display-section .custom-select')) {
+    select.querySelector('.select-display')?.addEventListener('click', () => {
+      const list = select.querySelector('.select-dropdown')
+      const scroller = select.closest('.settings-content') || document.documentElement
+      const below = scroller.getBoundingClientRect().bottom - select.getBoundingClientRect().bottom
+      select.classList.toggle('drop-up', list.scrollHeight > below - 8)
+    })
   }
 }
 

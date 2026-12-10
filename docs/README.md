@@ -5,6 +5,7 @@
 - [Site info](SiteInfo.md)
 - [AI and LLMs](LLM.md)
 - [AI mesh](AI-Mesh.md)
+- [Peer Stat Display](Peer-Stat-Display.md)
 - [Extensions](Extensions.md)
 - [Theme Protocol](Theme.md)
 - [P2P Apps](P2P.md)

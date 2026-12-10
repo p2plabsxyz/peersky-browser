@@ -58,6 +58,7 @@ All settings-related functionality in Peersky flows through a unified preload an
 | `getWallpaperUrl()`                 | `settings-get-wallpaper-url`      | Get wallpaper path (async)               |
 | `getWallpaperUrlSync()`             | `settings-get-wallpaper-url-sync` | Preload sync load for zero-flicker       |
 | `getClockFormatSync()`              | `settings-get-clock-format-sync`  | Preload sync load for clock format       |
+| `settings.statDisplayTargets()`     | `stat-display-targets`            | Monitors and boards for the Peer Stat Display |
 
 ### Event Listeners
 
@@ -66,6 +67,7 @@ All settings-related functionality in Peersky flows through a unified preload an
 - `onSearchEngineChanged(cb)`
 - `onShowClockChanged(cb)`
 - `onShowAiBarChanged(cb)`
+- `onStatDisplayChanged(cb)`
 - `onClockFormatChanged(cb)`
 
 ---
@@ -201,6 +203,33 @@ from `electronAPI.aiMesh`, which the preload gives the settings page alone.
 Its `ai-mesh-*` channels are listed in
 [AI-Mesh.md](AI-Mesh.md#settings-page-ipc).
 
+
+### Peer Stat Display
+
+Settings > General holds `statDisplay`, the Peer Stat Display
+([Peer-Stat-Display.md](Peer-Stat-Display.md)). It is checked whole
+(`validateStatDisplay` in `src/stat-display/settings.js`), and one with an
+unknown or invalid field is refused. On load, a missing or invalid field
+takes its default (`mergeStatDisplay`). The defaults:
+
+```js
+{
+  enabled: false, target: '', screens: 'all',
+  custom: ['birds', 'peerchat', 'ai', 'music', 'transfers', 'clock'],
+  previews: false
+}
+```
+
+`target` is `board:<id>`, a board by its USB serial number or its port, or
+`screen:<id>`, a monitor, and stays empty until one is picked in Settings.
+`screens` is `all`, one screen (`birds`, `messages` for PeerChat, `ai`,
+`music`, `transfers` or `clock`), or `custom` for the screens in `custom`.
+`previews` is Show message text. A change reaches the display through
+`applyStatDisplaySettings` in `src/stat-display/index.js`, a dynamic import,
+since that file imports `settings-manager.js`, and every PeerSky page open
+hears it as `stat-display-changed`, so Settings shows the display off when
+its window on a monitor is closed. `stat-display-targets` answers the
+settings page alone.
 
 ### Extensions Management
 
