@@ -37,6 +37,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libarchive-tools zsync
 
+      # The built-in apps are other repos, with no .gitattributes of their
+      # own, and git on Windows checked their files out with CRLF: the tests
+      # below that read their source saw other text than on macOS and Linux.
+      - name: Keep LF line endings in every checkout
+        run: git config --global core.autocrlf false
+
       - name: Check out Git repository
         uses: actions/checkout@v3
         with:
