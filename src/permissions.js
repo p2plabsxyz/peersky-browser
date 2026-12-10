@@ -2,6 +2,8 @@ import { app, dialog, BrowserWindow } from 'electron'
 import fs from 'fs/promises'
 import path from 'path'
 import { NAVIGABLE_SCHEMES } from './utils.js'
+import { aiIsOn } from './ai-on.js'
+import { askInTab, closeTabDialogs, tabHost } from './tab-dialogs.js'
 
 export const MANAGED_PERMISSIONS = [
   { id: 'geolocation', label: 'Location' },
@@ -62,6 +64,38 @@ export function isOwnPageFileAccess (permission, details, fallbackUrl = '') {
 // blob:/data:/about: have no stable host; do not share a cache key across them.
 const OPAQUE_SCHEMES = new Set(['blob:', 'data:', 'about:'])
 
+// An app someone added lives at peersky://myapps/<id>/, with the id
+// src/p2p-app-registry.js gave it. Each has a key of its own,
+// peersky://myapps/<id>, so an answer given to one is not read for another
+// and the question names the app that asks. Answers saved under the one key
+// they used to share, peersky://myapps, are no longer read (it is not a key
+// any more), so each added app asks again once: a grant is never widened.
+//
+// This keeps answers apart for apps that play fair. It is not a wall between
+// two added apps: they are all served from the one web origin
+// peersky://myapps, so one of them can still read another's storage, frame
+// it, or put another's address on its own page (history.pushState). A wall
+// needs an origin per app.
+const ADDED_APPS_ORIGIN = 'peersky://myapps'
+const ADDED_APP_ID = /^[a-z0-9-]{1,64}$/
+
+function isAddedAppsUrl (url) {
+  return url.protocol === 'peersky:' && url.hostname.toLowerCase() === 'myapps'
+}
+
+/** Whether a permission key is an added app's. */
+export function isAddedAppOrigin (origin) {
+  return typeof origin === 'string' && origin.startsWith(`${ADDED_APPS_ORIGIN}/`) && isValidOrigin(origin)
+}
+
+/**
+ * The web origin a key's site data is kept under, for clearing it. An added
+ * app's key gives the origin all added apps share.
+ */
+export function storageOriginFor (origin) {
+  return isAddedAppOrigin(origin) ? ADDED_APPS_ORIGIN : origin
+}
+
 const PERMISSIONS_FILE = path.join(app.getPath('userData'), 'permissions.json')
 const MAX_CACHE_ENTRIES = 500
 const MAX_FILE_BYTES = 512 * 1024
@@ -82,6 +116,8 @@ function isManagedPermission (permission) {
  * Stable permission key for a page URL.
  * http(s) use URL.origin; other navigable schemes use scheme://host so Node's
  * opaque "null" origin does not collapse peersky/ipfs/hyper/file into one bucket.
+ * An app added under peersky://myapps has its own key, peersky://myapps/<id>,
+ * and peersky://myapps with no app has none. A key reads back as itself.
  */
 export function permissionOriginFromUrl (raw) {
   if (!raw || typeof raw !== 'string') return null
@@ -96,6 +132,11 @@ export function permissionOriginFromUrl (raw) {
       return url.origin.length < 256 ? url.origin : null
     }
 
+    if (isAddedAppsUrl(url)) {
+      const id = url.pathname.split('/')[1] || ''
+      return ADDED_APP_ID.test(id) ? `${ADDED_APPS_ORIGIN}/${id}` : null
+    }
+
     if (url.host) {
       const key = `${url.protocol}//${url.host}`
       return key.length < 256 ? key : null
@@ -108,6 +149,32 @@ export function permissionOriginFromUrl (raw) {
   } catch {
     return null
   }
+}
+
+// PeerSky's own pages and local files have no need of serial ports.
+const SERIAL_REFUSED_SCHEMES = new Set(['peersky:', 'browser:', 'file:'])
+
+/**
+ * Who may ask for a serial port (src/serial-ports.js): the page in a tab, from
+ * its top frame or a frame of the same origin. Electron asks with the address
+ * of the frame that asked, never the tab's, so the tab's page comes from its
+ * webContents. Chromium offers navigator.serial only to secure pages, and to a
+ * frame from elsewhere only if the page lets it; such a frame is refused here
+ * even then, since the chooser names the tab's page, not the frame.
+ */
+export function serialPortsAllowed (pageUrl, askingUrls) {
+  const page = permissionOriginFromUrl(pageUrl)
+  if (!page || SERIAL_REFUSED_SCHEMES.has(new URL(page).protocol)) return false
+  const asking = askingUrls.filter((url) => typeof url === 'string' && url)
+  return asking.length > 0 && asking.every((url) => permissionOriginFromUrl(url) === page)
+}
+
+function serialCheck (webContents, requestingOrigin, details) {
+  let pageUrl = ''
+  try {
+    pageUrl = webContents?.getURL?.() || ''
+  } catch {}
+  return serialPortsAllowed(pageUrl, [requestingOrigin, details?.securityOrigin])
 }
 
 export function isValidOrigin (origin) {
@@ -134,7 +201,7 @@ export function llmAccessFor (raw) {
   } catch {
     return 'none'
   }
-  if (url.protocol === 'peersky:') return url.hostname === 'myapps' ? 'ask' : 'own'
+  if (url.protocol === 'peersky:') return isAddedAppsUrl(url) ? 'ask' : 'own'
   if (LLM_ASK_SCHEMES.has(url.protocol)) return 'ask'
   if ((url.protocol === 'http:' || url.protocol === 'https:') && LLM_ASK_HOSTS.has(url.hostname)) return 'ask'
   return 'none'
@@ -142,8 +209,9 @@ export function llmAccessFor (raw) {
 
 // The rows the site panel shows for a page. AI is left out where nothing would
 // ever ask: PeerSky's own pages always have it, and other websites never do.
+// With AI off in Settings no page asks, so no page shows it.
 export function permissionsShownFor (pageUrl) {
-  return MANAGED_PERMISSIONS.filter(p => p.id !== 'llm' || llmAccessFor(pageUrl) === 'ask')
+  return MANAGED_PERMISSIONS.filter(p => p.id !== 'llm' || (aiIsOn() && llmAccessFor(pageUrl) === 'ask'))
 }
 
 function cacheKey (origin, permission) {
@@ -312,6 +380,27 @@ function originFromWebContents (webContents) {
   }
 }
 
+/**
+ * The key a permission check is for. Electron asks with an origin, which has
+ * no path, so for an added app it says only peersky://myapps. The app is then
+ * the one the tab is on, which is where its request was asked and answered.
+ * In a tab on some other page it is the app whose frame asks, when Electron
+ * names that frame's address. With neither, the check is refused.
+ */
+function originForCheck (webContents, requestingOrigin, details) {
+  const origin = permissionOriginFromUrl(requestingOrigin)
+  if (origin) return origin
+  try {
+    if (!isAddedAppsUrl(new URL(requestingOrigin))) return null
+  } catch {
+    return null
+  }
+  const tab = webContents ? originFromWebContents(webContents) : null
+  if (isAddedAppOrigin(tab)) return tab
+  const asking = permissionOriginFromUrl(details?.requestingUrl)
+  return isAddedAppOrigin(asking) ? asking : null
+}
+
 async function loadPermissions () {
   try {
     const stat = await fs.stat(PERMISSIONS_FILE).catch(() => null)
@@ -346,6 +435,35 @@ export function requestSitePermission (webContents, origin, permission, { incogn
   return pendingPrompts.get(pendingKey)
 }
 
+// AI (window.llm) is asked over the tab that asks, the way a page's own
+// dialogs are, not in a window of its own: the tab's window draws it
+// (pages/tab-dialogs.js), and it goes with the tab or its page.
+export const SITE_PERMISSION_DIALOG = 'site-permission'
+const ASKED_IN_TAB = new Set(['llm'])
+
+// Answered over the tab: the index of the button pressed, or -1 when the
+// dialog went without one (the tab closed or went to another page, or
+// Escape), which refuses this once and remembers nothing.
+async function askOverTab (webContents, { buttons, message, origin, detail }) {
+  closePromptOnNavigation(webContents)
+  const answer = await askInTab(webContents, { kind: SITE_PERMISSION_DIALOG, title: message, origin, detail: detail || '', buttons })
+  const choice = answer?.choice
+  return Number.isInteger(choice) && choice >= 0 && choice < buttons.length ? choice : -1
+}
+
+// Another page in the tab takes the question down: it was the last page's.
+const promptNavigationWatched = new Set() // webContents ids
+
+function closePromptOnNavigation (guest) {
+  const id = guest.id
+  if (promptNavigationWatched.has(id)) return
+  promptNavigationWatched.add(id)
+  guest.on('did-start-navigation', (details) => {
+    if (details?.isMainFrame && !details.isSameDocument) closeTabDialogs(id, [SITE_PERMISSION_DIALOG])
+  })
+  guest.once('destroyed', () => promptNavigationWatched.delete(id))
+}
+
 async function promptForPermission (webContents, origin, permission, { incognito = false } = {}) {
   const key = cacheKey(origin, permission)
   const meta = MANAGED_PERMISSIONS.find(p => p.id === permission)
@@ -359,10 +477,15 @@ async function promptForPermission (webContents, origin, permission, { incognito
     detail: meta?.detail ? `${origin}\n\n${meta.detail}` : origin
   }
   try {
-    const host = webContents?.hostWebContents || webContents
-    const win = host ? BrowserWindow.fromWebContents(host) : null
-    const parent = win && !win.isDestroyed() ? win : BrowserWindow.getAllWindows()[0]
-    const { response } = await (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options))
+    let response
+    if (ASKED_IN_TAB.has(permission) && tabHost(webContents)) {
+      response = await askOverTab(webContents, { buttons: options.buttons, message: options.message, origin, detail: meta?.detail })
+    } else {
+      const host = webContents?.hostWebContents || webContents
+      const win = host ? BrowserWindow.fromWebContents(host) : null
+      const parent = win && !win.isDestroyed() ? win : BrowserWindow.getAllWindows()[0]
+      response = (await (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options))).response
+    }
     if (incognito) {
       if (response === 0 || response === 1) {
         incognitoCache.set(key, { state: response === 0 ? 'allow' : 'block', permanent: false })
@@ -405,11 +528,12 @@ export function setupIncognitoPermissionHandler (session) {
     }
     requestSitePermission(webContents, origin, row, { incognito: true }).then(callback)
   })
-  session.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) => {
+  session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     if (SILENT_GRANT_PERMISSIONS.has(permission) || isOwnPageFileAccess(permission, details, requestingOrigin)) return true
+    if (permission === 'serial') return serialCheck(webContents, requestingOrigin, details)
     const row = permissionRow(permission)
     if (!PROMPT_PERMISSIONS.has(row)) return false
-    const origin = permissionOriginFromUrl(requestingOrigin)
+    const origin = originForCheck(webContents, requestingOrigin, details)
     return !!origin && entryAllows(incognitoCache.get(cacheKey(origin, row)))
   })
 }
@@ -437,11 +561,12 @@ export async function setupPermissionHandler (session) {
     requestSitePermission(webContents, origin, row).then(callback)
   })
 
-  session.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) => {
+  session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     if (SILENT_GRANT_PERMISSIONS.has(permission) || isOwnPageFileAccess(permission, details, requestingOrigin)) return true
+    if (permission === 'serial') return serialCheck(webContents, requestingOrigin, details)
     const row = permissionRow(permission)
     if (!PROMPT_PERMISSIONS.has(row)) return false
-    const origin = permissionOriginFromUrl(requestingOrigin)
+    const origin = originForCheck(webContents, requestingOrigin, details)
     if (!origin) return false
     return entryAllows(permissionCache.get(cacheKey(origin, row)))
   })

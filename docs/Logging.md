@@ -54,3 +54,30 @@ log.error('Oh no');  // → [ (my-scope) ] [error]
 | `protocols:bt` | BitTorrent |
 | `protocols:config` | Config / caches |
 | `window-manager` | Window lifecycle |
+| `ai-mesh` | `src/llm/mesh.js`, with the AI mesh worker and llama.cpp |
+| `stat-display` | `src/stat-display/`, the Peer Stat Display |
+
+## The AI mesh worker
+
+The AI mesh worker (`src/llm/mesh-worker.js`) runs in a process of its own
+and sends its lines to the main process, which writes them under `ai-mesh`
+at the level the worker gave:
+
+- `info` for llama.cpp and the model store: a model starting and how long
+  it took to load, memory lent to another device's split, a llama.cpp
+  process that stopped or that an earlier run left behind, a download that
+  broke off and goes on.
+- `warn` for the mesh's warnings, such as LAN discovery that could not
+  start, and for a local API that did not start, such as on a port another
+  program holds.
+- `error` for a crash in the worker, with its stack.
+
+The main process adds its own at `warn`: a worker that did not start, and
+one that exited with an error or was killed. What the worker prints to
+stdout and stderr is logged at `debug`. Prompts and replies are never
+logged. In a packaged app, lines at `info` and above also go to
+electron-log's file (`main.log`), as every scope's do.
+
+```bash
+PEERSKY_LOGS="ai-mesh" PEERSKY_LOG_LEVEL=debug npm start
+```

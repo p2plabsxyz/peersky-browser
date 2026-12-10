@@ -12,11 +12,17 @@ import { clearPersistedPermissions } from './permissions.js'
 import p2pAppRegistry from './p2p-app-registry.js'
 import { measureP2PStorage, oneAtATime } from './p2p-storage.js'
 import { removeFromP2pDataList } from './p2p-data-lists.js'
-import { isPeerskyPage } from './backup/ipc-caller.js'
+import { isOwnPeerskyPage, isPeerskyPage } from './backup/ipc-caller.js'
 import { bumpCacheEpoch } from './protocols/hyperdrive-views.js'
 import { getPagesPath } from './protocols/pages-path.js'
 import { getBrowserSession } from './session.js'
 import { isSearchTemplate } from './utils.js'
+import { AI_SEARCH_STATES, searchEngineForAI } from './search-engine.js'
+import { setAiOn } from './ai-on.js'
+import { AI_MESH_DEFAULTS, mergeAiMesh, validateAiMesh } from './llm/mesh-settings.js'
+import { STAT_DISPLAY_DEFAULTS, mergeStatDisplay, validateStatDisplay } from './stat-display/settings.js'
+import { isImageChoice } from './llm/image/catalog.js'
+import { isSttChoice, isVoiceChoice } from './llm/voice/catalog.js'
 
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json')
 const DEBUG_LOG = path.join(os.homedir(), '.peersky', 'debug.log')
@@ -61,9 +67,14 @@ function normalizeArchiveJsonContent (jsonContent) {
 // Default settings configuration
 const DEFAULT_SETTINGS = {
   searchEngine: 'duckduckgo_noai',
+  // What the search engine was last set for, AI on or off (search-engine.js
+  // searchEngineForAI).
+  searchEngineAI: '',
   customSearchTemplate: 'https://duckduckgo.com/?q=%s',
   theme: 'dark',
   showClock: true,
+  // The Local AI bar on the home page, shown while AI is on.
+  showAiBar: true,
   clockFormat: '24h',
   // Tabs down the side, kept open, since v1.
   verticalTabs: true,
@@ -80,15 +91,40 @@ const DEFAULT_SETTINGS = {
   memorySaverExclusions: ['peersky://p2p/*'],
   onboardingCompleted: false,
   llm: {
-    enabled: false,
+    enabled: true,
+    // builtin: PeerSky's own llama.cpp engine and AI mesh. custom: the server
+    // in baseURL, such as Ollama or OpenRouter.
+    provider: 'builtin',
     baseURL: 'http://127.0.0.1:11434/',
     apiKey: 'ollama',
     model: 'qwen2.5-coder:3b',
-    memoryEnabled: false
-  }
+    // The built-in engine's model: an id or alias, empty for the default.
+    builtinModel: '',
+    memoryEnabled: true,
+    // Share memory with my meshes: what LLM Memory keeps, for the person's
+    // other devices in the AI mesh to read. Off until turned on here.
+    meshMemory: false
+  },
+  // Set once a profile has been moved to the built-in engine (loadSettings).
+  llmBuiltinV2: true,
+  aiMesh: { ...AI_MESH_DEFAULTS },
+  // Peer Stat Display (src/stat-display/): a monitor or a USB board showing
+  // PeerSky's stats. Off, and without message text, until turned on.
+  statDisplay: mergeStatDisplay(STAT_DISPLAY_DEFAULTS)
 }
 
 let isClearingBrowserCache = false
+
+// The picture model, speech to text model and voice chosen in Settings > AI
+// / LLMs, kept only when they are ones PeerSky offers. Left out, PeerSky
+// picks (src/llm/image/ipc.js, src/llm/voice/ipc.js).
+export function mediaChoices (llm) {
+  const out = {}
+  if (isImageChoice(llm?.imageModel)) out.imageModel = llm.imageModel
+  if (isSttChoice(llm?.sttModel)) out.sttModel = llm.sttModel
+  if (isVoiceChoice(llm?.voice)) out.voice = llm.voice
+  return out
+}
 
 // What a website's prefers-color-scheme says under each theme, as Chrome's own
 // light or dark mode decides it for every site: the light themes light, the
@@ -229,12 +265,28 @@ async function resetP2PData ({ resetIdentities = false } = {}) {
   // Wipe internal P2P User App Registry data and cleanly re-sync it
   await p2pAppRegistry.reset()
 
+  // The AI mesh's keys and meshes go with the P2P identity; downloaded
+  // models stay, they are large and hold nothing about the person.
+  await fs.rm(path.join(USER_DATA, 'ai-mesh', 'state'), { recursive: true, force: true }).catch(() => {})
+
   // Wipe LLM memory file and invalidate in-memory cache
   const llmMemoryFile = path.join(USER_DATA, 'llm.json')
   await fs.rm(llmMemoryFile, { force: true }).catch(() => {})
   try {
-    const llmMem = await import('./llm-memory.js')
+    const llmMem = await import('./llm/memory.js')
     llmMem.resetCache?.()
+  } catch {}
+  // AI Chat's chats, drafts, pictures and the key they are locked with
+  // (llm/chat-store.js), and what it had read of them.
+  await fs.rm(path.join(USER_DATA, 'ai-chat'), { recursive: true, force: true }).catch(() => {})
+  try {
+    const chats = await import('./llm/chat-store-ipc.js')
+    chats.resetAiChatStore?.()
+  } catch {}
+  // AI Chat's agents are in that folder too (llm/agents/store.js).
+  try {
+    const agents = await import('./llm/agents/home.js')
+    agents.resetAgentStore?.()
   } catch {}
 
   if (resetIdentities) {
@@ -302,11 +354,23 @@ function sendToAllPages (channel, value) {
   })
 }
 
+function sendToOwnPages (channel, value) {
+  webContents.getAllWebContents().forEach((wc) => {
+    try {
+      if (!wc.isDestroyed() && isOwnPeerskyPage(wc.getURL())) wc.send(channel, value)
+    } catch {}
+  })
+}
+
 class SettingsManager {
   constructor () {
     this.settings = { ...DEFAULT_SETTINGS }
     this.isLoading = false
     this.isSaving = false
+    // AI on or off as everything was last set for it (alignAi), null before
+    // the settings loaded, and what hears when it changes.
+    this.aiOn = null
+    this.aiListeners = new Set()
 
     this.init()
     this.registerIpcHandlers()
@@ -331,6 +395,45 @@ class SettingsManager {
     }
 
     return apiKey
+  }
+
+  // Called with true or false each time AI goes on or off in Settings.
+  onAiChange (fn) {
+    this.aiListeners.add(fn)
+    return () => this.aiListeners.delete(fn)
+  }
+
+  // AI on or off, as the settings say now: off means off. The search engine
+  // leaves DuckDuckGo's AI (searchEngineForAI), PeerSky's own pages hear it
+  // (they hide Local AI, AI Chat's pin and the rest), and the AI parts
+  // of the main process stop or start (onAiChange). Run after every load and
+  // every change to llm, so a profile saved with AI off is set for it too.
+  async alignAi () {
+    const on = this.settings.llm?.enabled === true
+    setAiOn(on)
+    const patch = searchEngineForAI(this.settings, on)
+    Object.assign(this.settings, patch)
+    // Written only when the engine moves: with nothing moved, the state is
+    // worked out the same way at the next start, so an old profile is not
+    // rewritten for it. An engine the person picks is saved with its state.
+    if ('searchEngine' in patch) {
+      await this.saveSettings().catch((error) => logDebug(`AI search engine not saved: ${error.message}`))
+      this.applySettingChange('searchEngine', this.settings.searchEngine)
+      // The windows heard it; a Settings tab open now shows it too.
+      sendToOwnPages('search-engine-changed', this.settings.searchEngine)
+    }
+    if (this.aiOn === on) return
+    const first = this.aiOn === null
+    this.aiOn = on
+    if (first) return
+    sendToOwnPages('ai-enabled-changed', on)
+    for (const fn of this.aiListeners) {
+      try {
+        fn(on)
+      } catch (error) {
+        logDebug(`AI switch: ${error.message}`)
+      }
+    }
   }
 
   // Decrypt sensitive data (API keys)
@@ -411,6 +514,8 @@ class SettingsManager {
         // Update setting
         const oldValue = this.settings[key]
         this.settings[key] = value
+        // Picked by the person: AI going on or off leaves it as it is.
+        if (key === 'searchEngine') this.settings.searchEngineAI = this.settings.llm?.enabled === true ? 'on' : 'off'
 
         // Save to file
         await this.saveSettings()
@@ -436,6 +541,9 @@ class SettingsManager {
 
         await this.saveSettings()
         applyColorScheme(this.settings.theme)
+        await this.alignAi()
+        // The Peer Stat Display goes off with the rest.
+        this.applySettingChange('statDisplay', this.settings.statDisplay)
 
         logDebug('Settings reset to defaults successfully')
         return { success: true, settings: this.settings, oldSettings }
@@ -443,6 +551,12 @@ class SettingsManager {
         logDebug(`Error resetting settings: ${error.message}`)
         throw error
       }
+    })
+
+    // Whether AI is on, for PeerSky's own pages as they load (the preload
+    // marks the page with it). Other pages get nothing.
+    ipcMain.on('ai-enabled-sync', (event) => {
+      event.returnValue = isOwnPeerskyPage(event?.senderFrame?.url) ? this.settings.llm?.enabled === true : null
     })
 
     ipcMain.on('settings-get-clock-format-sync', (event) => {
@@ -714,11 +828,20 @@ class SettingsManager {
           // Only keep the fields we need
           this.settings.llm = {
             enabled: llmSettings.enabled || false,
+            // Saved before the built-in engine existed: the server it named.
+            provider: llmSettings.provider === 'builtin' || llmSettings.provider === 'custom' ? llmSettings.provider : 'custom',
             baseURL: llmSettings.baseURL || DEFAULT_SETTINGS.llm.baseURL,
             apiKey: this.decryptApiKey(llmSettings.apiKey || DEFAULT_SETTINGS.llm.apiKey),
             model: llmSettings.model || DEFAULT_SETTINGS.llm.model,
-            memoryEnabled: typeof llmSettings.memoryEnabled === 'boolean' ? llmSettings.memoryEnabled : false
+            builtinModel: typeof llmSettings.builtinModel === 'string' ? llmSettings.builtinModel.slice(0, 200) : '',
+            memoryEnabled: typeof llmSettings.memoryEnabled === 'boolean' ? llmSettings.memoryEnabled : false,
+            meshMemory: llmSettings.meshMemory === true,
+            ...mediaChoices(llmSettings)
           }
+        } else if (key === 'aiMesh') {
+          this.settings.aiMesh = mergeAiMesh(loaded.aiMesh)
+        } else if (key === 'statDisplay') {
+          this.settings.statDisplay = mergeStatDisplay(loaded.statDisplay)
         } else {
           this.settings[key] = loaded[key]
         }
@@ -727,12 +850,31 @@ class SettingsManager {
       // Every profile from before v1 has horizontal tabs written down, chosen or
       // not, because the whole settings object is saved. Each moves to the v1
       // layout once; whatever it picks after that is kept.
+      let migrated = false
       if (loaded && loaded.tabLayoutV1 !== true) {
         this.settings.verticalTabs = true
         this.settings.keepTabsExpanded = true
         this.settings.tabLayoutV1 = true
-        await this.saveSettings()
+        migrated = true
       }
+
+      // AI comes on with the built-in engine and memory on, once, for every
+      // profile that has AI off: AI was off by default before. A server it
+      // set up stays under Another server. A profile using a server now, AI
+      // on, keeps it.
+      if (loaded && loaded.llmBuiltinV2 !== true) {
+        if (!loaded.llm || this.settings.llm.enabled !== true) {
+          this.settings.llm = { ...this.settings.llm, enabled: true, provider: 'builtin', memoryEnabled: true }
+        }
+        delete this.settings.llmBuiltinV1
+        this.settings.llmBuiltinV2 = true
+        migrated = true
+      }
+      // One write for every move above: a dropped concurrent save (isSaving)
+      // could otherwise lose one of them.
+      if (migrated) await this.saveSettings()
+      if (!this.settings.aiMesh) this.settings.aiMesh = mergeAiMesh(null)
+      await this.alignAi()
 
       logDebug(`Settings loaded successfully: ${Object.keys(loaded).length} keys`)
       return this.settings
@@ -744,8 +886,9 @@ class SettingsManager {
       }
 
       // Use defaults and create initial file
-      this.settings = { ...DEFAULT_SETTINGS }
+      this.settings = { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm }, aiMesh: { ...DEFAULT_SETTINGS.aiMesh } }
       await this.saveSettings()
+      await this.alignAi()
       return this.settings
     }
   }
@@ -787,6 +930,7 @@ class SettingsManager {
   validateSetting (key, value) {
     const validators = {
       searchEngine: (v) => ['duckduckgo_noai', 'duckduckgo', 'brave', 'ecosia', 'kagi', 'startpage', 'custom'].includes(v),
+      searchEngineAI: (v) => AI_SEARCH_STATES.includes(v),
       customSearchTemplate: (v) => isSearchTemplate(v),
       theme: (v) =>
         [
@@ -799,6 +943,7 @@ class SettingsManager {
           'violet'
         ].includes(v),
       showClock: (v) => typeof v === 'boolean',
+      showAiBar: (v) => typeof v === 'boolean',
       clockFormat: (v) => ['12h', '24h'].includes(v),
       verticalTabs: (v) => typeof v === 'boolean',
       keepTabsExpanded: (v) => typeof v === 'boolean',
@@ -810,7 +955,6 @@ class SettingsManager {
       memorySaverExclusions: (v) => Array.isArray(v) && v.every(ex => typeof ex === 'string'),
       onboardingCompleted: (v) => typeof v === 'boolean',
       llm: (v) => {
-        // Validate LLM settings object (simplified for Ollama-only)
         if (typeof v !== 'object' || v === null) return false
 
         // Check required fields
@@ -819,9 +963,19 @@ class SettingsManager {
         if (typeof v.apiKey !== 'string') return false
         if (typeof v.model !== 'string') return false
         if (v.memoryEnabled !== undefined && typeof v.memoryEnabled !== 'boolean') return false
+        if (v.meshMemory !== undefined && typeof v.meshMemory !== 'boolean') return false
+        if (v.provider !== undefined && v.provider !== 'builtin' && v.provider !== 'custom') return false
+        if (v.builtinModel !== undefined && (typeof v.builtinModel !== 'string' || v.builtinModel.length > 200)) return false
+        // The picture model, speech to text model and voice: '' or one PeerSky offers.
+        if (v.imageModel !== undefined && !isImageChoice(v.imageModel)) return false
+        if (v.sttModel !== undefined && !isSttChoice(v.sttModel)) return false
+        if (v.voice !== undefined && !isVoiceChoice(v.voice)) return false
 
         return true
-      }
+      },
+      llmBuiltinV2: (v) => typeof v === 'boolean',
+      aiMesh: (v) => validateAiMesh(v),
+      statDisplay: (v) => validateStatDisplay(v)
     }
 
     const validator = validators[key]
@@ -843,6 +997,7 @@ class SettingsManager {
     this.applySettingChange('theme', this.settings.theme)
     this.applySettingChange('searchEngine', this.settings.searchEngine)
     this.applySettingChange('showClock', this.settings.showClock)
+    this.applySettingChange('showAiBar', this.settings.showAiBar)
     this.applySettingChange('clockFormat', this.settings.clockFormat)
     this.applySettingChange('verticalTabs', this.settings.verticalTabs)
     this.applySettingChange('keepTabsExpanded', this.settings.keepTabsExpanded)
@@ -874,6 +1029,8 @@ class SettingsManager {
         })
       } else if (key === 'showClock') {
         sendToAllPages('show-clock-changed', value)
+      } else if (key === 'showAiBar') {
+        sendToOwnPages('show-ai-bar-changed', value)
       } else if (key === 'clockFormat') {
         sendToAllPages('clock-format-changed', value)
       } else if (key === 'wallpaper') {
@@ -904,6 +1061,19 @@ class SettingsManager {
             })
           }
         })
+      } else if (key === 'aiMesh' || key === 'llm') {
+        if (key === 'llm') this.alignAi().catch((error) => logDebug(`AI switch not applied: ${error.message}`))
+        // A dynamic import: src/llm/mesh.js imports this file.
+        import('./llm/mesh.js')
+          .then((mesh) => mesh.applyAiMeshSettings())
+          .catch((error) => logDebug(`AI mesh settings not applied: ${error.message}`))
+      } else if (key === 'statDisplay') {
+        // Settings pages open now show it, as when the monitor's window closes.
+        sendToOwnPages('stat-display-changed', value)
+        // A dynamic import: stat-display/index.js imports this file.
+        import('./stat-display/index.js')
+          .then((display) => display.applyStatDisplaySettings())
+          .catch((error) => logDebug(`Peer Stat Display not applied: ${error.message}`))
       } else if (key === 'customSearchTemplate') {
         windows.forEach((window) => {
           if (window && !window.isDestroyed()) {

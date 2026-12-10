@@ -1,24 +1,27 @@
-import { Client } from 'web3protocol'
-import { getDefaultChainList } from 'web3protocol/chains'
-
-async function initializeWeb3Client () {
-  // Get the default chain list
-  const chainList = getDefaultChainList()
-
-  // Initialize the web3 client with the chain list
-  const web3Client = new Client(chainList)
-
-  return web3Client
-}
+import { web3ChainList } from './web3-chains.js'
 
 export async function createHandler () {
-  const web3Client = await initializeWeb3Client()
+  // The web3 client is made on the first web3:// request, not at start: it
+  // needs the chain list (web3-chains.js), and both take a few hundred ms of
+  // the main process to load. A failed try is made again on the next request.
+  let client = null
+  function web3Client () {
+    if (!client) {
+      client = Promise.all([import('web3protocol'), web3ChainList()])
+        .then(([{ Client }, chainList]) => new Client(chainList))
+        .catch((err) => {
+          client = null
+          throw err
+        })
+    }
+    return client
+  }
 
   return async function protocolHandler (request) {
     const { url } = request
 
     try {
-      const fetchedWeb3Url = await web3Client.fetchUrl(url)
+      const fetchedWeb3Url = await (await web3Client()).fetchUrl(url)
       return new Response(fetchedWeb3Url.output, {
         status: fetchedWeb3Url.httpCode,
         headers: fetchedWeb3Url.httpHeaders

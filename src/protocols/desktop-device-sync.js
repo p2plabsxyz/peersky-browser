@@ -66,7 +66,7 @@ export async function takeLinkedDrive (userDataDir, { id, key = null, identityKe
  * profile has no private drive key yet: then there is nothing to meet under,
  * and nothing private to share.
  */
-export async function startDesktopDeviceSync (sdk, { userDataDir, openPrivateDrive, trustHostname = () => {}, logger = console, attach = attachDeviceSync } = {}) {
+export async function startDesktopDeviceSync (sdk, { userDataDir, openPrivateDrive, trustHostname = () => {}, onTook = () => {}, logger = console, attach = attachDeviceSync } = {}) {
   const identityKey = await getPrivateDriveKey(userDataDir)
   if (!identityKey || !sdk) return null
   let ownDrives = await listOwnSyncDrives(userDataDir)
@@ -82,6 +82,8 @@ export async function startDesktopDeviceSync (sdk, { userDataDir, openPrivateDri
       return openPrivateDrive(url)
     },
     mirror: true,
+    // A phone saying it took a Link Device send from here (link-progress.js).
+    onTook,
     logger
   })
   if (!sync) return null
@@ -113,7 +115,8 @@ export function deviceSyncSnapshot (userDataDir, online = new Set()) {
       type: device.type,
       online: online.has(device.id),
       firstSeen: device.firstSeen,
-      lastSeen: device.lastSeen
+      lastSeen: device.lastSeen,
+      files: device.files !== false
     })),
     files: state.devices.flatMap((device) => device.drives.flatMap((driveId) => {
       const listing = state.listings[driveId]

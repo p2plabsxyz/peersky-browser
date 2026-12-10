@@ -10,6 +10,14 @@ import { measureP2PStorage, oneAtATime, P2P_STORAGE_PARTS } from '../../src/p2p-
 
 const PAGES = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src/pages')
 
+async function until (predicate, what = 'it') {
+  const deadline = performance.now() + 5000
+  while (!predicate()) {
+    if (performance.now() > deadline) throw new Error(`Gave up waiting for ${what}`)
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+}
+
 function write (file, bytes) {
   mkdirSync(path.dirname(file), { recursive: true })
   writeFileSync(file, Buffer.alloc(bytes, 1))
@@ -272,13 +280,18 @@ describe('Reset P2P data, and the space read after it', function () {
       '../../src/ens-utils.js': { normalizeEnsHash: (value) => value },
       '../../src/permissions.js': { clearPersistedPermissions () {} },
       '../../src/p2p-app-registry.js': { default: { reset: async () => rmSync(path.join(profile, 'myapps'), { recursive: true, force: true }) } },
-      '../../src/llm-memory.js': { resetCache () {} }
+      '../../src/llm/memory.js': { resetCache () {} }
     }, { electron, os: { default: { homedir: home }, homedir: home } })
+    // The settings manager loads itself, and can save settings.json as it
+    // does. A test that ends sooner had its folder deleted under that save,
+    // which wrote it back, or failed the delete as the folder was not empty.
+    await until(() => manager.default.aiOn !== null, 'the settings to load')
   })
 
   afterEach(function () {
     esmock.purge(manager)
-    rmSync(root, { recursive: true, force: true })
+    // Its debug log lines go on in the background, into the temporary home.
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 })
   })
 
   const fromSettings = { senderFrame: { url: 'peersky://settings/p2p-data' } }

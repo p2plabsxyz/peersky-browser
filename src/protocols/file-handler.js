@@ -373,16 +373,21 @@ export async function createHandler () {
 
   return async function handleFileProtocol (request) {
     const url = new URL(request.url)
-    let filePath = decodeURIComponent(url.pathname)
-
-    // On Windows, pathname starts with a slash, e.g., /C:/Users/...
-    if (process.platform === 'win32' && filePath.startsWith('/')) {
-      filePath = filePath.substring(1)
-    }
-
-    // log.info('File protocol request:', request.url, '-> decoded path:', filePath);
+    // Shown on the error page until the path is known.
+    let filePath = url.pathname
 
     try {
+      // Inside the try: a stray % (file:///100%25 written as file:///100%)
+      // throws here, and gets the error page like a missing file.
+      filePath = decodeURIComponent(url.pathname)
+
+      // On Windows, pathname starts with a slash, e.g., /C:/Users/...
+      if (process.platform === 'win32' && filePath.startsWith('/')) {
+        filePath = filePath.substring(1)
+      }
+
+      // log.info('File protocol request:', request.url, '-> decoded path:', filePath);
+
       const stats = await fs.stat(filePath)
       //   log.info('Path stats:', filePath, 'isDirectory:', stats.isDirectory(), 'isFile:', stats.isFile());
 
@@ -501,7 +506,8 @@ export async function createHandler () {
       </body></html>`
 
       let status = 500
-      if (error.code === 'ENOENT') status = 404
+      if (error instanceof URIError) status = 400
+      else if (error.code === 'ENOENT') status = 404
       else if (error.code === 'EACCES' || error.code === 'EPERM') status = 403
 
       return new Response(errorHtml, {

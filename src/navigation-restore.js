@@ -59,19 +59,22 @@ export function watchHost (host) {
     if (loading) {
       pendingLoads.delete(loadToken)
       params.src = ''
+      loading = { ...loading, placeholder: src }
     }
     const token = src.startsWith(PLACEHOLDER) ? src.slice(PLACEHOLDER.length) : null
     queued = token ? pending.get(token) : null
     if (!queued) return
     pending.delete(token)
     params.src = ''
+    queued = { ...queued, placeholder: src }
   })
   host.on('did-attach-webview', async (_event, guest) => {
     const load = loading
     loading = null
     if (load) {
       try { load.onAttach?.(guest) } catch (error) { log.warn('A new tab could not be named:', error) }
-      guest.loadURL(load.url, load.options).catch(() => {})
+      await untilSized(host, guest, load.placeholder)
+      if (!guest.isDestroyed?.()) guest.loadURL(load.url, load.options).catch(() => {})
       return
     }
     const job = queued
@@ -79,11 +82,47 @@ export function watchHost (host) {
     if (!job) return
     // Recorded before it settles: the renderer asks at dom-ready, which comes
     // before the restored entry has finished loading.
-    results.set(guest.id, restore(guest, job))
+    results.set(guest.id, untilSized(host, guest, job.placeholder).then(() => restore(guest, job)))
     guest.once('destroyed', () => results.delete(guest.id))
     const ok = await results.get(guest.id)
     if (!ok && !guest.isDestroyed()) loadInstead(guest, job.url)
   })
+}
+
+// A tab on screen as its page starts gets that page laid out at its size. A
+// guest hears its size a moment after it attaches, and a page that loads from
+// this computer, as the tab in front does when PeerSky starts, could run
+// first and lay itself out for 0 by 0: one that measures the window once drew
+// itself for nothing. So a tab that is shown waits until its page has a size,
+// at most SIZE_WAIT_MS. One behind another tab has no size to wait for.
+const SIZE_WAIT_MS = 500
+const SIZE_POLL_MS = 15
+
+export async function untilSized (host, guest, placeholder, { waitMs = SIZE_WAIT_MS, pollMs = SIZE_POLL_MS } = {}) {
+  if (typeof placeholder !== 'string' || !placeholder) return false
+  const until = Date.now() + waitMs
+  // A frame that never answers counts as no; the wait never runs past until.
+  const within = (promise) => {
+    let timer
+    return Promise.race([
+      Promise.resolve(promise).catch(() => false),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(false), Math.max(0, until - Date.now())) })
+    ]).finally(() => clearTimeout(timer))
+  }
+  const shown = `(() => {
+    for (const view of document.querySelectorAll('webview')) {
+      if (view.getAttribute('src') === ${JSON.stringify(placeholder)}) return view.getClientRects().length > 0
+    }
+    return false
+  })()`
+  try {
+    if (await within(host.mainFrame?.executeJavaScript(shown)) !== true) return false
+    while (Date.now() < until && !guest.isDestroyed?.()) {
+      if (await within(guest.mainFrame?.executeJavaScript('innerWidth > 0 && innerHeight > 0')) === true) return true
+      await new Promise((resolve) => setTimeout(resolve, pollMs))
+    }
+  } catch {}
+  return false
 }
 
 // Tabs come back before extensions have loaded, so a tab on an extension's

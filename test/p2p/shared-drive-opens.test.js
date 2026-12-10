@@ -107,4 +107,77 @@ describe('opens of one drive at the same time', () => {
       rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
     }
   })
+
+  // A drive made on this computer, opened by its name and by its address after
+  // a restart: a PeerChat room's files drive by name to send a file, and by
+  // address to show a picture sent earlier. The open by name used to make a
+  // second drive that waited for the first to let go of its core, for good, so
+  // the file was never sent and every file after it waited behind.
+  it('makes a drive opened by its name and by its address one open, in any order', async function () {
+    this.timeout(60000)
+    const root = mkdtempSync(path.join(os.tmpdir(), 'peersky-opens-'))
+    const storage = path.join(root, 'desktop')
+    const swarmOpts = { bootstrap: [], port: 0 }
+    const within = (promise) => {
+      let timer = null
+      return Promise.race([
+        promise,
+        new Promise((resolve) => { timer = setTimeout(() => resolve(null), 5000) })
+      ]).finally(() => clearTimeout(timer))
+    }
+    try {
+      const first = await create({ storage, swarmOpts, autoJoin: false })
+      const made = await first.getDrive('peerchat-files', { autoJoin: false })
+      await made.put('/picture.jpg', Buffer.from('picture'))
+      const address = `hyper://${z32.encode(made.key)}/`
+      await first.close()
+
+      for (const order of ['address first', 'together', 'name first']) {
+        const desktop = shareDriveOpens(await create({ storage, swarmOpts, autoJoin: false }))
+        try {
+          let byAddress, byName
+          if (order === 'address first') {
+            byAddress = await within(desktop.getDrive(address, { autoJoin: false }))
+            byName = await within(desktop.getDrive('peerchat-files', { autoJoin: false }))
+          } else if (order === 'together') {
+            [byAddress, byName] = await Promise.all([
+              within(desktop.getDrive(address, { autoJoin: false })),
+              within(desktop.getDrive('peerchat-files', { autoJoin: false }))
+            ])
+          } else {
+            byName = await within(desktop.getDrive('peerchat-files', { autoJoin: false }))
+            byAddress = await within(desktop.getDrive(address, { autoJoin: false }))
+          }
+          expect(byAddress, `${order}: the open by address finished`).to.not.equal(null)
+          expect(byName, `${order}: the open by name finished`).to.not.equal(null)
+          expect(byName, `${order}: one drive`).to.equal(byAddress)
+          // Still this computer's own drive, so the file can be written to it.
+          await byName.put('/another.jpg', Buffer.from('another'))
+          expect((await byAddress.get('/another.jpg')).toString()).to.equal('another')
+        } finally {
+          await desktop.close()
+        }
+      }
+    } finally {
+      // Windows can hold a closed store's files a moment longer.
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    }
+  })
+
+  // A name never used here makes a new drive, as before, and the next open by
+  // that name is the same drive.
+  it('still makes a new drive for a name never used here', async function () {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'peersky-opens-'))
+    const desktop = shareDriveOpens(await create({ storage: path.join(root, 'desktop'), swarmOpts: { bootstrap: [], port: 0 }, autoJoin: false }))
+    try {
+      const made = await desktop.getDrive('fresh-files', { autoJoin: false })
+      expect(made.writable).to.equal(true)
+      await made.put('/a.txt', Buffer.from('a'))
+      expect(await desktop.getDrive('fresh-files', { autoJoin: false })).to.equal(made)
+      expect(await desktop.getDrive(`hyper://${z32.encode(made.key)}/`, { autoJoin: false })).to.equal(made)
+    } finally {
+      await desktop.close()
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    }
+  })
 })

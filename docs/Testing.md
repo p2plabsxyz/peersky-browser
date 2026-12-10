@@ -1,21 +1,30 @@
 # Testing Guide
 
-Peersky Browser has **291 tests** across 9 suites. They cover protocol handlers, P2P networking and file sync, backup and identity transfer, extension lifecycle, security policies, LLM streaming, the auto-updater, and performance regressions.
+Peersky Browser's test suites cover protocol handlers, P2P networking and file sync, backup and identity transfer, extension lifecycle, security policies, LLM streaming, the auto-updater, and performance regressions.
 
 ## Running Tests
 
 ```bash
-npm test                    # Every suite + combined tally (~8 min)
-npm run test:ci             # Everything except integration (what CI runs)
-npm run test:p2p            # Protocol handler units (~15s)
-npm run test:p2p:e2e        # E2E sync (~2-3 min)
-npm run test:backup         # Backup / restore / identity transfer (~2s)
-npm run test:extensions     # Extension lifecycle (~1s)
-npm run test:security       # Security policies (~1s)
-npm run test:llm            # LLM streaming + dispatcher contract (~1s)
+npm test                    # Every suite + combined tally (~5 min)
+npm run test:ci             # The suites CI runs: every test file but the integration tests (~4 min)
+npm run test:p2p            # Protocol handler units (~1 min)
+npm run test:p2p:e2e        # E2E sync (~1-3 min)
+npm run test:backup         # Backup / restore / identity transfer (~15s)
+npm run test:extensions     # Extension lifecycle (~2s)
+npm run test:security       # Security policies (~2s)
+npm run test:llm            # window.llm, built-in engine, AI mesh and its settings, llama.cpp packaging (~25s)
 npm run test:updater        # Auto-updater (~1s)
-npm run test:perf           # Performance regressions (~5s)
-npm run test:integration    # App restart (~5+ min)
+npm run test:perf           # Performance regressions (~10s)
+npm run test:launch-url     # Addresses and files PeerSky is opened with (~1s)
+npm run test:url-input      # The address bar (~1s)
+npm run test:zoom           # Zoom (~1s)
+npm run test:tabs           # Tabs, tab groups and picking tabs (~1s)
+npm run test:about          # peersky://about and the About links (~1s)
+npm run test:presence       # PeerChat presence (~1s)
+npm run test:badges         # Counts on the home bar's apps, and tabs on screen (~1s)
+npm run test:settings       # Settings every window hears, the default tab layout, P2P data lists (~1s)
+npm run test:browsing       # Pages in tabs: sign-in and page dialogs, popups, Leave site?, error and text pages, keys, mouse buttons, history suggestions, user agent, DevTools dock, media notes, Linux keyring (~1s)
+npm run test:integration    # Real app restarts (~1 min)
 npm run coverage            # Coverage report
 ```
 
@@ -38,6 +47,11 @@ than counted as zero, and the run exits non-zero naming what failed.
 
 Pass suite names to run a subset: `node test/run-tests.mjs backup llm`.
 
+`test:ci` runs only the suites it names, so a new test file goes in one of
+those suites' scripts in `package.json`. The integration tests are the
+exception: CI runs `test:integration` as a step of its own on Windows and
+macOS. `test:about` fails when a test file is in no suite `test:ci` runs.
+
 Run single test:
 ```bash
 npx mocha test/p2p/ipfs-handler.test.js --timeout 20000
@@ -53,10 +67,11 @@ npx mocha test/p2p/ipfs-handler.test.js --grep "CID norm" --timeout 20000
 - `test/backup/` — Archive, encryption, restore, identity transfer
 - `test/extensions/` — Extension lifecycle, browser-action broadcast, CRX parsing
 - `test/security/` — Write policy & manifest validation
-- `test/llm/` — Streaming and dispatcher contract
+- `test/llm/`: `window.llm` on both engines, the AI mesh worker, its IPC and settings, llama.cpp packaging
 - `test/updater/` — Auto-updater states
 - `test/perf/` — Performance regressions (see `test/perf/README.md`)
 - `test/integration/` — Real Electron app restart
+- `test/*.test.js`: tabs, the address bar, zoom, settings and pages in tabs, in the suites `package.json` names for them
 - `test/fixtures/` — Shared fixtures (no specs)
 
 ### Key Components
@@ -66,7 +81,7 @@ npx mocha test/p2p/ipfs-handler.test.js --grep "CID norm" --timeout 20000
 
 ## Test Coverage
 
-### Protocol Unit Tests — `test:p2p` (62 tests)
+### Protocol Unit Tests: `test:p2p`
 - **CID**: v0→v1 normalization
 - **PeerId**: `Qm...` (base58) → peerIdFromString, `bafz...` (base32 CID) → peerIdFromCID
 - **ENS**: `ipfs-ns` codec (serve CID), `ipns-ns` codec (route via IPNS), fallback (strip prefix)
@@ -77,38 +92,47 @@ npx mocha test/p2p/ipfs-handler.test.js --grep "CID norm" --timeout 20000
   undecryptable one falls back to the room key rather than failing, and a failed
   request answers with its reason instead of dropping the connection
 
-### E2E Tests — `test:p2p:e2e` (12 tests)
+### E2E Tests: `test:p2p:e2e`
 - Protocol initialization (IPFS & Hyper)
 - File upload & DHT discovery (local + delegated routing)
 - Directory serving & index.html auto-serve
 - File content round-trip verification
 - libdatachannel error suppression (non-fatal WebRTC teardown errors)
 
-### Extension Tests — `test:extensions` (32 tests)
+### Extension Tests: `test:extensions`
 - Install/update/uninstall lifecycle
 - Service worker reload & state persistence
 
-### Security Tests — `test:security` (33 tests)
+### Security Tests: `test:security`
 - GET always allowed, POST/PUT/PATCH require `p2pWrite` permission
 - Dangerous permissions blocked (nativeMessaging, debugger, desktopCapture)
 - Path traversal protection (`../` rejected)
 - Extension detection via `chrome-extension://` in referrer
 
-### Backup Tests — `test:backup` (42 tests)
+### Backup Tests: `test:backup`
 - Archive streaming, SHA-256 manifests, zip-slip path validation
 - Passphrase-encrypted wrapper (scrypt + AES-256-GCM)
 - Transactional restore: staging, swap, rollback on failure
 - Receiver-sealed identity transfer and verification-code derivation
 
-### LLM Tests — `test:llm` (11 tests)
+### LLM Tests: `test:llm`
+- Which pages may use `window.llm`, and the main process calls behind it
+- `window.llm` on the built-in engine (the AI mesh, thinking only when asked, the route for PeerSky's own pages, Stop) and on another server
+- Who may read and write the AI memory
 - Streaming response parsing, including malformed chunks
 - undici dispatcher contract: the Agent must not reach global fetch
+- Spotting an Ollama model that takes images
+- The AI mesh in the main process: the Settings page channels and their caller check, starting the worker, calls and chats, the sealed keys and meshes, settings, quitting and events
+- The AI mesh worker, forked as the main process forks it, on a fake SDK (`test/llm/fixtures/peer-llm/`)
+- The `aiMesh` settings, their checks, and the move to the built-in engine
+- Settings > AI / LLMs: what the page saves and shows
+- llama.cpp in the packaged app: `npm run fetch:llama`, `beforePack`, `afterPack` and the build config
 
-### Updater Tests — `test:updater` (52 tests)
+### Updater Tests: `test:updater`
 - Manual check, pending update, and already-latest states
 - Squirrel error handling and install restart
 
-### Performance Tests — `test:perf` (44 tests)
+### Performance Tests: `test:perf`
 
 These pin the *work* the browser does on its hot paths — renderer round-trips,
 disk stats, node boots, state writes — rather than wall-clock times, which vary
@@ -125,9 +149,10 @@ once, so re-introducing it fails the build.
   and `browser://theme` no longer stamps a fresh ETag per request
 - Opening an extension popup costs no renderer round-trip and no directory scan
 
-### Integration Tests — `test:integration` (3 tests)
+### Integration Tests: `test:integration`
 - Real Electron app restart with extension persistence
 - Service worker survives restart
+- Export PDF: what its print window loads, a note bigger than an address, a picture that never arrives
 
 ## Debugging
 

@@ -296,7 +296,10 @@ async function handleRemoveExtension (extensionId) {
   if (!extension) return
 
   const disp = extension.displayName || extension.name || 'Extension'
-  const confirmed = confirm(`Remove "${disp}" extension?\n\nThis action cannot be undone.`)
+  // PeerSky's own question, as Settings asks (ask-first.js), not the
+  // browser's own box. This script is not a module: it loads that one.
+  const { askFirst } = await import('peersky://static/js/ask-first.js')
+  const confirmed = await askFirst({ title: `Remove "${disp}" extension?`, text: 'This action cannot be undone.', yes: 'Remove' })
   if (confirmed) {
     try {
       console.log(`[Extensions] Removing extension: ${disp}`)

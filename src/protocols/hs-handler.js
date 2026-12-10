@@ -315,6 +315,24 @@ function getExistingSession (key) {
   return roomSessions.get(key) || null
 }
 
+/**
+ * A note that is open on this computer now, for AI Chat's agents
+ * (src/llm/agents/notes.js): the port its /doc answers on, and whether this
+ * computer hosts it. null for a note that is not open. A change sent to
+ * that port reaches every tab and device in the note, as a person's does.
+ * @param {string} key The note's key, with or without hs://.
+ * @returns {{ port: number, hosts: boolean } | null}
+ */
+export function openNote (key) {
+  if (typeof key !== 'string' || !key) return null
+  const bare = key.startsWith('hs://') ? key.slice(5) : key
+  const session = getExistingSession(`hs://${bare}`) || getExistingSession(bare)
+  if (!session || !Number.isInteger(session.port) || session.port <= 0) return null
+  const hosts = Boolean(session.server && session.holesailServer)
+  if (!hosts && !session.holesailClient) return null
+  return { port: session.port, hosts }
+}
+
 // Every note keeps its port, and the start page offers the last one for the
 // next note, so two notes made one after the other were both on 51525. Then
 // neither opened while the other was open, and the error blamed "another

@@ -1009,13 +1009,90 @@ describe('Hyper protocol handler', function () {
     })
 
     it('hands transfers to a PeerChat that takes them', async function () {
-      const exportChatTransfer = sinon.stub().returns({ version: 1, label: 'desktop1' })
+      const chat = { version: 1, label: 'desktop1', profile: { username: 'ada' } }
+      const exportChatTransfer = sinon.stub().returns(chat)
       const importChatTransfer = sinon.stub().resolves({ ok: true, added: 2, label: 'desktop' })
       const { module } = await loadHyperModule({ peerchat: { exportChatTransfer, importChatTransfer } })
       expect(module.chatTakesTransfers()).to.equal(true)
-      expect(module.exportChatForTransfer('desktop')).to.deep.equal({ version: 1, label: 'desktop1' })
+      expect(module.exportChatForTransfer('desktop')).to.deep.equal(chat)
       expect(exportChatTransfer.calledOnceWith({ targetType: 'desktop' })).to.equal(true)
       expect(await module.importChatFromPhone({ version: 1 })).to.deep.equal({ ok: true, added: 2, label: 'desktop' })
+    })
+
+    // A send that went without PeerChat left the phone asking for a new name,
+    // as if PeerChat had never been used. It stops and says why instead.
+    it('stops a send when PeerChat cannot be packed, and says why', async function () {
+      const importChatTransfer = sinon.stub().resolves({ ok: true, added: 0 })
+      const thrown = (module) => {
+        try {
+          module.exportChatForTransfer('mobile')
+        } catch (error) {
+          return error.message
+        }
+        return null
+      }
+
+      const broken = await loadHyperModule({ peerchat: { importChatTransfer, exportChatTransfer: sinon.stub().throws(new Error('bad key')) } })
+      expect(thrown(broken.module)).to.equal(broken.module.CHAT_NOT_PACKED)
+
+      // A name the phone would not take goes as none.
+      const unnamed = await loadHyperModule({ peerchat: { importChatTransfer, exportChatTransfer: sinon.stub().returns({ version: 1, label: 'desktop1' }) } })
+      expect(thrown(unnamed.module)).to.equal(unnamed.module.CHAT_NAME_NOT_SENT)
+
+      const exportChatTransfer = sinon.stub().returns(null)
+      const locked = await loadHyperModule({ peerchat: { importChatTransfer, exportChatTransfer, chatDataLocked: sinon.stub().returns(true) } })
+      expect(thrown(locked.module)).to.equal(locked.module.CHAT_LOCKED)
+      expect(exportChatTransfer.called).to.equal(false)
+
+      // No name yet: nothing of PeerChat to send, and the send goes on.
+      const none = await loadHyperModule({ peerchat: { importChatTransfer, exportChatTransfer: sinon.stub().returns(null), chatDataLocked: sinon.stub().returns(false) } })
+      expect(thrown(none.module)).to.equal(null)
+    })
+
+    it('starts PeerChat for a send that asks for it, and stops when it will not start', async function () {
+      const peerchat = { exportChatTransfer: sinon.stub().returns(null), importChatTransfer: sinon.stub().resolves({ ok: true, added: 0 }) }
+
+      // Hyper not running at all.
+      const off = await loadHyperModule({ peerchat })
+      const offError = await off.module.prepareChatForTransfer().catch((error) => error)
+      expect(offError?.message).to.equal(off.module.CHAT_NOT_STARTED)
+      expect(off.initChat.called).to.equal(false)
+
+      // Started on the first request, which has not come yet.
+      const lazy = await loadHyperModule({ peerchat })
+      await lazy.module.createHandler({ storage: 'test-chat-send' }, { lazy: true })
+      expect(lazy.initChat.called).to.equal(false)
+      await lazy.module.prepareChatForTransfer()
+      expect(lazy.initChat.calledOnce).to.equal(true)
+
+      // A start that never finishes is waited for only so long.
+      const stuck = await loadHyperModule({ peerchat })
+      stuck.hyperFetchFactory.callsFake(() => new Promise(() => {}))
+      await stuck.module.createHandler({ storage: 'test-chat-stuck' }, { lazy: true })
+      const stuckError = await stuck.module.prepareChatForTransfer({ waitMs: 20 }).catch((error) => error)
+      expect(stuckError?.message).to.equal(stuck.module.CHAT_NOT_STARTED)
+    })
+
+    it('tries a locked PeerChat file again before a send, and stops when it stays locked', async function () {
+      const base = { exportChatTransfer: sinon.stub().returns(null), importChatTransfer: sinon.stub().resolves({ ok: true, added: 0 }) }
+
+      // Locked at the start, opens on the first try again.
+      let locked = true
+      const opens = sinon.stub().callsFake((options) => {
+        if (options?.retry) locked = false
+        return locked
+      })
+      const later = await loadHyperModule({ peerchat: { ...base, chatDataLocked: opens } })
+      await later.module.createHandler({ storage: 'test-chat-opens' })
+      await later.module.prepareChatForTransfer({ retryMs: 1 })
+      expect(opens.calledWith({ retry: true })).to.equal(true)
+
+      const stays = sinon.stub().returns(true)
+      const still = await loadHyperModule({ peerchat: { ...base, chatDataLocked: stays } })
+      await still.module.createHandler({ storage: 'test-chat-locked' })
+      const error = await still.module.prepareChatForTransfer({ tries: 2, retryMs: 1 }).catch((err) => err)
+      expect(error?.message).to.equal(still.module.CHAT_LOCKED)
+      expect(stays.getCalls().filter((call) => call.args[0]?.retry).length).to.equal(2)
     })
 
     it('never names the transfer functions in its import from PeerChat', async function () {

@@ -21,15 +21,24 @@ It is laid out as Link Device on the phone, so the two read the same:
   a computer, and sends, or saves the transfer as a file. Sending shows the
   link as a QR code, Copy link, the six characters both screens show, how long
   the link works, and Stop sending, which stops serving it at once
-  (`backup-identity-stop`). A code or link given in the wrong tab goes to the
-  right one.
+  (`backup-identity-stop`). Copy code instead marks the first step done, as
+  scanning does, and it stays done while that code works (an hour), the
+  dialog closed and opened again; clicking it shows the code again. A code or link given in the wrong tab asks first ("Looks like
+  you want to send from this device") and switches only on Switch. One that
+  is neither, `hyper://abcd` say, is turned down at its field with "This link
+  is not valid." (or "This code is not valid."), as it is typed and on Enter,
+  before anything is fetched or sent.
 - **Backup**: Save a backup file (passphrase twice, private files in or out)
   and Restore from a backup file (the passphrase is asked only when the file
   has one).
 
 Pages may not read the clipboard, so Paste asks the main process
 (`backup-read-code`), which hands over a `peersky-identity:` code or a
-`hyper://` link and nothing else. Onboarding's restore screen is *Receive here*
+`hyper://` link and nothing else. What a code or link is comes from the main
+process too (`backup-check-code`, `src/backup/link-device-code.js`): a pairing
+code is one `decodePairingString` reads, a link is `hyper://` and a drive key
+`decodeDriveId` reads (52 characters of z-base-32 or 64 of hex), and the fetch
+refuses any other `hyper://` link as well. Onboarding's restore screen is *Receive here*
 with a backup file below it.
 
 ## Local backups

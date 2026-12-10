@@ -11,6 +11,7 @@
 
 import { expect } from 'chai'
 import { readFileSync, readdirSync, existsSync, statSync } from 'fs'
+import { glob } from 'fs/promises'
 import path from 'path'
 
 const PAGES = path.resolve('src/pages')
@@ -25,7 +26,8 @@ const SPECIAL_ROUTES = ['history']
  */
 const NOT_A_DESTINATION = {
   index: 'the browser shell itself, so it would nest the whole UI inside a tab',
-  error: 'reads its title and message from the query string, so it is stuck on "Loading Error Details..." when opened bare'
+  error: 'reads its title and message from the query string, so it is stuck on "Loading Error Details..." when opened bare',
+  'stat-display': 'the Peer Stat Display draws in a window of its own, with its own preload, so a tab opened on it stays blank'
 }
 
 const CHECK_PATHS = [p => p, p => p + '/index.html', p => p + '.html']
@@ -138,5 +140,52 @@ describe('peersky://version', function () {
     expect(preload).to.contain("const isVersionPage = isPeerskyPage('version')")
     expect(preload).to.match(/if \(isVersionPage\) \{\s*contextBridge\.exposeInMainWorld\('peerskyVersion', \{\s*systemInfo: \(\) => ipcRenderer\.invoke\('version-system-info'\)/)
     expect(main).to.match(/ipcMain\.handle\('version-system-info', \(event\) => \{\s*assertCaller\(event, 'version'\)/)
+  })
+})
+
+// docs/Testing.md went stale the same way: it said 291 tests across 9 suites,
+// and test:llm 225 tests in about a second, when it ran 788 in about 25, and
+// it named only some of the suites CI runs.
+describe('docs/Testing.md', function () {
+  const doc = readFileSync(path.resolve('docs/Testing.md'), 'utf8')
+  const scripts = JSON.parse(readFileSync(path.resolve('package.json'), 'utf8')).scripts
+
+  it('gives no count of tests, which every new test would make wrong', function () {
+    expect(doc).to.not.match(/\b\d[\d,]* tests\b/)
+  })
+
+  it('names every suite CI runs', function () {
+    const suites = scripts['test:ci'].split(/\s+/).filter((word) => !/^(node|test\/run-tests\.mjs)$/.test(word))
+    expect(suites).to.include('llm')
+    for (const suite of suites) expect(doc, suite).to.contain(`npm run test:${suite} `)
+  })
+})
+
+// Sixteen test files ran in no CI job: test:ci runs only the suites it names,
+// and a file no suite claimed ran only when every suite was asked for. The
+// integration tests have a CI step of their own.
+describe('the test files CI runs', function () {
+  const scripts = JSON.parse(readFileSync(path.resolve('package.json'), 'utf8')).scripts
+  // As test/run-tests.mjs reads a suite's files from its script.
+  const SPEC_ARGS = /"([^"]+\.test\.js)"|'([^']+\.test\.js)'|(\S+\.test\.js)/g
+  // Paths as glob gives them, with \ on Windows, compared with /.
+  const posix = (file) => path.relative(process.cwd(), path.resolve(file)).split(path.sep).join('/')
+
+  it('includes every test file, in a suite test:ci runs', async function () {
+    const suites = scripts['test:ci'].split(/\s+/).filter((word) => !/^(node|test\/run-tests\.mjs)$/.test(word))
+    const claimed = new Set()
+    for (const suite of suites) {
+      expect(scripts, `test:${suite}`).to.have.property(`test:${suite}`)
+      for (const match of scripts[`test:${suite}`].matchAll(SPEC_ARGS)) {
+        for await (const file of glob(match[1] || match[2] || match[3])) claimed.add(posix(file))
+      }
+    }
+    const left = []
+    for await (const file of glob('test/**/*.test.js')) {
+      const rel = posix(file)
+      if (!rel.startsWith('test/integration/') && !claimed.has(rel)) left.push(rel)
+    }
+    expect(claimed.size).to.be.above(100)
+    expect(left.sort(), 'test files no suite in test:ci runs').to.deep.equal([])
   })
 })

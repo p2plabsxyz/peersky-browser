@@ -55,8 +55,8 @@ describe('LLM undici dispatcher compatibility', function () {
     }
   })
 
-  it('never hands a dispatcher to the global fetch in src/llm.js', async function () {
-    const src = await readFile('src/llm.js', 'utf8')
+  it('never hands a dispatcher to the global fetch in src/llm/index.js', async function () {
+    const src = await readFile('src/llm/index.js', 'utf8')
     const calls = [...src.matchAll(/([\w$]*[Ff]etch)\s*\(/g)]
     const hits = [...src.matchAll(/dispatcher\s*:/g)]
     expect(hits.length).to.be.greaterThan(0)

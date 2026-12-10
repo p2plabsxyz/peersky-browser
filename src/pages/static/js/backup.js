@@ -79,15 +79,17 @@ async function copyText (text) {
   }
 }
 
+// True once it is copied.
 async function copyFrom (button, text, done) {
-  if (!text) return
+  if (!text) return false
   const before = button.textContent
   if (await copyText(text)) {
     button.textContent = done
     setTimeout(() => { button.textContent = before }, 1500)
-  } else {
-    setSyncError('Could not copy it. Select the text and copy it yourself.')
+    return true
   }
+  setSyncError('Could not copy it. Select the text and copy it yourself.')
+  return false
 }
 
 // This computer
@@ -217,7 +219,9 @@ function showDevice (device) {
   const status = device.pairedOnly ? device.description : describeDevice(device)
   $('ld-device-details').textContent = device.pairedOnly
     ? `${status}. It has this computer's identity.`
-    : `${status}. Its private files show in Hyperdrive here, and this computer's show there.`
+    : device.files === false
+      ? `${status}. Linked without private files, so none are shared between the two.`
+      : `${status}. Its private files show in Hyperdrive here, and this computer's show there.`
   const isPhone = device.type === 'phone' && Boolean(pairedMobile)
   $('ld-device-move').hidden = !isPhone
   $('ld-device-phone-note').hidden = !isPhone
@@ -255,6 +259,8 @@ $('ld-device-move').addEventListener('click', async () => {
 
 let privateCount = null
 let privateError = null
+// A phone is always sent the private files key (identity-transfer.js).
+let privateKeyHeld = false
 
 function updatePrivateSummaries () {
   for (const [checkbox, details] of [[$('ld-send-private'), $('ld-send-private-list')], [$('ld-backup-private'), $('ld-backup-private-list')]]) {
@@ -276,6 +282,7 @@ async function loadPrivateFiles () {
     if (!response.success) throw new Error(response.error)
     items = Array.isArray(response.items) ? response.items : []
     privateCount = items.length
+    privateKeyHeld = response.hasKey === true
     privateError = null
   } catch (error) {
     privateCount = null
@@ -295,19 +302,31 @@ async function loadPrivateFiles () {
     }
   }
   updatePrivateSummaries()
+  renderSync()
 }
 
 $('ld-send-private').addEventListener('change', updatePrivateSummaries)
 $('ld-backup-private').addEventListener('change', updatePrivateSummaries)
 
-// Sync with another device
+// Sync with another device. Each way is four steps, the same as on the
+// phone: a step that is done turns green with a check, the one to do now is
+// marked and shows what to do, and the rest wait.
 
 const sync = {
   direction: 'receive',
   pairing: null, // { code, expiresAt }
   pairingRenewed: false,
+  // Receive here moves to its second step once the person copies the code or
+  // goes to scan or paste what the other device shows: this computer cannot
+  // see the other device take its code.
+  receiveStep: 1,
+  // That code, so its step stays done while it works, the window closed and
+  // opened again.
+  pairingTaken: '',
   target: '', // the other device's pairing code, to send to
-  sending: null, // { address, code, expiresAt, toPhone }
+  packing: false,
+  sending: null, // { address, code, expiresAt, toPhone, saysTook, included, sent }
+  done: null, // { title, text }
   incoming: null, // what came in, checked, waiting for a yes
   working: false,
   receiveEnded: false,
@@ -318,39 +337,145 @@ function setSyncError (message) {
   $('ld-sync-error').textContent = message || ''
 }
 
+// Said right under the field the code or link goes in.
+function setCodeError (message) {
+  const receiving = sync.direction === 'receive'
+  $('ld-receive-input-error').textContent = receiving ? message || '' : ''
+  $('ld-send-input-error').textContent = receiving ? '' : message || ''
+}
+
+function invalidCodeText () {
+  return sync.direction === 'receive' ? 'This link is not valid.' : 'This code is not valid.'
+}
+
 function show (id, visible) {
   $(id).hidden = !visible
 }
 
-function renderSync () {
-  const choosing = !sync.working && !sync.incoming && !sync.sending
-  show('ld-sync-working', sync.working)
-  show('ld-sync-confirm', !sync.working && Boolean(sync.incoming))
-  show('ld-sync-sending', !sync.working && !sync.incoming && Boolean(sync.sending))
-  show('ld-sync-choose', choosing)
-  $('ld-sync-close').disabled = sync.working
+function receiveStep () {
+  if (sync.incoming) return 4
+  if (sync.working) return 3
+  return sync.receiveStep
+}
 
+function sendStep () {
+  if (sync.sending) return sync.sending.sent >= 1 ? 4 : 3
+  if (sync.target || sync.packing) return 2
+  return 1
+}
+
+function checkIcon () {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use')
+  use.setAttribute('href', '#i-check')
+  svg.appendChild(use)
+  return svg
+}
+
+const STEP_STATES = { done: 'Done', current: 'Now', waiting: 'Next' }
+
+function markSteps (list, current) {
+  for (const item of list.children) {
+    const step = Number(item.dataset.step)
+    const state = step < current ? 'done' : step === current ? 'current' : 'waiting'
+    if (item.dataset.state === state) continue
+    item.dataset.state = state
+    if (state === 'current') item.setAttribute('aria-current', 'step')
+    else item.removeAttribute('aria-current')
+    const mark = item.querySelector('.ld-steps-mark')
+    mark.replaceChildren(state === 'done' ? checkIcon() : document.createTextNode(String(step)))
+    mark.setAttribute('role', 'img')
+    mark.setAttribute('aria-label', `Step ${step}, ${STEP_STATES[state].toLowerCase()}`)
+  }
+}
+
+function renderSync () {
   const receiving = sync.direction === 'receive'
+  const finished = Boolean(sync.done)
+  // Part way through one way, the other is not offered.
+  const midway = sync.working || Boolean(sync.incoming) || sync.packing || Boolean(sync.sending)
+  show('ld-sync-done', finished)
+  show('ld-sync-tabs', !finished && !midway)
+  show('ld-receive', !finished && receiving)
+  show('ld-send', !finished && !receiving)
+  $('ld-sync-close').disabled = sync.working || sync.packing
+
   $('ld-tab-receive').setAttribute('aria-selected', String(receiving))
   $('ld-tab-send').setAttribute('aria-selected', String(!receiving))
-  show('ld-receive', receiving)
-  show('ld-send', !receiving)
   show('ld-receive-ended', receiving && sync.receiveEnded)
   show('ld-send-ended', !receiving && sync.sendEnded)
 
-  const hasTarget = !receiving && Boolean(sync.target)
-  show('ld-send-target', hasTarget)
-  show('ld-send-input', !receiving && !hasTarget)
-  show('ld-code-buttons', !hasTarget)
-  show('ld-send-buttons', hasTarget)
-  show('ld-send-file-note', hasTarget)
+  const toReceive = receiveStep()
+  const toSend = sendStep()
+  markSteps($('ld-receive-steps'), toReceive)
+  markSteps($('ld-send-steps'), toSend)
+
+  // The field and Scan code and Paste, while a code or link is wanted.
+  show('ld-code-buttons', !finished && (receiving ? toReceive <= 2 : toSend === 1))
+  show('ld-receive-input', toReceive <= 2)
+  show('ld-send-input', toSend === 1)
   $('ld-paste').textContent = receiving ? 'Paste link' : 'Paste code'
-  if (hasTarget) {
-    const toPhone = deviceTypeOf(sync.target) === 'mobile'
-    $('ld-send-target-text').textContent = toPhone ? 'Sending to a phone' : 'Sending to another computer'
-    $('ld-send-target-icon').firstElementChild.setAttribute('href', toPhone ? '#i-phone' : '#i-display')
-  }
+
+  const toPhone = deviceTypeOf(sync.target || '') === 'mobile'
+  show('ld-send-target', toSend === 2 && !sync.packing)
+  $('ld-send-target-text').textContent = toPhone ? 'A phone\'s code' : 'Another computer\'s code'
+  $('ld-send-what').textContent = toPhone
+    ? privateKeyHeld || privateCount > 0
+      ? 'The phone gets your open pages, bookmarks, PeerChat rooms, recent notes and the key to your private files. Nothing private downloads now. Each file comes when you open it on the phone.'
+      : 'The phone gets your open pages, bookmarks, PeerChat rooms and recent notes.'
+    : 'The other computer gets everything on this one.'
+  // A phone takes no choice here: it always gets the key, never the files.
+  show('ld-send-private-choice', !toPhone)
+  show('ld-send-choose', !sync.packing)
+  // A phone takes a send, never a saved file: it refuses a desktop's zip.
+  show('ld-send-file-note', !toPhone)
+  show('ld-send-working', sync.packing)
+  renderSending()
   renderLives()
+  renderCodeStep()
+}
+
+// The code stays while it works: its step, done, opens again with a click to
+// copy it or show it to scan, until the other device's link is in.
+const codeStep = $('ld-receive-steps').querySelector('[data-step="1"]')
+const codeStepHead = codeStep.querySelector('.ld-steps-head')
+
+function renderCodeStep () {
+  const reopens = sync.direction === 'receive' && receiveStep() === 2
+  if (!reopens) codeStep.removeAttribute('data-open')
+  if (reopens) {
+    codeStepHead.setAttribute('role', 'button')
+    codeStepHead.setAttribute('tabindex', '0')
+    codeStepHead.setAttribute('aria-expanded', String(codeStep.hasAttribute('data-open')))
+  } else {
+    for (const name of ['role', 'tabindex', 'aria-expanded']) codeStepHead.removeAttribute(name)
+  }
+}
+
+function toggleCodeStep () {
+  if (codeStepHead.getAttribute('role') !== 'button') return
+  codeStep.toggleAttribute('data-open')
+  renderCodeStep()
+}
+
+codeStepHead.addEventListener('click', toggleCodeStep)
+codeStepHead.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  toggleCodeStep()
+})
+
+function renderSending () {
+  const current = sync.sending
+  if (!current) return
+  const device = current.toPhone ? 'The phone' : 'The other computer'
+  const share = Math.min(1, Math.max(0, current.sent))
+  $('ld-sending-progress').textContent = share > 0 && share < 1
+    ? `${device} has ${Math.floor(share * 100)}% of it so far.`
+    : ''
+  $('ld-sending-check').textContent = current.saysTook
+    ? 'On the phone, tap It matches. It then asks to be opened again, and this moves on by itself once the phone is linked.'
+    : `${device} has all of it. On it, choose It matches, then Done here.`
 }
 
 function renderLives () {
@@ -392,7 +517,10 @@ function deviceTypeOf (code) {
 }
 
 function setDirection (direction) {
-  if (sync.direction !== direction) setSyncError('')
+  if (sync.direction !== direction) {
+    setSyncError('')
+    setCodeError('')
+  }
   sync.direction = direction
   renderSync()
 }
@@ -400,33 +528,87 @@ function setDirection (direction) {
 $('ld-tab-receive').addEventListener('click', () => setDirection('receive'))
 $('ld-tab-send').addEventListener('click', () => setDirection('send'))
 
-// A code or link from Paste, the camera or the fields, whichever tab it was
-// given in: a pairing code is something to send to, a link something to get.
-function takeCode (text) {
+// Copying this code, or going to scan or paste the other device's link, means
+// this code was taken.
+function toReceiveStepTwo () {
+  if (sync.direction !== 'receive' || sync.receiveStep !== 1) return
+  sync.receiveStep = 2
+  sync.pairingTaken = sync.pairing?.code || ''
+  renderSync()
+}
+
+function codeStillTaken () {
+  return Boolean(sync.pairing) && sync.pairingTaken === sync.pairing.code && Date.now() <= sync.pairing.expiresAt
+}
+
+$('ld-receive-input').addEventListener('focus', toReceiveStepTwo)
+
+function clearCodeFields () {
+  $('ld-receive-input').value = ''
+  $('ld-send-input').value = ''
+}
+
+// A code or link meant for the other way is asked about, as on the phone, and
+// the switch happens only on a yes.
+function askSwitch (to) {
+  const dialog = $('ld-switch')
+  $('ld-switch-title').textContent = to === 'send'
+    ? 'Looks like you want to send from this device'
+    : 'Looks like you want to receive on this device'
+  $('ld-switch-text').textContent = to === 'send'
+    ? 'That is the other device\'s code for receiving. Switch to Send from here to send to it?'
+    : 'That is a link the other device is sending. Switch to Receive here to get it?'
+  dialog.returnValue = ''
+  dialog.showModal()
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'switch'), { once: true })
+  })
+}
+
+// A code or link from Paste, the camera or the fields: a pairing code is
+// something to send to, a link something to get. What it is comes from the
+// main process, which holds the parsers.
+async function takeCode (text) {
   const value = String(text || '').trim()
   setSyncError('')
-  if (!value) return
-  if (value.toLowerCase().startsWith('peersky-identity:')) {
+  setCodeError('')
+  if (!value || !api) return
+  const res = await api.checkCode(value).catch(() => null)
+  if (res?.kind === 'pairing') {
     if (sync.pairing && value === sync.pairing.code) {
-      setSyncError('That is this computer\'s own code. Scan it with the other device instead.')
+      setCodeError('That is this computer\'s own code. Scan it with the other device instead.')
       return
     }
+    if (sync.direction !== 'send' && !await askSwitch('send')) return
     sync.target = value
     sync.sendEnded = false
-    $('ld-send-input').value = ''
+    clearCodeFields()
     setDirection('send')
     return
   }
-  if (/^hyper:\/\//i.test(value)) {
-    $('ld-receive-input').value = ''
+  if (res?.kind === 'transfer') {
+    if (sync.direction !== 'receive' && !await askSwitch('receive')) return
+    clearCodeFields()
+    sync.receiveStep = 2
+    sync.pairingTaken = sync.pairing?.code || ''
     setDirection('receive')
     receive(value)
     return
   }
-  setSyncError('That is not a PeerSky code or link.')
+  setCodeError(invalidCodeText())
+}
+
+// As it is typed: text that can no longer become a code or link says so at
+// once, and the rest waits for Enter.
+async function checkTyped (input) {
+  const value = input.value
+  const res = await api?.checkCode(value).catch(() => null)
+  if (input.value !== value) return
+  setCodeError(res?.kind === 'invalid' ? invalidCodeText() : '')
 }
 
 for (const input of [$('ld-receive-input'), $('ld-send-input')]) {
+  input.addEventListener('input', () => checkTyped(input))
   input.addEventListener('paste', () => setTimeout(() => takeCode(input.value), 0))
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') takeCode(input.value)
@@ -434,6 +616,7 @@ for (const input of [$('ld-receive-input'), $('ld-send-input')]) {
 }
 
 $('ld-paste').addEventListener('click', async () => {
+  toReceiveStepTwo()
   const res = await api.readCode().catch(() => null)
   if (!res?.text) {
     setSyncError(sync.direction === 'receive'
@@ -449,7 +632,10 @@ $('ld-send-target-clear').addEventListener('click', () => {
   renderSync()
 })
 
-$('ld-pairing-copy').addEventListener('click', () => copyFrom($('ld-pairing-copy'), sync.pairing?.code, 'Code copied'))
+// Copying the code is giving it to the other device: that step is done.
+$('ld-pairing-copy').addEventListener('click', async () => {
+  if (await copyFrom($('ld-pairing-copy'), sync.pairing?.code, 'Code copied')) toReceiveStepTwo()
+})
 $('ld-sending-copy').addEventListener('click', () => copyFrom($('ld-sending-copy'), sync.sending?.address, 'Link copied'))
 
 // The camera. A desktop's webcam is fiddly, so pasting is offered beside it.
@@ -468,6 +654,7 @@ $('ld-scanner-cancel').addEventListener('click', stopScanner)
 
 $('ld-scan').addEventListener('click', async () => {
   setSyncError('')
+  toReceiveStepTwo()
   if (!navigator.mediaDevices?.getUserMedia) {
     setSyncError('This computer has no camera PeerSky can use. Paste the code instead.')
     return
@@ -519,6 +706,10 @@ function stopWorking () {
   renderSync()
 }
 
+function joinList (parts) {
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]
+}
+
 function listPhoneSync ({ tabs, bookmarks, privateDrives, chatRooms, notes }) {
   const parts = []
   if (tabs) parts.push(plural(tabs, 'tab'))
@@ -527,7 +718,7 @@ function listPhoneSync ({ tabs, bookmarks, privateDrives, chatRooms, notes }) {
   if (chatRooms) parts.push(plural(chatRooms, 'PeerChat room'))
   if (notes) parts.push(plural(notes, 'P2PMD note'))
   if (parts.length === 0) return null
-  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]
+  return joinList(parts)
 }
 
 function describePhoneSync (res) {
@@ -609,9 +800,13 @@ $('ld-confirm-apply').addEventListener('click', async () => {
       askRestart()
       return
     }
-    $('ld-sync').close()
     const list = listPhoneSync(res.added || {})
-    showStatus(list ? `Added ${list} from your phone.` : 'Everything the phone sent was already here.', 'success')
+    sync.done = {
+      title: 'Added to this computer',
+      text: list ? `Added ${list} from your phone.` : 'Everything the phone sent was already here.'
+    }
+    showDone()
+    loadDevices().catch(() => {})
   } catch (error) {
     setSyncError(`The restore did not go through: ${error.message}`)
   } finally {
@@ -623,9 +818,10 @@ $('ld-confirm-apply').addEventListener('click', async () => {
 
 async function send ({ toFile = false } = {}) {
   if (!api || !sync.target) return
-  const includePrivate = $('ld-send-private').checked
+  const includePrivate = deviceTypeOf(sync.target) === 'mobile' || $('ld-send-private').checked
   setSyncError('')
   if (toFile) {
+    if (deviceTypeOf(sync.target) === 'mobile') return
     try {
       const res = await api.createIdentityTransfer(sync.target, includePrivate)
       if (res.canceled) return
@@ -638,7 +834,10 @@ async function send ({ toFile = false } = {}) {
     }
     return
   }
-  startWorking('Packing up your data')
+  sync.packing = true
+  $('ld-send-working-detail').textContent = ''
+  $('ld-send-working-bar').removeAttribute('value')
+  renderSync()
   try {
     const res = await api.uploadIdentityTransferHyper(sync.target, includePrivate)
     if (!res.success) throw new Error(res.error)
@@ -646,37 +845,101 @@ async function send ({ toFile = false } = {}) {
       address: res.address,
       code: res.verificationCode,
       expiresAt: res.manifest?.identityTransfer?.expiresAt || Date.now() + 10 * 60 * 1000,
-      toPhone: deviceTypeOf(sync.target) === 'mobile'
+      toPhone: deviceTypeOf(sync.target) === 'mobile',
+      saysTook: res.included?.saysTook === true,
+      included: res.included || {},
+      sent: 0
     }
     sync.target = ''
     $('ld-sending-qr').setAttribute('src', res.address)
+    // On both steps: the phone shows the code as soon as it has the send.
     $('ld-sending-code').textContent = res.verificationCode || ''
+    $('ld-sending-code-early').textContent = res.verificationCode || ''
     $('ld-sending-text').textContent = sync.sending.toPhone
       ? 'On the phone, under Receive here, tap Scan code and point it here.'
       : 'On the other computer, under Receive here, paste this link or scan it.'
     loadDevices().catch(() => {})
+    watchSending()
   } catch (error) {
     setSyncError(`Could not send: ${error.message}`)
   } finally {
-    stopWorking()
+    sync.packing = false
+    renderSync()
   }
 }
 
 $('ld-send-go').addEventListener('click', () => send())
 $('ld-send-file').addEventListener('click', () => send({ toFile: true }))
 
-$('ld-sending-stop').addEventListener('click', async () => {
+// What the done screen says went to the phone.
+function describeSent ({ included = {} }) {
+  const parts = ['your open pages', 'bookmarks']
+  if (included.chat) parts.push('PeerChat rooms')
+  if (included.notes) parts.push('recent notes')
+  return `It has ${joinList(parts)}. ` + (included.privateFiles
+    ? 'It can open your private files, and this computer can open the ones it adds.'
+    : 'Your private files stay on this computer.')
+}
+
+function showDone () {
+  $('ld-done-title').textContent = sync.done.title
+  $('ld-done-text').textContent = sync.done.text
+  renderSync()
+}
+
+// While a send is out: how much the other device has, and once a phone says
+// it took the send, the done screen. Nothing more goes out then.
+let sendingWatch = null
+
+function watchSending () {
+  clearInterval(sendingWatch)
+  sendingWatch = setInterval(async () => {
+    const current = sync.sending
+    if (!current) {
+      clearInterval(sendingWatch)
+      sendingWatch = null
+      return
+    }
+    const res = await api.sendStatus(current.address).catch(() => null)
+    if (sync.sending !== current || !res?.success) return
+    if (typeof res.sent === 'number' && res.sent > current.sent) current.sent = res.sent
+    if (res.took) {
+      sync.sending = null
+      sync.done = { title: 'Your phone is linked', text: describeSent(current) }
+      api.stopSending(current.address).catch(() => {})
+      loadDevices().catch(() => {})
+      showDone()
+      return
+    }
+    renderSync()
+  }, 1500)
+}
+
+function finishSending () {
   const current = sync.sending
   sync.sending = null
   renderSync()
-  if (current) await api.stopSending(current.address).catch(() => {})
+  if (current) api.stopSending(current.address).catch(() => {})
+}
+
+$('ld-sending-stop').addEventListener('click', finishSending)
+$('ld-sending-done').addEventListener('click', () => {
+  finishSending()
+  closeSync()
 })
+$('ld-done-close').addEventListener('click', closeSync)
 
 // Opening and closing
 
 $('ld-sync-open').addEventListener('click', () => {
   hideStatus()
   setSyncError('')
+  // A finished sync starts over.
+  if (sync.done) {
+    sync.done = null
+    sync.direction = 'receive'
+  }
+  if (!sync.sending && !sync.working && !sync.incoming) sync.receiveStep = codeStillTaken() ? 2 : 1
   if (!sync.pairing || Date.now() > sync.pairing.expiresAt) {
     $('ld-pairing-qr').hidden = true
     $('ld-pairing-loading').hidden = false
@@ -688,11 +951,12 @@ $('ld-sync-open').addEventListener('click', () => {
 })
 
 function closeSync () {
-  if (sync.working) return
+  if (sync.working || sync.packing) return
   stopScanner()
   // What came in and was not taken is dropped, so it is not kept decrypted.
   if (sync.incoming) api.discardRestore(sync.incoming.stageId).catch(() => {})
   sync.incoming = null
+  sync.done = null
   $('ld-sync').close()
 }
 
@@ -703,11 +967,16 @@ $('ld-sync').addEventListener('cancel', (event) => {
 })
 
 // Codes and links run out. A pairing code is replaced; a link that ran out
-// is said to have, as on the phone.
+// before the other device had all of it is said to have, as on the phone. One
+// the other device has all of is waited on for its code check.
 setInterval(() => {
   const now = Date.now()
-  if ($('ld-sync').open && sync.pairing && now > sync.pairing.expiresAt) loadPairing(true).catch(() => {})
-  if (sync.sending && now > sync.sending.expiresAt) {
+  // The new code shows under the first step again, for the other device.
+  if ($('ld-sync').open && sync.pairing && now > sync.pairing.expiresAt) {
+    sync.receiveStep = 1
+    loadPairing(true).catch(() => {})
+  }
+  if (sync.sending && now > sync.sending.expiresAt && sync.sending.sent < 1) {
     sync.sending = null
     sync.sendEnded = true
     sync.direction = 'send'
@@ -718,9 +987,8 @@ setInterval(() => {
 
 if (api && typeof api.onProgress === 'function') {
   api.onProgress((data) => {
-    const inDialog = sync.working
-    const bar = inDialog ? $('ld-sync-working-bar') : $('ld-progress-bar')
-    const label = inDialog ? $('ld-sync-working-detail') : $('ld-progress-label')
+    const bar = sync.working ? $('ld-sync-working-bar') : sync.packing ? $('ld-send-working-bar') : $('ld-progress-bar')
+    const label = sync.working ? $('ld-sync-working-detail') : sync.packing ? $('ld-send-working-detail') : $('ld-progress-label')
     if ((data.phase === 'create' || data.phase === 'restore') && data.totalBytes) {
       const pct = Math.min(100, Math.round((data.processedBytes / data.totalBytes) * 100))
       bar.value = pct

@@ -1,5 +1,17 @@
 import { connectionForPage } from '../../../utils.js'
 
+// What Clear site data says it clears. The apps a person added under
+// peersky://myapps keep their site data under one origin, so clearing it for
+// one clears it for all of them (sharedData from site-info-get). Kept in step
+// with src/pages/static/js/site-settings-page.js.
+const CLEAR_DETAIL = 'This will remove cookies, local storage, IndexedDB, cached data, and service workers for this origin. Permissions are not changed.'
+const CLEAR_DETAIL_SHARED = 'The apps you added keep their site data together, so this will remove cookies, local storage, IndexedDB, cached data, and service workers for all of them. Permissions are not changed.'
+
+export function clearDataText (info) {
+  if (info?.sharedData) return { title: 'Clear data from every app you added?', detail: CLEAR_DETAIL_SHARED }
+  return { title: `Clear data from ${info?.hostname || info?.origin}?`, detail: CLEAR_DETAIL }
+}
+
 export class SiteInfoPopup {
   constructor (ipc) {
     this.ipc = ipc
@@ -66,7 +78,7 @@ export class SiteInfoPopup {
         </div>
         <div class="site-info-clear-confirm" hidden>
           <p class="site-info-clear-title"></p>
-          <p class="site-info-clear-detail">This will remove cookies, local storage, IndexedDB, cached data, and service workers for this origin. Permissions are not changed.</p>
+          <p class="site-info-clear-detail">${CLEAR_DETAIL}</p>
           <div class="site-info-clear-buttons">
             <button type="button" class="site-info-clear-cancel">Cancel</button>
             <button type="button" class="site-info-clear-confirm-btn">Clear</button>
@@ -294,6 +306,7 @@ export class SiteInfoPopup {
     const actions = this.popup.querySelector('.site-info-data-actions')
     const confirm = this.popup.querySelector('.site-info-clear-confirm')
     const title = this.popup.querySelector('.site-info-clear-title')
+    const detail = this.popup.querySelector('.site-info-clear-detail')
     if (!section) return
 
     // Same origin constraint as clearStorageData / permission store.
@@ -310,9 +323,9 @@ export class SiteInfoPopup {
     if (this._confirmClear) {
       if (actions) actions.hidden = true
       if (confirm) confirm.hidden = false
-      if (title) {
-        title.textContent = `Clear data from ${info.hostname || info.origin}?`
-      }
+      const text = clearDataText(info)
+      if (title) title.textContent = text.title
+      if (detail) detail.textContent = text.detail
     } else {
       if (actions) actions.hidden = false
       if (confirm) confirm.hidden = true

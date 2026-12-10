@@ -1,6 +1,6 @@
 # PeerSky Privacy Policy
 
-Last updated: October 13, 2026
+Last updated: November 30, 2026
 
 PeerSky is a web and peer-to-peer browser for macOS, Windows and Linux. There
 are no accounts, no analytics and no servers of ours, so there is nowhere for us
@@ -18,19 +18,30 @@ It does not tell us who downloaded it.
 ## Data Stored on Your Computer
 
 PeerSky stores settings, open tabs, history, bookmarks, extension data, PeerChat
-chats and keys, and peer-to-peer data on your computer. None of it is sent to us.
+chats and keys, the AI models you download, your chats with AI (AI memory), the
+AI mesh's keys and the meshes you are in, and peer-to-peer data on your
+computer. None of it is sent to us.
+
+Your chats with AI, both what AI remembers and AI Chat's chats with their
+drafts, pictures and audio, are locked with your system's keychain (the
+Keychain on macOS, the user's protected storage on Windows, the keyring on
+Linux), so a copy of those files taken off your disk shows nothing. On Linux
+with no keyring running they are kept as files only your user account can
+read.
 
 PeerSky also keeps a log file on your computer to help find problems. It can
-include addresses you opened over IPFS, Hyper, ENS and BitTorrent. It stays on
-your computer unless you send it to someone yourself.
+include addresses you opened over IPFS, Hyper, ENS and BitTorrent, and the AI
+models PeerSky ran, but not what you asked them or what they answered. It stays
+on your computer unless you send it to someone yourself.
 
 Settings has two buttons for clearing data. Clear Cache, under Search, removes
 the browser cache, cookies and site storage. Reset P2P Data, under P2P data,
-removes PeerChat rooms, P2P app data, the ENS cache, torrent state, AI memory,
-and the IPFS and public Hyper data on your computer, and with them the key
-PeerChat and Hyper use on the network, so other people see a new device. It can
-also reset your IPFS peer identity. It keeps your private drives, and the files
-torrents saved in your Downloads folder.
+removes PeerChat rooms, P2P app data, the ENS cache, torrent state, AI memory
+and AI Chat's chats, the AI mesh's keys and the meshes your computer is in, and
+the IPFS and public Hyper data on your computer, and with them the key PeerChat
+and Hyper use on the network, so other people see a new device. It can also
+reset your IPFS peer identity. It keeps your private drives, the AI models you
+downloaded, and the files torrents saved in your Downloads folder.
 History is kept by the PeerSky History extension, and Delete All on its page
 removes it.
 
@@ -118,7 +129,8 @@ page. You can turn off Link previews in PeerChat's settings.
 ## Backups and Moving to Another Device
 
 A backup holds your tabs, bookmarks, PeerChat rooms, Hyper drives, and the keys
-that make them yours. It is always encrypted with a passphrase you choose, and
+that make them yours. Your chats with AI are not in it, and do not move to
+another device. It is always encrypted with a passphrase you choose, and
 goes wherever you save it. Anyone who has both the file and the passphrase can
 open it, so keep the passphrase to yourself. Nobody, including us, can recover
 a forgotten one.
@@ -134,15 +146,135 @@ stay encrypted, and nobody else can open them.
 
 ## AI
 
-AI is off until you turn it on in Settings. With a model on your computer, such
-as Ollama, prompts and replies stay on your computer. If you point PeerSky at a
-cloud service such as OpenRouter, they go to that service under its own policy.
+AI is on from the start. PeerSky's built-in engine runs the model on your
+computer, and while the AI mesh is off, what you ask and what it answers stay
+on your computer. Finding and downloading a model in Settings, AI / LLMs goes
+to Hugging Face, which sees what you search for, look at and download, and
+your IP address, also with a VPN or proxy extension on, since these requests
+come from PeerSky's AI engine and not from a tab. Settings also asks Hugging
+Face once, for each model you downloaded from it, whether that model has a
+file to read pictures.
+
+The AI mesh is on unless you turn it off, and it connects to no other device
+until you make or join a mesh. With it on, your prompts can run on
+your other devices in the mesh instead of this computer, and their prompts can
+run on yours: the device that runs a prompt reads it. If that device stops
+partway through an answer, the prompt and the answer so far go to another
+device with the same model, which finishes it. When a model is split across
+your devices, each of them also sees what the model makes of your prompt along
+the way. The devices in a mesh see each other's names, memory and graphics,
+free disk space and how fast the disk reads, AI models and IP addresses. Anyone who has your mesh's code
+can join it, and then their device can be given your prompts too, so share the
+code only with your own devices. Your devices find each other over the Hyper
+network and your local network, as described under Peer-to-Peer Networks. The
+nodes that help them meet see your IP address and a hashed topic, never the
+code. When two of your devices cannot reach each other directly, as on some
+mobile networks, they connect through a computer of yours in the same mesh
+that reaches both, and this computer does that for your devices too. It
+passes along what they send still encrypted and cannot read it, though it can
+tell when they talk and how much. Phones and strangers' devices never do
+this, and a model split across devices never runs this way.
+
+The public mesh is off too. With Use public devices when mine can't on, your
+prompts can run on strangers' computers, which read them, and nothing proves
+their answers are honest. A stranger's computer is used only when none of your
+own devices can run the prompt. A question that carries your files, pictures,
+notes or AI memory never goes to a stranger's computer: with a file or picture
+attached in AI Chat, with something AI memory kept, or asked in P2PMD or
+PeerPad, it runs on your own devices or not at all, and so does the rest of
+that chat in AI Chat, and PeerSky says so. With
+Run requests for others on, strangers'
+prompts run on your computer. You can set any device, yours or a stranger's,
+to Prefer or Never use; that choice stays on your computer and is never
+sent. On the public mesh, strangers see your IP
+address, the kind of computer you have, its memory and graphics, the AI models
+on it and your version of PeerSky, but not its name or anything about its
+disk. A stranger's prompt never makes your computer read a model from its
+disk.
+
+The local API lets other programs on your computer, such as a code editor, use
+PeerSky's AI, and what they ask goes where your prompts go. It answers only
+programs on your computer, and websites cannot use it. It asks for no key, so
+any program on your computer can use it, other accounts on a shared computer
+included. You can turn it off in Settings, AI / LLMs.
+
+Web search in AI Chat is on until you turn it off with the globe button. Your
+model first decides whether a question needs the web. Greetings and chats that
+need none stay on your computer. When one does, PeerSky sends DuckDuckGo the
+question and a few search words your model writes, and DuckDuckGo sees them
+and your IP address. PeerSky then opens the pages it finds from your computer,
+as a visit would, without your cookies, so those sites see your IP address
+too. A VPN or proxy extension covers the search and those pages the way it
+covers your tabs, so they see the VPN's address instead. Turn one on if you
+don't want DuckDuckGo and those sites to see your IP address. The rest of the
+chat and the answer stay with your model. With no model to answer, nothing is
+sent.
+
+With the globe off, a question that clearly needs the web, such as news,
+weather or prices, one about a place (where it is, the way there, what to do
+there), or one where you ask to search, turns web search on and is searched
+as above. AI Chat says so above the answer, and the globe stays on
+until you turn it off. Small talk, writing, translation, math and code never
+leave your computer.
+
+A link in your question, up to three, is opened from your computer the same
+way, without your cookies, and the answer comes from that page; nothing goes
+to DuckDuckGo for it. Only public web pages are opened, never this computer
+or your local network. A GitHub issue or pull request is read through
+GitHub's public API, with no account. When the answer runs on another of your
+devices, only the page's text goes along with your question.
+
+While web search is on, each source shows its site's icon, which PeerSky gets
+from DuckDuckGo's icon service. It asks only for sites DuckDuckGo already gave
+as results. A question about a place, such as "where is the Eiffel Tower?",
+gets a small map from OpenStreetMap: PeerSky sends the place's name to
+OpenStreetMap's Nominatim to find it, and fetches map pictures of the area
+around it, so OpenStreetMap sees the place, the area and your IP address, or
+the VPN's address when a VPN or proxy extension is on. These go without your
+cookies and name PeerSky as the app asking. Clicking the map opens DuckDuckGo
+Maps in a new tab. The map's pictures are kept with the chat on this computer,
+so opening the chat again asks OpenStreetMap for nothing.
+
+If you choose Another server, what you ask goes to that server: to Ollama on
+your computer, or to a cloud service such as OpenRouter under its own policy.
 An API key you enter is stored on your computer, encrypted with your system's
-keychain when one is available. Once AI is on, PeerSky's own apps can use it.
-Pages on `hyper://`, `ipfs://` and `ipns://`, local files, apps you added, and
-pages on localhost and agregore.mauve.moe have to ask you first, and you can
-change your answer in the site panel by the address bar. AI memory is off
-unless you turn it on, and stays on your computer.
+keychain when one is available.
+
+Once AI is on, PeerSky's own apps can use it. Pages on `hyper://`, `ipfs://`,
+`ipns://` and `hs://`, local files, apps you added, and pages on localhost and
+agregore.mauve.moe have to ask you first, and you can change your answer in the
+site panel by the address bar.
+
+AI memory is on from the start: PeerSky's AI apps keep your chats with AI on
+your computer, so you can come back to them. Turned off in Settings, AI /
+LLMs, it keeps no more, and Reset P2P Data deletes what it kept. Incognito
+windows keep none and see none of it.
+
+Share memory with my meshes is off until you turn it on, under AI memory.
+It works both ways. With it on and the AI mesh on, the devices in your
+meshes that have it on too can ask this computer what it remembers about a
+question, and get the few past prompts and answers that bear on it, and AI
+Chat here sends your question to them, so they can look, and uses what they
+send for the answer, saying which device it came from. Settings says which
+meshes and devices. Anyone you give one of those meshes' codes can join and
+ask too, and a stranger on the public mesh never can. Turned off, this
+computer shares nothing and asks no one, at once. What the other devices
+send is not kept; your question and the answer are kept as any chat is. An
+incognito window asks none of them.
+
+AI Chat makes pictures, writes down what you say and reads answers out loud on
+your computer, with models on your computer. With the AI mesh on, a picture
+this computer cannot make can be made on another of your own devices in the
+mesh, which reads what you asked for, never on a stranger's. Your voice is
+turned into text on your computer, and that text then goes where your prompts
+go. The microphone is used only while you use voice in AI Chat, after you
+allow it. The picture and voice models download only when you choose them in
+Settings, AI / LLMs: from Hugging Face, which sees which model you download
+and your IP address. These downloads go the way your tabs go, without cookies,
+so a VPN or proxy extension covers them. The pictures and audio AI Chat makes
+stay with the chat in AI Chat's own storage on this computer, never in AI
+memory or on your other devices; AI memory keeps only a line saying what was
+made. A chat started with the ghost button keeps none.
 
 ## Preinstalled Extensions
 
@@ -195,7 +327,10 @@ and we collect nothing from anyone.
 
 The peer-to-peer web has no moderator. In PeerChat groups, pictures are screened
 on the computer before they are sent, text is filtered for abuse and slurs, and
-adult domains are blocked in links. These checks run on the computer, and nothing
+adult domains are blocked in links. Each group's creator chooses which of these
+checks it keeps, and P2P Republic, the room everyone joins first, keeps every
+one of them on. In every chat, pictures that look explicit, violent or graphic
+arrive hidden behind a warning. These checks run on the computer, and nothing
 about them is sent to us. None of that replaces judgement about who you share a
 room key with.
 

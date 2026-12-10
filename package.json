@@ -1,6 +1,6 @@
 {
   "name": "peersky-browser",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "A minimal local-first p2p web browser: access, communicate, and publish offline.",
   "keywords": [
     "peersky",
@@ -22,11 +22,12 @@
     "test:launch-url": "mocha \"test/launch-url.test.js\" \"test/open-in-p2pmd.test.js\" --timeout 10000",
     "test:url-input": "mocha \"test/url-input.test.js\" --timeout 10000",
     "test:zoom": "mocha \"test/zoom.test.js\" --timeout 10000",
-    "test:tabs": "mocha \"test/tabs.test.js\" \"test/tab-groups.test.js\" \"test/tab-selection.test.js\" --timeout 10000",
+    "test:tabs": "mocha \"test/tabs.test.js\" \"test/tab-groups.test.js\" \"test/tab-selection.test.js\" \"test/tab-restore.test.js\" --timeout 10000",
     "test:settings": "mocha \"test/settings-broadcast.test.js\" \"test/tab-layout-default.test.js\" \"test/settings-p2p-data-lists.test.js\" --timeout 20000",
     "test:presence": "mocha \"test/peerchat-presence.test.js\" --timeout 10000",
-    "test:badges": "mocha \"test/p2p-app-badges.test.js\" \"test/tab-on-screen.test.js\" \"test/tab-shown.test.js\" --timeout 10000",
+    "test:badges": "mocha \"test/p2p-app-badges.test.js\" \"test/stat-display.test.js\" \"test/tab-on-screen.test.js\" \"test/tab-shown.test.js\" --timeout 10000",
     "test:about": "mocha \"test/about-pages.test.js\" --timeout 10000",
+    "test:browsing": "mocha \"test/devtools-dock.test.js\" \"test/error-page.test.js\" \"test/history-suggestions.test.js\" \"test/http-auth.test.js\" \"test/leave-site.test.js\" \"test/linux-keyring.test.js\" \"test/media-sound-notes.test.js\" \"test/mouse-buttons.test.js\" \"test/page-dialogs.test.js\" \"test/popups.test.js\" \"test/raw-text-page.test.js\" \"test/tab-shortcuts.test.js\" \"test/user-agent.test.js\" --timeout 20000 --exit",
     "test:integration": "mocha \"test/integration/**/*.test.js\" --timeout 300000",
     "test:p2pmd:gutter:e2e": "mocha \"test/integration/p2pmd-gutter-sync.e2e.test.js\" --timeout 300000 --exit",
     "test:load:p2pmd": "node ./test/load/p2pmd/run.mjs",
@@ -43,6 +44,8 @@
     "start": "electron .",
     "start:test-update": "cross-env PEERSKY_TEST_UPDATE=1 electron .",
     "postinstall": "git submodule update --init --recursive --remote --merge && node scripts/postinstall.js && patch-package",
+    "fetch:llama": "node scripts/fetch-llama.js",
+    "fetch:sd": "node src/llm/image/binaries.js",
     "build": "electron-builder build --publish never",
     "build:dmg": "electron-builder build --mac dmg zip --publish never",
     "build:mas": "electron-builder build --mac mas --publish never",
@@ -50,7 +53,7 @@
     "build-all": "electron-builder build -mwl",
     "lint": "standard",
     "lint:fix": "standard --fix",
-    "test:ci": "node test/run-tests.mjs backup p2p p2p:e2e extensions security llm updater perf launch-url url-input zoom tabs about presence badges"
+    "test:ci": "node test/run-tests.mjs backup p2p p2p:e2e extensions security llm updater perf launch-url url-input zoom tabs about presence badges settings browsing"
   },
   "build": {
     "npmRebuild": true,
@@ -68,10 +71,17 @@
       "node_modules/**/*",
       "package.json",
       ".gitmodules",
+      "README.md",
+      "PRIVACY.md",
+      "docs/*.md",
       "pages/**/*",
       "public/*",
       "src/**/*",
-      "src/*"
+      "src/*",
+      "!node_modules/@fugood/node-whisper-*-cuda/**",
+      "!node_modules/@fugood/node-whisper-*-vulkan/**",
+      "!node_modules/@fugood/node-whisper-wasm/**",
+      "!node_modules/@fugood/whisper.node/{src,whisper.cpp}/**"
     ],
     "asarUnpack": [
       "src/**",
@@ -140,7 +150,39 @@
           ]
         }
       ],
-      "icon": "./public/icon.icns"
+      "icon": "./public/icon.icns",
+      "extraResources": [
+        {
+          "from": "vendor/llama/darwin-${arch}",
+          "to": "llama"
+        },
+        {
+          "from": "vendor/sd/darwin-${arch}",
+          "to": "sd"
+        },
+        {
+          "from": "assets/voice",
+          "to": "voice"
+        }
+      ]
+    },
+    "dmg": {
+      "background": "buildResources/dmg-background.png",
+      "iconSize": 128,
+      "iconTextSize": 13,
+      "contents": [
+        {
+          "x": 200,
+          "y": 92,
+          "type": "file"
+        },
+        {
+          "x": 550,
+          "y": 92,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
     },
     "mas": {
       "hardenedRuntime": false,
@@ -166,6 +208,18 @@
         {
           "from": "buildResources/p2pmd.ico",
           "to": "p2pmd.ico"
+        },
+        {
+          "from": "vendor/llama/win32-${arch}",
+          "to": "llama"
+        },
+        {
+          "from": "vendor/sd/win32-${arch}",
+          "to": "sd"
+        },
+        {
+          "from": "assets/voice",
+          "to": "voice"
         }
       ]
     },
@@ -187,6 +241,20 @@
       "mimeTypes": [
         "text/plain",
         "text/markdown"
+      ],
+      "extraResources": [
+        {
+          "from": "vendor/llama/linux-${arch}",
+          "to": "llama"
+        },
+        {
+          "from": "vendor/sd/linux-${arch}",
+          "to": "sd"
+        },
+        {
+          "from": "assets/voice",
+          "to": "voice"
+        }
       ]
     },
     "deb": {
@@ -201,7 +269,8 @@
         "libuuid1",
         "libsecret-1-0",
         "libgbm1",
-        "libasound2t64 | libasound2"
+        "libasound2t64 | libasound2",
+        "libgomp1"
       ],
       "fpm": [
         "buildResources/linux/peersky-browser-p2pmd.desktop=/usr/share/applications/peersky-browser-p2pmd.desktop",
@@ -272,6 +341,7 @@
   "dependencies": {
     "@chainsafe/libp2p-noise": "^17.0.0",
     "@chainsafe/libp2p-yamux": "^8.0.1",
+    "@fugood/whisper.node": "1.1.3",
     "@helia/dnslink": "^2.0.2",
     "@helia/ipns": "^10.1.0",
     "@helia/unixfs": "^8.0.5",
@@ -282,11 +352,15 @@
     "@libp2p/mplex": "^12.0.30",
     "@libp2p/tls": "^3.1.9",
     "@p2plabs/hyperdht-mdns": "^2.0.1",
+    "@p2plabs/peer-llm": "^1.0.0",
     "@p2plabs/peersky-chrome-extensions": "^2.0.1",
+    "@serialport/bindings-cpp": "13.0.1",
+    "@serialport/stream": "13.0.0",
     "archiver": "^7.0.1",
     "b4a": "^1.6.7",
     "blockstore-level": "^4.0.1",
     "chromium-net-errors": "^13.0.0",
+    "classic-level": "3.0.0",
     "content-hash": "^2.5.2",
     "datastore-level": "^13.0.1",
     "electron-chrome-web-store": "^0.13.0",
@@ -306,6 +380,7 @@
     "multiformats": "^14.0.5",
     "parse-torrent": "^11.0.19",
     "scoped-fs": "^1.4.1",
+    "sherpa-onnx-node": "2.0.1",
     "tldts": "^7.4.19",
     "undici": "^8.9.0",
     "unzipper": "^0.12.5",
@@ -316,11 +391,15 @@
   },
   "overrides": {
     "bare-dgram": "1.0.1",
+    "cross-spawn": "^7.1.0",
     "electron-chrome-web-store": {
       "adm-zip": "^0.6.1"
     },
     "viem": {
       "ws": "^8.22.0"
+    },
+    "@p2plabs/peer-llm": {
+      "udx-native": "^1.22.2"
     }
   },
   "devDependencies": {

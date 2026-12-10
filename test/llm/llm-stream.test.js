@@ -42,7 +42,7 @@ function ollamaStub (onChat) {
 }
 
 async function loadLLM (origin) {
-  return esmock.strict('../../src/llm.js', {
+  return esmock.strict('../../src/llm/index.js', {
     electron: {
       ipcMain: { handle () {} },
       dialog: { showMessageBox: async () => ({ response: 1 }) },
@@ -56,7 +56,7 @@ async function loadLLM (origin) {
         }
       }
     },
-    '../../src/llm-access.js': { mayUseLLM: async () => true }
+    '../../src/llm/access.js': { mayUseLLM: async () => true }
   })
 }
 
@@ -74,6 +74,49 @@ describe('LLM streaming over the undici agent', function () {
   afterEach(async function () {
     if (ctx) await ctx.close()
     ctx = null
+  })
+
+  // A server that writes one word, then holds the answer open, and says
+  // when the connection to it closes.
+  function holdingServer () {
+    let closed
+    const gone = new Promise((resolve) => { closed = resolve })
+    const handler = ollamaStub(async (body, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write(delta('first'))
+      res.on('close', closed)
+    })
+    return { handler, gone }
+  }
+
+  const within = (promise, ms) => Promise.race([
+    promise.then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), ms))
+  ])
+
+  it('lets go of the server when the reader stops early, so the server stops writing', async function () {
+    const { handler, gone } = holdingServer()
+    ctx = await startServer(handler)
+    const llm = await loadLLM(ctx.origin)
+    const iterator = llm.chatStream({ messages })
+    expect((await iterator.next()).value.content).to.equal('first')
+    // What a for await loop does when it breaks off.
+    await iterator.return()
+    expect(await within(gone, 2000)).to.equal(true)
+  })
+
+  it('ends the request at once on Stop, while it waits for the next word', async function () {
+    const { handler, gone } = holdingServer()
+    ctx = await startServer(handler)
+    const llm = await loadLLM(ctx.origin)
+    const controller = new AbortController()
+    const iterator = llm.chatStream({ messages }, controller.signal)
+    expect((await iterator.next()).value.content).to.equal('first')
+    const waiting = iterator.next()
+    controller.abort()
+    const outcome = await waiting.then(() => 'done', (err) => err.name)
+    expect(outcome).to.equal('AbortError')
+    expect(await within(gone, 2000)).to.equal(true)
   })
 
   it('yields deltas from a server-sent event stream', async function () {

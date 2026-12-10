@@ -29,6 +29,10 @@ class PeerBar extends HTMLElement {
     if (window.electronAPI?.onPinnedAppsChanged) {
       window.electronAPI.onPinnedAppsChanged(() => this.build())
     }
+    // AI turned off or on in Settings: AI Chat leaves the bar or comes back
+    // (p2p-list.js).
+    this._onAiChange = () => this.build()
+    document.addEventListener('peersky-ai-change', this._onAiChange)
 
     // The counts are read while the page is in view, and again as soon as it
     // is back, so they are right the moment the person looks.
@@ -45,6 +49,7 @@ class PeerBar extends HTMLElement {
   disconnectedCallback () {
     clearInterval(this._badgeTimer)
     document.removeEventListener('visibilitychange', this._onVisible)
+    document.removeEventListener('peersky-ai-change', this._onAiChange)
   }
 
   async refreshBadges () {
@@ -97,7 +102,8 @@ class PeerBar extends HTMLElement {
   }
 
   async build () {
-    if (this._building) return
+    // Asked again while it builds, as when AI goes off then: once more after.
+    if (this._building) { this._buildAgain = true; return }
     this._building = true
     try {
       await this.fetchApps()
@@ -144,6 +150,10 @@ class PeerBar extends HTMLElement {
       this.showBadges()
     } finally {
       this._building = false
+      if (this._buildAgain) {
+        this._buildAgain = false
+        this.build()
+      }
     }
   }
 }

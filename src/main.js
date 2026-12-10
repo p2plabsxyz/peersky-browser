@@ -11,11 +11,14 @@ import { createHandler as createHyperHandler, warmupHyper, suspendHyper, getPeer
 import { createHandler as createHSHandler, MAX_DOCUMENT_SIZE } from './protocols/hs-handler.js'
 import { createHandler as createWeb3Handler } from './protocols/web3-handler.js'
 import { createHandler as createFileHandler } from './protocols/file-handler.js'
+import { downloadFileUrl } from './download-file-url.js'
 import { attachTrackpadZoom, handlePinchZoom } from './trackpad-zoom.js'
 import { setupTabDialogs } from './tab-dialogs.js'
+import { setupSerialPorts } from './serial-ports.js'
 import { setupHttpAuth, noteSignInChallenge } from './http-auth.js'
 import { setupPageDialogs } from './page-dialogs.js'
-import { reservedTabShortcut, tabBarCall } from './tab-shortcuts.js'
+import { appMenuShortcut, reservedTabShortcut, tabBarCall } from './tab-shortcuts.js'
+import { RecentlyClosed } from './recently-closed.js'
 import { followHistoryRedirect } from './history-address.js'
 import { stepTabHistory } from './history-nav.js'
 import { watchLeaving, registerTabClosing } from './leave-site.js'
@@ -32,6 +35,7 @@ import { restoreSavedProxy, logInToProxy } from './extensions/services/proxy-set
 import { chromeLikeUserAgent } from './user-agent.js'
 import { ipfsOptions, hyperOptions } from './protocols/config.js'
 import { gateRequest, stampVetted, requireVetted, frameUrlOf } from './protocols/request-gate.js'
+import { privateWindowHandlers } from './protocols/hyper-uploads.js'
 import { createMenuTemplate } from './actions.js'
 import WindowManager from './window-manager.js'
 import settingsManager, { runPendingP2PReset } from './settings-manager.js'
@@ -39,8 +43,18 @@ import p2pAppRegistry from './p2p-app-registry.js'
 import { setWindowManager } from './context-menu.js'
 import { registerNavigationRestore } from './navigation-restore.js'
 import { isBuiltInSearchEngine } from './search-engine.js'
-import './llm.js'
-import './llm-memory.js'
+import { configureWebSearch } from './llm/index.js'
+import { readAddresses } from './llm/read-address.js'
+import { setupAiImageIpc, shutdownAiImages } from './llm/image/ipc.js'
+import { setupVoiceIpc } from './llm/voice/ipc.js'
+import { shutdownVoice } from './llm/voice/index.js'
+import './llm/memory.js'
+import { aiChatStore } from './llm/chat-store-ipc.js'
+import { setupAgentsIpc } from './llm/agents/ipc.js'
+import { setupFolderIpc } from './llm/folder/ipc.js'
+import { setupHomeAskIpc } from './llm/home-ask.js'
+import { setupSiteIpc } from './llm/site-server.js'
+import { upgradeBeforeReady, importOldChats } from './llm/ai-chat-upgrade.js'
 import { setupAutoUpdater, checkForUpdatesNow } from './auto-updater.js'
 import { urlFromArgv, queueLaunchUrl, startDeliveringLaunchUrls } from './launch-url.js'
 import { OPEN_IN_P2PMD_FLAG, filesFromArgv, readFileForNote, keepOpenedFile, p2pmdPageForOpenedFile } from './open-in-p2pmd.js'
@@ -54,6 +68,8 @@ import { setupIncognitoPermissionHandler, setupPermissionHandler, requestSitePer
 import { setupSiteInfoIpc } from './site-info-ipc.js'
 import { setErrorPageKey } from './utils.js'
 import { startPeerChatPresence } from './peerchat-presence.js'
+import { setupAiMeshIpc, warmupAiMesh, shutdownAiMesh } from './llm/mesh.js'
+import { applyStatDisplaySettings, setStatDownloads, setupStatDisplayIpc, stopStatDisplay } from './stat-display/index.js'
 import { setupDevToolsDock } from './devtools-dock.js'
 import { setupP2pmdPdfExportIpc } from './pages/p2p/p2pmd/pdf-export-ipc.js'
 import { setupBackupIpc } from './backup/ipc.js'
@@ -139,6 +155,7 @@ const MAGNET_PROTOCOL = {
 }
 
 let windowManager = null
+let recentlyClosed = null
 
 const trustedUIWebContents = new Set()
 
@@ -160,6 +177,15 @@ setupPageDialogs()
 app.on('web-contents-created', (event, wc) => {
   const wcId = wc.id
   attachTrackpadZoom(wc)
+  // A window's own page, the tab strip and the address bar: the app menu's
+  // keys on Windows and Linux. A tab's page is handled on its own.
+  if (wc.getType() === 'window') {
+    wc.on('before-input-event', (event, input) => {
+      if (!appMenuShortcut(input) || !windowManager?.findWindowBySenderId(wc.id)) return
+      event.preventDefault()
+      showAppMenu(BrowserWindow.fromWebContents(wc))
+    })
+  }
   if (wc.getType() === 'webview') {
     followHistoryRedirect(wc)
     darkenRawTextPages(wc)
@@ -198,12 +224,54 @@ function attachWebviewTabShortcutNav (wc) {
   }
 
   wc.on('before-input-event', (event, input) => {
+    if (appMenuShortcut(input)) {
+      event.preventDefault()
+      showAppMenu(BrowserWindow.fromWebContents(wc))
+      return
+    }
     const shortcut = reservedTabShortcut(input)
     if (!shortcut) return
     event.preventDefault()
     runOnShell(tabBarCall(shortcut.method, ...shortcut.args))
   })
 }
+
+// The app menu, rebuilt when what it shows changes: the History menu lists the
+// tabs closed in the window in front, and the windows closed
+// (recently-closed.js). Changes come in bursts, so one rebuild covers each.
+let menuRefreshTimer = null
+function refreshAppMenu () {
+  clearTimeout(menuRefreshTimer)
+  menuRefreshTimer = null
+  if (!windowManager) return
+  Menu.setApplicationMenu(Menu.buildFromTemplate(createMenuTemplate(windowManager, recentlyClosed)))
+}
+function refreshAppMenuSoon () {
+  if (menuRefreshTimer) return
+  menuRefreshTimer = setTimeout(refreshAppMenu, 50)
+}
+
+/**
+ * Windows and Linux: a PeerSky window has no menu bar, so the app menu opens
+ * from the PeerSky button at its top left (pages/titlebar.js), or with F10,
+ * Alt+F or Alt+E, as Chrome's does there. point is where in the window, or the
+ * button's place when it is not given.
+ */
+function showAppMenu (win, point = null) {
+  if (process.platform === 'darwin' || !win || win.isDestroyed()) return
+  if (!windowManager?.findWindowBySenderId(win.webContents.id)) return
+  const [width, height] = win.getContentSize()
+  const inside = (value, limit) => Math.round(Math.min(Math.max(Number(value) || 0, 0), Math.max(limit - 1, 0)))
+  const at = point && Number.isFinite(point.x) && Number.isFinite(point.y) ? point : { x: 0, y: 38 }
+  Menu.buildFromTemplate(createMenuTemplate(windowManager, recentlyClosed))
+    .popup({ window: win, x: inside(at.x, width), y: inside(at.y, height) })
+}
+
+// The PeerSky button asks, from a window's own page only.
+ipcMain.on('show-app-menu', (event, point) => {
+  if (event.sender.getType() !== 'window') return
+  showAppMenu(BrowserWindow.fromWebContents(event.sender), point)
+})
 
 // A page is a process of its own, so the window's tabs never see a pointer
 // that goes from a tab straight into it: the tab's card came up over the page
@@ -277,6 +345,14 @@ if (!isPrimaryInstance) {
   console.log('[launch] another Peersky instance owns this profile; forwarding and quitting')
   app.exit(0)
 }
+
+// AI Chat's chats from before it had its own store, in its page's storage:
+// read at the first start of this version, wiped from those files at the
+// next. Both before Chromium opens that folder, which it does for the first
+// page (ai-chat-upgrade.js).
+const oldAiChats = isPrimaryInstance
+  ? upgradeBeforeReady(app.getPath('userData'), { log: (line) => log.info(`[startup] ${line}`) })
+  : null
 
 // One message at a time, however many files were picked.
 let fileNotice = Promise.resolve()
@@ -405,6 +481,14 @@ app.whenReady().then(async () => {
   if (!isPrimaryInstance) return
   const bootStartedAt = Date.now()
   windowManager = new WindowManager()
+  recentlyClosed = new RecentlyClosed({ windowManager, onChange: refreshAppMenuSoon })
+  recentlyClosed.setup()
+  windowManager.onWindowClosed = (window) => recentlyClosed.windowClosed(window)
+  // The History menu lists the tabs closed in the window in front.
+  app.on('browser-window-focus', (_event, win) => {
+    recentlyClosed.windowFocused(win)
+    refreshAppMenuSoon()
+  })
 
   // Set the WindowManager instance in context-menu.js
   setWindowManager(windowManager)
@@ -419,7 +503,7 @@ app.whenReady().then(async () => {
 
   // A Reset P2P Data asked for before the restart, while nothing holds the
   // stores open yet.
-  await runPendingP2PReset().catch((error) => log.error('[startup] P2P reset failed:', error?.message || error))
+  const resetNow = await runPendingP2PReset().catch((error) => log.error('[startup] P2P reset failed:', error?.message || error))
 
   // Get consistent session for protocols and extensions
   const userSession = getBrowserSession()
@@ -432,9 +516,15 @@ app.whenReady().then(async () => {
   // browser that must be able to update itself to a build where they work.
   // The private drive key and the names of private files, locked with the
   // system's safe storage before anything reads them (sealed-file.js).
-  await sealFilesAtRest(app.getPath('userData'), [PRIVATE_DRIVE_KEY_FILE, PRIVATE_HYPERDRIVE_REGISTRY_FILE, DEVICE_SYNC_FILE])
+  // What AI remembers (llm.json) and the key to AI Chat's chats too.
+  await sealFilesAtRest(app.getPath('userData'), [PRIVATE_DRIVE_KEY_FILE, PRIVATE_HYPERDRIVE_REGISTRY_FILE, DEVICE_SYNC_FILE, 'llm.json', 'ai-chat/key.json', 'ai-chat/agents/key.json'])
     .then((sealed) => { if (sealed.length) log.info('[startup] locked with safe storage:', sealed.join(', ')) })
     .catch((error) => log.warn('[startup] could not lock private files:', error?.message || error))
+  // AI Chat's old chats, read before the app was ready, go into its store
+  // before any page can ask for them; after a Reset P2P Data they are only
+  // wiped.
+  await importOldChats(app.getPath('userData'), resetNow === true && oldAiChats ? {} : oldAiChats, aiChatStore(), { log: (line) => log.info(`[startup] ${line}`) })
+    .catch((error) => log.warn('[startup] could not move AI Chat\'s old chats:', error?.message || error))
 
   // Electron fell back to its built-in password on this Linux desktop: if the
   // keyring is open, it is used from the next start (linux-keyring.js). Asked
@@ -455,6 +545,7 @@ app.whenReady().then(async () => {
     ['settings', settingsManager.loadSettings()],
     ['permission handler', setupPermissionHandler(userSession)]
   ]
+  setupSerialPorts(userSession)
   const startupResults = await Promise.allSettled(startupTasks.map(([, task]) => task))
   startupResults.forEach((result, index) => {
     if (result.status === 'rejected') {
@@ -486,6 +577,12 @@ app.whenReady().then(async () => {
   setTorrentProxyCredentials((proxy, info) =>
     extensionProxyCredentials(extensionManager.electronChromeExtensions?.api?.webRequest, proxy, info))
   setProxyLogin(logInToVpnProxy)
+  // AI Chat's web search goes the way pages go, through a VPN extension's
+  // proxy, and logs in to it the same way.
+  configureWebSearch({ session: userSession, logIn: logInToVpnProxy, track: readAddresses })
+  // Picture and voice model downloads go the same way.
+  setupAiImageIpc({ session: userSession, logIn: logInToVpnProxy })
+  setupVoiceIpc({ session: userSession, logIn: logInToVpnProxy })
 
   // Resolves once extensions have loaded, for logging in to a VPN's proxy.
   let markExtensionsLoaded
@@ -529,15 +626,26 @@ app.whenReady().then(async () => {
   await restoreSavedProxy(userSession, app.getPath('userData'))
     .then((saved) => saved && extensionProxy.check())
     .catch((error) => log.warn('[startup] could not restore the VPN extension\'s proxy:', error?.message || error))
-  setupBackupIpc({ getTabs: () => windowManager.getTabs() })
+  setupBackupIpc({ getTabs: () => windowManager.getTabs(), saveTabs: () => windowManager.saveOpened(true) })
   setupDeviceSyncIpc()
   setupHyperdriveViewsIpc()
   // The counts on the apps in the home page's bar.
   setupAppBadgesIpc({ userDataDir: app.getPath('userData'), peerChatRooms: getPeerChatRooms })
+  // The Peer Stat Display's page, and Settings listing displays for it.
+  setupStatDisplayIpc()
   setupSiteInfoIpc(userSession)
   setupDevToolsDock()
   // People in a PeerChat room see a yellow dot while you are away.
   startPeerChatPresence()
+  setupAiMeshIpc()
+  // AI Chat's agents, for AI Chat alone (src/llm/agents/ipc.js).
+  setupAgentsIpc()
+  // A folder AI Chat may work in, for one chat (src/llm/folder/ipc.js).
+  setupFolderIpc()
+  // A question from the home page's Local AI bar, for AI Chat in that tab.
+  setupHomeAskIpc()
+  // Open in new window for a site AI Chat made, in a window like the chat's.
+  setupSiteIpc({ openWindow: (url, owner) => windowManager?.open({ url, newWindow: true, incognito: isIncognitoContents(owner) }) })
 
   userSession.on('will-download', handleDownload({ incognito: false }))
   incognitoReady = setupIncognitoSession().catch((error) => log.error('[startup] incognito session failed:', error?.stack || error))
@@ -612,12 +720,15 @@ app.whenReady().then(async () => {
   // An incognito window's pages run in a session that lives in memory. It
   // gets the same protocol handlers and request gate as the normal one, and
   // no extensions, so nothing done there is kept or seen by them. Downloads
-  // still land in the downloads folder, but no record of them is kept.
+  // still land in the downloads folder, but no record of them is kept. Its
+  // handlers mark each request a private window's, so the Peer Stat Display
+  // never names what it uploads.
   async function setupIncognitoSession () {
     const incognito = getIncognitoSession()
-    registerProtocolHandlers(incognito.protocol, await protocolHandlers)
+    registerProtocolHandlers(incognito.protocol, privateWindowHandlers(await protocolHandlers))
     installRequestGate(incognito, { incognito: true })
     setupIncognitoPermissionHandler(incognito)
+    setupSerialPorts(incognito)
     incognito.on('will-download', handleDownload({ incognito: true }))
   }
 
@@ -635,6 +746,9 @@ app.whenReady().then(async () => {
       webPreferences.nodeIntegration = false
       webPreferences.contextIsolation = true
       webPreferences.sandbox = true
+      // A page that names no character set is read as UTF-8, as nearly every
+      // page is today, not as Latin-1.
+      webPreferences.defaultEncoding = 'UTF-8'
     })
   })
 
@@ -677,10 +791,15 @@ app.whenReady().then(async () => {
   // waiting for the user to finish.
   startDeliveringLaunchUrls(openLaunchUrl)
 
+  // The Peer Stat Display, when Settings has it on (src/stat-display/),
+  // after the first window so that window stays the app's first.
+  setStatDownloads(() => [...activeDownloadItems.values()]
+    .filter((item) => !item.incognito && item.getState() === 'progressing')
+    .map((item) => ({ name: item.getFilename(), received: item.getReceivedBytes(), total: item.getTotalBytes(), paused: item.isPaused() })))
+  applyStatDisplaySettings()
+
   // Register shortcuts from menu template (NOTE: all these shortcuts works on a window only if a window is in focus)
-  const menuTemplate = createMenuTemplate(windowManager)
-  const menu = Menu.buildFromTemplate(menuTemplate)
-  Menu.setApplicationMenu(menu)
+  refreshAppMenu()
 
   // Add diagnostics to main window after creation
   const mainWindow = windowManager.all[0]
@@ -868,6 +987,34 @@ app.on('before-quit', async (event) => {
     log.error('Error shutting down BitTorrent:', error)
   }
 
+  // The board's light goes off, and a monitor's window closes.
+  try {
+    await withTimeout(stopStatDisplay(), 1000, 'Peer Stat Display stop')
+  } catch (error) {
+    log.error('Error stopping the Peer Stat Display:', error)
+  }
+
+  // The AI mesh worker stops its llama.cpp processes on the way out. It also
+  // stops by itself if this process dies first, when the IPC channel closes.
+  try {
+    await withTimeout(shutdownAiMesh(), budgeted(SHUTDOWN_TIMEOUT_MS, 2500), 'AI mesh shutdown')
+  } catch (error) {
+    log.error('Error shutting down the AI mesh:', error)
+  }
+
+  // A picture being made stops; picture downloads keep what they have and
+  // carry on next time. The voice worker stops, and voice downloads go.
+  try {
+    await withTimeout(shutdownAiImages(), budgeted(SHUTDOWN_TIMEOUT_MS, 1000), 'AI pictures shutdown')
+  } catch (error) {
+    log.error('Error shutting down AI pictures:', error)
+  }
+  try {
+    await withTimeout(shutdownVoice(), budgeted(SHUTDOWN_TIMEOUT_MS, 1500), 'voice shutdown')
+  } catch (error) {
+    log.error('Error shutting down voice:', error)
+  }
+
   // Shutdown extension system
   try {
     await withTimeout(extensionManager.shutdown(), budgeted(SHUTDOWN_TIMEOUT_MS, 1000), 'Extension shutdown')
@@ -994,7 +1141,8 @@ function warmP2PBackends () {
   for (const [label, warm] of [
     ['IPFS', warmupIPFS],
     ['Hyper', warmupHyper],
-    ['BitTorrent', warmupBittorrent]
+    ['BitTorrent', warmupBittorrent],
+    ['AI mesh', warmupAiMesh]
   ]) {
     Promise.resolve()
       .then(warm)
@@ -1113,13 +1261,17 @@ function installExtensionWebRequestBridge (session) {
     { urls: ['<all_urls>'] },
     async (details, callback) => {
       const url = details?.url || ''
+      // An AI web read's mark comes off here, before anything is sent
+      // (src/llm/read-address.js): the headers go back changed even when
+      // nothing else changes them.
+      const read = readAddresses.take(details)
       const stamped = stampVetted(details)
       if (stamped) {
         callback({ requestHeaders: stamped }) // eslint-disable-line n/no-callback-literal
         return
       }
       if (!shouldForwardToExtensions(url)) {
-        callback({}) // eslint-disable-line n/no-callback-literal
+        callback(read ? { requestHeaders: details.requestHeaders } : {}) // eslint-disable-line n/no-callback-literal
         return
       }
 
@@ -1136,7 +1288,7 @@ function installExtensionWebRequestBridge (session) {
         )
       }
 
-      callback(result)
+      callback(read && !result?.requestHeaders ? { ...result, requestHeaders: details.requestHeaders } : result)
     }
   )
 
@@ -1181,6 +1333,8 @@ function installExtensionWebRequestBridge (session) {
   )
 
   session.webRequest.onBeforeRedirect({ urls: ['<all_urls>'] }, async (details) => {
+    // Where an AI web read's redirect came from (src/llm/read-address.js).
+    readAddresses.note(details)
     const url = details?.url || ''
     if (!shouldForwardToExtensions(url)) {
       return
@@ -1193,6 +1347,8 @@ function installExtensionWebRequestBridge (session) {
   })
 
   session.webRequest.onResponseStarted({ urls: ['<all_urls>'] }, async (details) => {
+    // Where an AI web read's answer came from, said before the read gets it.
+    readAddresses.note(details)
     const url = details?.url || ''
     if (!shouldForwardToExtensions(url)) {
       return
@@ -1210,6 +1366,7 @@ function installExtensionWebRequestBridge (session) {
   })
 
   session.webRequest.onCompleted({ urls: ['<all_urls>'] }, async (details) => {
+    readAddresses.done(details)
     const url = details?.url || ''
     if (!shouldForwardToExtensions(url)) {
       return
@@ -1222,6 +1379,7 @@ function installExtensionWebRequestBridge (session) {
   })
 
   session.webRequest.onErrorOccurred({ urls: ['<all_urls>'] }, async (details) => {
+    readAddresses.done(details)
     const url = details?.url || ''
     if (!shouldForwardToExtensions(url)) {
       return
@@ -1237,6 +1395,9 @@ function installExtensionWebRequestBridge (session) {
       )
     }
   })
+  // The hooks above take an AI web read's mark off and say where its answer
+  // came from: reads on this session may be marked from here on.
+  readAddresses.arm(session)
 }
 
 app.on('window-all-closed', () => {
@@ -1316,19 +1477,24 @@ ipcMain.on('window-control', (_event, command) => {
   }
 })
 
-// IPC handler for opening a download in a new tab, from the downloads page
-ipcMain.on('open-url-in-tab', (event, fileUrl) => {
-  // The downloads page alone opens a local file in a tab this way.
+// Opens a download in a new tab, from the downloads page. The page names the
+// download by its id; the address is made here, from the saved path in the
+// history (download-file-url.js), so the page opens nothing else.
+ipcMain.on('open-download', async (event, id) => {
   let sender = null
   try { sender = new URL(event.senderFrame?.url || '') } catch {}
   if (sender?.protocol !== 'peersky:' || sender.hostname !== 'downloads') {
-    log.warn('[IPC] open-url-in-tab blocked a page other than the downloads page')
+    log.warn('[IPC] open-download blocked a page other than the downloads page')
     return
   }
 
-  // Security: only allow file:// URLs
-  if (typeof fileUrl !== 'string' || !fileUrl.startsWith('file://')) {
-    log.warn('[IPC] open-url-in-tab blocked non-file URL:', fileUrl)
+  let downloads = []
+  try {
+    downloads = JSON.parse(await fs.readFile(DOWNLOADS_FILE, 'utf-8'))
+  } catch {}
+  const fileUrl = downloadFileUrl(downloads, id)
+  if (!fileUrl) {
+    log.warn('[IPC] open-download found no download with that id')
     return
   }
 

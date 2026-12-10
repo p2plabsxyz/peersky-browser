@@ -324,6 +324,17 @@ describe('page dialogs in the window', function () {
     expect(page).to.contain('dialog.focusTarget.select()')
   })
 
+  it('ask whether a site may use AI over its tab, with Block ready for Enter', function () {
+    expect(page).to.contain("'site-permission': sitePermission")
+    const dialog = page.slice(page.indexOf('function sitePermission ('), page.indexOf('// Chrome\'s: the site that asked, the ports'))
+    expect(dialog).to.contain("form.append(make('p', 'tab-dialog-origin', dialog.origin))")
+    expect(dialog).to.contain("element.addEventListener('click', () => done({ choice }))")
+    // Escape and Enter never allow.
+    expect(dialog).to.contain('keys(form, () => done(null))')
+    expect(dialog).to.contain('dialog.focusTarget = choices[choices.length - 1] || null')
+    expect(dialog).to.contain("form.addEventListener('submit', (event) => event.preventDefault())")
+  })
+
   it('answer a tab not on screen at once, but for an alert, which waits for the tab', function () {
     const add = page.slice(page.indexOf('  function add (dialog) {'), page.indexOf('  // Main took this one down'))
     expect(add).to.contain("if (dialog.kind !== 'alert') return send(dialog, { background: true })")

@@ -115,11 +115,15 @@ describe('the shortcuts in a tab and in the menu', function () {
   })
 
   it("take a tab's reserved keys before its page has them", function () {
-    const handler = main.slice(main.indexOf("  wc.on('before-input-event', (event, input) => {"), main.indexOf('// A page is a process of its own'))
+    const handler = main.slice(main.indexOf('function attachWebviewTabShortcutNav'), main.indexOf('// The app menu, rebuilt when'))
     expect(handler).to.not.contain('stop()')
     expect(handler).to.contain('const shortcut = reservedTabShortcut(input)')
-    expect(handler.indexOf('event.preventDefault()')).to.be.above(handler.indexOf('if (!shortcut) return'))
+    // Only a key that is one of them is taken from the page.
+    const reserved = handler.slice(handler.indexOf('const shortcut = reservedTabShortcut(input)'))
+    expect(reserved.indexOf('event.preventDefault()')).to.be.above(reserved.indexOf('if (!shortcut) return'))
     expect(handler).to.contain('runOnShell(tabBarCall(shortcut.method, ...shortcut.args))')
+    // The app menu's keys, which do nothing on a Mac (recently-closed.test.js).
+    expect(handler.indexOf('if (appMenuShortcut(input)) {')).to.be.below(handler.indexOf('const shortcut = reservedTabShortcut(input)'))
   })
 
   it('call the tab bar of whichever layout the window has', function () {

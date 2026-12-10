@@ -293,7 +293,9 @@ export async function createHandler () {
       const { resolvedPath, stat } = await resolveFile(filePath)
       const format = path.extname(resolvedPath)
 
-      if (!['', '.html', '.js', '.css', '.json', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.woff2', '.woff', '.ttf', '.mp3', '.mp4', '.webm', '.ogg'].includes(format)) {
+      // .mjs, .wasm, .bcmap, .pfb and .icc are PDF.js in AI Chat: its module,
+      // decoders, character maps, fonts and colour profile.
+      if (!['', '.html', '.js', '.mjs', '.css', '.json', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.woff2', '.woff', '.ttf', '.mp3', '.mp4', '.webm', '.ogg', '.wasm', '.bcmap', '.pfb', '.icc'].includes(format)) {
         throw new Error('Unsupported file type')
       }
 

@@ -102,8 +102,18 @@ export function encodePairingString (session, { chat = false, notes = false } = 
   return `peersky-identity:${session.encryptionPublicKey}?${params}`
 }
 
-export function decodePairingString (str) {
-  if (typeof str !== 'string' || !str.startsWith('peersky-identity:')) {
+// A code sent by mail comes back changed: "&not" in "&notes=1" is the HTML
+// name of the sign ¬, so the mail shows "¬es=1", and a long code is broken
+// over lines. Read as it is, the code no longer asks for PeerChat or notes,
+// and the send goes without them. No code holds ¬ or a space of its own, so
+// both are put back as they were.
+export function repairPairingString (str) {
+  return String(str).replace(/\s+/g, '').replace(/¬/g, '&not')
+}
+
+export function decodePairingString (input) {
+  const str = typeof input === 'string' ? repairPairingString(input) : ''
+  if (!str.startsWith('peersky-identity:')) {
     throw new Error('Use the device pairing code shown by the receiving device')
   }
   const withoutScheme = str.slice('peersky-identity:'.length)
@@ -119,7 +129,10 @@ export function decodePairingString (str) {
     encryptionPublicKey: toHex(decodeEncryptionPublicKey(encryptionPublicKey)),
     nonce: nonce.toLowerCase(),
     chat: params.get('chat') === '1',
-    notes: params.get('notes') === '1'
+    notes: params.get('notes') === '1',
+    // A phone that takes a device link, and says in its hello when it took a
+    // send (device-sync-protocol.js).
+    link: params.get('link') === '1'
   }
 }
 
@@ -204,17 +217,22 @@ export async function createIdentityTransferZip (userDataDir, outPath, options =
     const chat = pairing.chat && typeof options.exportChat === 'function'
       ? options.exportChat(targetDeviceType)
       : null
+    const toPhone = targetDeviceType === 'mobile'
+    // A phone always gets the private files key, and nothing private comes
+    // with it: each file comes when it is opened there. With the key it meets
+    // this desktop, opens its private files and adds its own. Another computer
+    // gets the files themselves, when the person says so.
+    const includePrivate = toPhone || options.includePrivate !== false
+    // P2PMD notes, read by the caller beforehand, go only to a phone whose
+    // code says it takes them.
+    const notes = pairing.notes && toPhone && options.notes ? options.notes : null
     await createBackupZip(userDataDir, innerZip, {
       peerskyVersion: options.peerskyVersion || '',
       isIdentityTransfer: true,
       targetDeviceType,
-      includePrivate: options.includePrivate !== false,
+      includePrivate,
       chatTransfer: chat ? Buffer.from(JSON.stringify(chat)) : null,
-      // P2PMD notes, read by the caller beforehand, go only to a phone whose
-      // code says it takes them.
-      notesTransfer: pairing.notes && targetDeviceType === 'mobile' && options.notes
-        ? Buffer.from(JSON.stringify(options.notes))
-        : null
+      notesTransfer: notes ? Buffer.from(JSON.stringify(notes)) : null
     })
 
     const contentKey = crypto.randomBytes(32)
@@ -251,6 +269,14 @@ export async function createIdentityTransferZip (userDataDir, outPath, options =
 
     const result = await writeWrapperZip(outPath, manifest, payloadPath)
     result.verificationCode = deriveVerificationCode(transfer)
+    // What went, for Link Device to say once the other device has it.
+    result.included = {
+      chat: Boolean(chat),
+      notes: Boolean(notes),
+      privateFiles: includePrivate,
+      // Says in its hello when it took this send.
+      saysTook: toPhone && pairing.link
+    }
     return result
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {})

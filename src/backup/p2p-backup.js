@@ -5,6 +5,7 @@ import { hyperPublishFile, hyperFetchToFile } from '../protocols/hyper-handler.j
 import { createLogger } from '../logger.js'
 import { ipfsCache, hyperCache, saveIpfsCache, saveHyperCache } from '../protocols/config.js'
 import { validateUploadEnvelope } from './backup-envelope.js'
+import { decodeDriveId } from './private-drive-export.js'
 
 const log = createLogger('backup')
 
@@ -67,6 +68,9 @@ export async function downloadBackupFromAddress (address, onStatus) {
   }
 
   if (trimmed.startsWith('hyper://')) {
+    // A made-up link fetched for a minute and then failed. A drive's key has a
+    // set form, so one that cannot be a key is turned down at once.
+    if (!decodeDriveId(trimmed)) throw new Error('This link is not valid.')
     let hostname = ''
     try {
       const urlObj = new URL(trimmed)

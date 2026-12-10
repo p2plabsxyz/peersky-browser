@@ -11,7 +11,7 @@ import { openSealedBackupFiles, readManifest, verifyManifest } from './backup-co
 import { createIdentityTransferZip, decodePairingString, decryptIdentityTransferZip, extractAndVerifyIdentityPayload, isIdentityTransferManifest } from './identity-transfer.js'
 import { assertMobilePairingAllowed, setPairedMobile } from './mobile-pairing.js'
 import { decryptEncryptedBackupZip, isEncryptedBackupManifest } from './encrypted-backup.js'
-import { suspendHyper, resumeHyper, trustPrivateDriveHostname, exportChatForTransfer, importChatFromPhone, startPrivateSync, restartPrivateSync } from '../protocols/hyper-handler.js'
+import { suspendHyper, resumeHyper, trustPrivateDriveHostname, exportChatForTransfer, prepareChatForTransfer, importChatFromPhone, startPrivateSync, restartPrivateSync } from '../protocols/hyper-handler.js'
 import { suspendIPFS, resumeIPFS } from '../protocols/ipfs-handler.js'
 import { setPrivateDriveOwnership, currentPrivateDriveIds } from '../protocols/private-drive-ownership.js'
 import { listPrivateHyperdrives } from '../protocols/private-hyperdrive-registry.js'
@@ -25,15 +25,29 @@ import { adoptIdentityId } from './identity-metadata.js'
 const log = createLogger('backup')
 
 // A person's recent P2PMD notes, for a phone whose code says it takes them.
-async function notesForPairing (payload) {
-  let pairing
+function pairingOf (payload) {
   try {
-    pairing = decodePairingString(payload)
+    return decodePairingString(payload)
   } catch {
     return null
   }
-  if (!pairing.notes || pairing.deviceType !== 'mobile') return null
+}
+
+async function notesForPairing (pairing) {
+  if (!pairing?.notes || pairing.deviceType !== 'mobile') return null
   return exportP2pmdNotes()
+}
+
+// The open tabs go as tabs.json, which the windows write on their own time.
+// It is written again first, so a backup or a send has the tabs open now. A
+// write that fails leaves the last one, and the rest still goes.
+async function saveOpenTabs (save) {
+  if (typeof save !== 'function') return
+  try {
+    await save()
+  } catch (error) {
+    log.warn(`The open tabs were not written down first: ${error.message}`)
+  }
 }
 
 const WORKER_PATH = fileURLToPath(new URL('./backup-worker.js', import.meta.url))
@@ -185,6 +199,7 @@ class BackupManager {
   // Create a .zip of persistent data at outPath. onProgress: ({processedBytes,...}).
   async createBackup (outPath, passphrase, onProgress, options = {}) {
     log.info(`Creating backup at ${outPath}`)
+    await saveOpenTabs(options.saveOpenTabs)
     // Suspend P2P stores so the worker sees a consistent snapshot on disk.
     // Services are always resumed in the finally block, even on failure.
     await suspendHyper()
@@ -222,15 +237,21 @@ class BackupManager {
       userDataDir(),
       options.targetPairingPayload || options.targetEncryptionPublicKey
     )
+    const pairing = pairingOf(options.targetPairingPayload || options.targetEncryptionPublicKey)
     // Read before the stores are suspended, and only for a phone whose code
     // says it takes them: P2PMD's own page reads its notes.
-    const notes = await notesForPairing(options.targetPairingPayload || options.targetEncryptionPublicKey)
+    const notes = await notesForPairing(pairing)
+    // A code that asks for PeerChat gets it or nothing: PeerChat is loaded
+    // before the stores close, and a send it cannot go with stops here.
+    if (pairing?.chat) await prepareChatForTransfer()
+    const { saveOpenTabs: saveTabs, ...transferOptions } = options
+    await saveOpenTabs(saveTabs)
 
     await suspendHyper()
     await suspendIPFS()
     try {
       const result = await createIdentityTransferZip(userDataDir(), outPath, {
-        ...options,
+        ...transferOptions,
         peerskyVersion: app.getVersion(),
         exportChat: exportChatForTransfer,
         notes

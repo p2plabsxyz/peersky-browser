@@ -454,7 +454,9 @@ class ExtensionManager {
           // turns on its "Allow User Scripts" switch. PeerSky has no such
           // switch, so a user script manager such as Tampermonkey keeps
           // working as it did before the extension host's 2.0.
-          isUserScriptsAllowed: () => true
+          isUserScriptsAllowed: () => true,
+
+          getExtensionInstallType: (extension) => this.installTypeOf(extension?.id)
         })
         log.info('ExtensionManager: ElectronChromeExtensions initialized')
         // this is a patch fix for the tabs.query to work properly
@@ -884,6 +886,22 @@ class ExtensionManager {
         throw error
       }
     })
+  }
+
+  /**
+   * How an extension says it was installed (chrome.management): 'admin' for
+   * the ones PeerSky comes with, as a browser's own policy installs are, and
+   * the extension host's default for the rest. uBlock Origin reads it: as an
+   * admin install it holds a page's requests while its filters load at the
+   * start, where otherwise it stopped them and never loaded them again, so a
+   * page open as PeerSky started, such as Wikipedia, came up as plain text.
+   *
+   * @param {string} electronId - The extension's id in the session
+   */
+  installTypeOf (electronId) {
+    const ext = typeof electronId === 'string' ? this._findBySessionId(electronId) : null
+    if (ext && (ext.source === 'preinstalled' || ext.isSystem === true)) return 'admin'
+    return undefined
   }
 
   /**

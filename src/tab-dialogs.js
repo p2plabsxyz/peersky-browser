@@ -11,6 +11,7 @@ import { ipcMain } from 'electron'
 export const SHOW_TAB_DIALOG = 'tab-dialog-show'
 export const CLOSE_TAB_DIALOG = 'tab-dialog-close'
 export const TAB_DIALOG_ANSWER = 'tab-dialog-answer'
+export const UPDATE_TAB_DIALOG = 'tab-dialog-update'
 
 let lastId = 0
 const open = new Map() // id -> { id, kind, guestId, host, hostId, finish }
@@ -38,9 +39,10 @@ export function setupTabDialogs () {
 
 /**
  * Shows dialog ({ kind, ...what the window draws }) over the tab whose page is
- * guest. Resolves with the window's answer, or null.
+ * guest. Resolves with the window's answer, or null. onOpen, when given, gets
+ * the dialog's id before it is sent, for updateTabDialog.
  */
-export function askInTab (guest, dialog) {
+export function askInTab (guest, dialog, { onOpen } = {}) {
   const host = tabHost(guest)
   if (!host) return Promise.resolve(null)
   return new Promise((resolve) => {
@@ -57,8 +59,22 @@ export function askInTab (guest, dialog) {
     })
     watch(guest)
     watch(host)
+    onOpen?.(id)
     host.send(SHOW_TAB_DIALOG, { ...dialog, id, webContentsId: guest.id })
   })
+}
+
+/**
+ * Sends the window what changed in a dialog still open, such as the ports a
+ * serial port chooser lists. False once the dialog is gone.
+ */
+export function updateTabDialog (id, change) {
+  const entry = open.get(id)
+  if (!entry) return false
+  try {
+    if (!entry.host.isDestroyed()) entry.host.send(UPDATE_TAB_DIALOG, { ...change, id })
+  } catch {}
+  return true
 }
 
 /**

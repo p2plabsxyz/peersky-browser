@@ -6,7 +6,8 @@ import {
   resetPermissionsForOrigin,
   isValidOrigin,
   permissionOriginFromUrl,
-  permissionsShownFor
+  permissionsShownFor,
+  storageOriginFor
 } from './permissions.js'
 import { connectionForPage, failedAddressOf } from './utils.js'
 import extensionManager from './extensions/index.js'
@@ -51,13 +52,18 @@ function parsePageUrl (raw) {
   try {
     const url = new URL(raw.trim())
     const origin = permissionOriginFromUrl(url.href)
+    // An app added under peersky://myapps has answers of its own, kept under
+    // peersky://myapps/<id>, and the panel names it. Its site data is not its
+    // own: the added apps share one web origin.
+    const sharedData = !!origin && storageOriginFor(origin) !== origin
     return {
       ok: true,
       href: url.href,
       origin: origin || '',
-      hostname: url.hostname || url.host || url.pathname,
+      hostname: sharedData ? origin.slice(origin.indexOf('//') + 2) : url.hostname || url.host || url.pathname,
       protocol: url.protocol,
-      originOk: !!origin
+      originOk: !!origin,
+      sharedData
     }
   } catch {
     return { ok: false, error: 'invalid url' }
@@ -152,6 +158,8 @@ export function setupSiteInfoIpc (session) {
       permissions,
       permissionMeta: permissionsShownFor(parsed.href),
       canEditPermissions: parsed.originOk,
+      // Clear site data clears it for every added app, and the panel says so.
+      sharedData: parsed.sharedData,
       cookies: {
         count: await cookieCount(store.session, cookieUrl)
       },
@@ -185,7 +193,9 @@ export function setupSiteInfoIpc (session) {
       return { ok: false, error: 'invalid origin' }
     }
     try {
-      await storeFor(event, session).session.clearStorageData({ origin, storages: SITE_STORAGES })
+      // Chromium keeps site data by web origin, which for an added app is the
+      // one all added apps share, not its key.
+      await storeFor(event, session).session.clearStorageData({ origin: storageOriginFor(origin), storages: SITE_STORAGES })
       return { ok: true }
     } catch (err) {
       return { ok: false, error: err?.message || 'clear failed' }

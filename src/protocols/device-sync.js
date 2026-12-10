@@ -2,14 +2,15 @@ import compactEncoding from 'compact-encoding'
 import Protomux from 'protomux'
 import HyperDHTmDNS from '@p2plabs/hyperdht-mdns'
 import {
-  checkDeviceSyncProof,
+  checkDeviceSyncLinkProof,
   DEVICE_SYNC_PROTOCOL,
-  deviceSyncProof,
-  deviceSyncTopic,
+  deviceSyncLink,
+  deviceSyncLinkProof,
   helloFrame,
   MAX_DEVICE_SYNC_FRAME_BYTES,
   parseDeviceSyncFrame,
-  proofFrame
+  proofFrame,
+  readDeviceSyncLink
 } from './device-sync-protocol.js'
 import {
   MAX_LISTED_ITEMS,
@@ -62,10 +63,15 @@ const frameEncoding = {
  * listed again whenever it grows. With `mirror`, every file is copied here as
  * well, unless the device that wrote it says it is on a cellular connection.
  *
- * Returns null when there is no key to meet under.
+ * With `link` (a device link) in place of the key, the devices meet and are
+ * listed, and no drive goes either way. A device that holds the key does the
+ * same with one that says it has a link.
+ *
+ * Returns null when there is no key or link to meet under.
  */
 export function attachDeviceSync (runtime, {
   identityKey,
+  link = null,
   stateDirectory,
   device,
   ownDrives = () => [],
@@ -74,13 +80,19 @@ export function attachDeviceSync (runtime, {
   mirror = false,
   isMetered = () => false,
   onChange = () => {},
+  // The send this device took a moment ago, said in its hello (tookMark), and
+  // what to do when another device says it took one.
+  took = () => '',
+  onTook = () => {},
   now = () => Date.now(),
   lookAgainMs = LOOK_AGAIN_MS,
   seenEveryMs = SEEN_EVERY_MS,
   identityGate = HyperDHTmDNS.identityGate,
   logger = console
 } = {}) {
-  const topic = deviceSyncTopic(identityKey)
+  const credentials = identityKey ? deviceSyncLink(identityKey) : readDeviceSyncLink(link)
+  const holdsKey = Boolean(identityKey) && credentials !== null
+  const topic = credentials?.topic
   const swarm = runtime?.swarm
   if (!topic || !swarm || typeof openDrive !== 'function') return null
 
@@ -129,7 +141,16 @@ export function attachDeviceSync (runtime, {
   }
 
   function sendHello (session) {
-    return send(session, helloFrame({ device, drives: ownDrives(), metered: isMetered() }))
+    let mark = ''
+    try {
+      mark = took() || ''
+    } catch {}
+    return send(session, helloFrame({
+      device,
+      drives: session.sharesFiles ? ownDrives() : [],
+      metered: isMetered(),
+      took: mark
+    }))
   }
 
   function allowFrame (session) {
@@ -144,12 +165,12 @@ export function attachDeviceSync (runtime, {
   // internet.
   function attach (connection, provenKey = null) {
     if (closed || sessions.has(connection) || connection.destroyed) return
-    const session = { connection, provenKey, verified: false, deviceId: null, type: null, metered: false, frames: [], drives: [] }
+    const session = { connection, provenKey, verified: false, sharesFiles: false, deviceId: null, type: null, metered: false, frames: [], drives: [] }
     const channel = Protomux.from(connection).createChannel({
       protocol: DEVICE_SYNC_PROTOCOL,
       onopen: () => {
-        const proof = deviceSyncProof(identityKey, connection.handshakeHash, connection.publicKey)
-        if (proof) send(session, proofFrame(proof))
+        const proof = deviceSyncLinkProof(credentials.proofKey, connection.handshakeHash, connection.publicKey)
+        if (proof) send(session, proofFrame(proof, { link: !holdsKey }))
       },
       onclose: () => end(session)
     })
@@ -176,13 +197,15 @@ export function attachDeviceSync (runtime, {
     if (frame.t === 'proof') {
       if (session.verified) return
       const { connection } = session
-      // Never answered with a hello unless it holds the key: someone who found
-      // this phone under a drive's topic learns nothing more here.
-      if (!checkDeviceSyncProof(identityKey, connection.handshakeHash, connection.remotePublicKey, frame.proof)) {
+      // Never answered with a hello unless it holds the key or a link: someone
+      // who found this device under a drive's topic learns nothing more here.
+      if (!checkDeviceSyncLinkProof(credentials.proofKey, connection.handshakeHash, connection.remotePublicKey, frame.proof)) {
         session.channel.close()
         return
       }
       session.verified = true
+      // Drives go only between two devices that both hold the key.
+      session.sharesFiles = holdsKey && frame.link !== true
       session.deviceId = Buffer.from(session.provenKey || connection.remotePublicKey).toString('hex')
       online.set(session.deviceId, (online.get(session.deviceId) || 0) + 1)
       sendHello(session)
@@ -197,13 +220,19 @@ export function attachDeviceSync (runtime, {
     const own = new Set(ownDrives().map((drive) => drive.id))
     session.type = frame.device
     session.metered = frame.metered
-    session.drives = frame.drives.filter((drive) => !own.has(drive.id))
+    session.drives = session.sharesFiles ? frame.drives.filter((drive) => !own.has(drive.id)) : []
     recordDeviceHello(stateDirectory, {
       id: session.deviceId,
       type: frame.device,
       drives: session.drives.map((drive) => drive.id),
+      files: session.sharesFiles,
       now: now()
     })
+    if (frame.took) {
+      try {
+        onTook(frame.took, { id: session.deviceId, type: frame.device })
+      } catch {}
+    }
     for (const drive of session.drives) {
       const key = drive.key ? Buffer.from(drive.key, 'hex') : identityKey
       try {
@@ -359,7 +388,11 @@ export function attachDeviceSync (runtime, {
   // says nothing about which device is on the other end. A device proves its
   // own key inside the channel first, and only to another of this person's
   // devices (identityGate from @p2plabs/hyperdht-mdns).
-  const gateSecret = typeof identityKey === 'string' ? Buffer.from(identityKey, 'hex') : Buffer.from(identityKey)
+  // A device with a link proves itself with the proof key, which every device
+  // that holds the key can make too.
+  const gateSecrets = holdsKey
+    ? [typeof identityKey === 'string' ? Buffer.from(identityKey, 'hex') : Buffer.from(identityKey), credentials.proofKey]
+    : [credentials.proofKey]
   const onConnection = (connection, info = {}) => {
     if (info?.lan && info.ephemeral && typeof identityGate === 'function' && swarm.keyPair?.secretKey) {
       connection.on('error', () => {})
@@ -370,7 +403,7 @@ export function attachDeviceSync (runtime, {
       let release = null
       const released = new Promise((resolve) => { release = resolve })
       mux.pair({ protocol: DEVICE_SYNC_PROTOCOL }, () => released)
-      identityGate(connection, { keyPair: swarm.keyPair, secrets: [gateSecret], context: 'peersky-device-sync' })
+      identityGate(connection, { keyPair: swarm.keyPair, secrets: gateSecrets, context: 'peersky-device-sync' })
         .then((proven) => {
           if (proven && !closed && !connection.destroyed) attach(connection, proven.publicKey)
         })

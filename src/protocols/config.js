@@ -3,7 +3,6 @@ import { LevelDatastore } from 'datastore-level'
 import os from 'os'
 import path from 'path'
 import fs from 'fs-extra'
-import { getDefaultChainList } from 'web3protocol/chains'
 import { generateKeyPair, privateKeyFromProtobuf, privateKeyToProtobuf } from '@libp2p/crypto/keys'
 import electron from 'electron'
 import { createLogger } from '../logger.js'
@@ -90,15 +89,6 @@ export const hyperOptions = {
   // All options here: https://github.com/datproject/sdk/#const-hypercore-hyperdrive-resolvename-keypair-derivesecret-registerextension-close--await-sdkopts
   storage: DEFAULT_HYPER_DIR
 }
-
-// Initialize RPC_URL using top-level await (avoiding an async IIFE)
-const chainList = await getDefaultChainList()
-const targetChainId = 1 // Ethereum mainnet
-const targetChain = chainList.find((chain) => chain.id === targetChainId)
-export const RPC_URL =
-  targetChain && targetChain.rpcUrls?.length > 0
-    ? targetChain.rpcUrls[0]
-    : (log.error(`Could not find RPC URL for chain ${targetChainId}`), null)
 
 // Initialize or load ENS cache
 let ensCache = new Map()

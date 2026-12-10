@@ -1,0 +1,114 @@
+/* PeerSky's own dialogs: the question before something is changed or
+   removed (static/js/ask-first.js), and AI Settings' others, as Add a device.
+   Settings and the extensions page have them through settings.css; another
+   page imports this. The theme makes every dialog 80% of the window tall;
+   fit-content, as Chromium's own. */
+.aim-dialog {
+  width: min(460px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  color: var(--settings-text-primary);
+  background: var(--settings-card-bg);
+  border: 1px solid var(--settings-border);
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+}
+
+.aim-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.aim-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px 6px;
+}
+
+.aim-dialog-title {
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.aim-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 20px 20px;
+  outline: none;
+}
+
+.aim-dialog-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* The question's text and its buttons as Settings shows them (settings.css
+   .aim-note and .btn), on a page without Settings' styles. Of no weight:
+   where the page has Settings' own, those win. */
+:where(#ai-ask .aim-note) {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--settings-text-secondary);
+}
+
+/* A question with no more to say has no empty line under it. */
+:where(#ai-ask .aim-note:empty) {
+  display: none;
+}
+
+/* The ring around the button with the focus, as theme/style.css draws it. */
+:where(#ai-ask .btn:focus) {
+  outline: 2px solid var(--browser-theme-secondary-highlight);
+}
+
+:where(#ai-ask .btn) {
+  padding: 0.5rem 0.875rem;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 450;
+  height: 25px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+:where(#ai-ask .btn-secondary) {
+  background: var(--settings-bg-secondary);
+  color: var(--settings-text-primary);
+  border: 1px solid var(--settings-border);
+}
+
+:where(#ai-ask .btn-secondary:hover) {
+  background: var(--settings-border);
+}
+
+:where(#ai-ask .btn-primary) {
+  background: color-mix(in srgb, var(--browser-theme-primary-highlight, #3b82f6) 22%, var(--settings-bg-secondary));
+  color: var(--settings-text-primary);
+  border: 1px solid var(--browser-theme-primary-highlight, #3b82f6);
+}
+
+:where(#ai-ask .btn-primary:hover) {
+  background: color-mix(in srgb, var(--browser-theme-primary-highlight, #3b82f6) 38%, var(--settings-bg-secondary));
+}
+
+:where(#ai-ask .btn-danger) {
+  background: var(--settings-danger-color);
+  color: white;
+  border: 1px solid var(--settings-danger-color);
+}
+
+:where(#ai-ask .btn-danger:hover) {
+  background: #aa2222;
+  border-color: #aa2222;
+}

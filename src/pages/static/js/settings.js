@@ -10,8 +10,38 @@ let settingsAPI
 let eventCleanupFunctions = []
 let navigationInProgress = false
 
+// Hidden fields that hold llm settings chosen in ai-media-settings.js: the
+// picture model, the speech to text model and the voice.
+const LLM_MEDIA_FIELDS = [
+  ['llm-image-model', 'imageModel'],
+  ['llm-stt-model', 'sttModel'],
+  ['llm-voice', 'voice']
+]
+
 // Memory Saver State
 let memoryExclusionsList = []
+
+// Whether the Local AI bar shows on the home page, as saved. It shows only
+// while AI is on, so with AI off the switch shows off whatever this is.
+let aiBarWanted = true
+
+const isAiOff = () => document.documentElement.dataset.peerskyAi === 'off'
+
+// PeerSky's own question before something is changed or removed, as AI
+// Settings asks (ask-first.js), not the browser's own box. This script is
+// not a module, so it loads that one when it asks.
+async function askFirst (question) {
+  const { askFirst: ask } = await import('peersky://static/js/ask-first.js')
+  return ask(question)
+}
+
+function showAiBarSetting () {
+  const toggle = document.getElementById('show-ai-bar')
+  const note = document.getElementById('show-ai-bar-note')
+  if (toggle) toggle.checked = aiBarWanted && !isAiOff()
+  if (note && !isAiOff()) note.hidden = true
+}
+
 function renderExclusionList () {
   const container = document.getElementById('exclusion-list-container')
   if (!container) return
@@ -341,6 +371,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       eventCleanupFunctions.push(cleanup3)
     }
 
+    if (settingsAPI.onShowAiBarChanged) {
+      eventCleanupFunctions.push(settingsAPI.onShowAiBarChanged((showAiBar) => {
+        aiBarWanted = showAiBar !== false
+        showAiBarSetting()
+      }))
+    }
+    document.addEventListener('peersky-ai-change', showAiBarSetting)
+
     if (settingsAPI.onClockFormatChanged) {
       const cleanupFormat = settingsAPI.onClockFormatChanged((format) => {
         const clockFormatToggle = document.getElementById('clock-format')
@@ -429,7 +467,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Handle remove custom wallpaper
   wallpaperRemove?.addEventListener('click', async () => {
-    if (confirm('Remove custom wallpaper and switch to default?')) {
+    if (await askFirst({ title: 'Remove custom wallpaper and switch to default?', yes: 'Remove' })) {
       try {
         // Switch back to default wallpaper
         await saveSettingToBackend('wallpaper', 'ten_lakes')
@@ -496,7 +534,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Handle clear cache button
   clearBrowserCacheBtn?.addEventListener('click', async () => {
     if (!settingsAPI?.settings?.clearBrowserCache) return
-    if (!confirm('Clear browser cache? This removes website cache, cookies, and temporary storage.')) return
+    if (!(await askFirst({ title: 'Clear browser cache?', text: 'This removes website cache, cookies, and temporary storage.', yes: 'Clear' }))) return
 
     try {
       clearBrowserCacheBtn.disabled = true
@@ -623,6 +661,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     await saveSettingToBackend('clockFormat', e.target.value)
   })
 
+  // With AI off the switch does not move: it says why instead.
+  const showAiBar = document.getElementById('show-ai-bar')
+  showAiBar?.addEventListener('click', (e) => {
+    if (!isAiOff()) return
+    e.preventDefault()
+    document.getElementById('show-ai-bar-note').hidden = false
+  })
+  showAiBar?.addEventListener('change', async (e) => {
+    aiBarWanted = e.target.checked
+    await saveSettingToBackend('showAiBar', aiBarWanted)
+  })
+  document.getElementById('show-ai-bar-llm')?.addEventListener('click', (e) => {
+    e.preventDefault()
+    navigateToSection('llm')
+  })
+
   verticalTabs?.addEventListener('change', async (e) => {
     const enabled = e.target.checked
     console.log('Vertical tabs changed:', enabled)
@@ -673,6 +727,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   autoUpdateEnabled?.addEventListener('change', async (e) => {
     await saveSettingToBackend('autoUpdateEnabled', e.target.checked)
   })
+
+  // Peer Stat Display: where it shows, which screens, and message text.
+  setupStatDisplay()
 
   const refreshDefaultBrowserRow = async () => {
     if (!setDefaultBrowserBtn || !settingsAPI?.settings?.getDefaultBrowserStatus) return
@@ -870,6 +927,8 @@ function populateFormFields (settings) {
   if (showClock && typeof settings.showClock === 'boolean') {
     showClock.checked = settings.showClock
   }
+  aiBarWanted = settings.showAiBar !== false
+  showAiBarSetting()
   if (clockFormat && settings.clockFormat) {
     clockFormat.value = settings.clockFormat
   }
@@ -882,6 +941,11 @@ function populateFormFields (settings) {
 
   if (autoUpdateEnabled && typeof settings.autoUpdateEnabled === 'boolean') {
     autoUpdateEnabled.checked = settings.autoUpdateEnabled
+  }
+  if (settings.statDisplay && typeof settings.statDisplay === 'object') {
+    statDisplay = { ...statDisplay, ...settings.statDisplay }
+    showStatDisplay()
+    if (statDisplay.enabled) loadStatTargets()
   }
   if (memorySaverEnabled && typeof settings.memorySaverEnabled === 'boolean') {
     memorySaverEnabled.checked = settings.memorySaverEnabled
@@ -921,6 +985,10 @@ function populateFormFields (settings) {
       if (llmConfig) {
         llmConfig.style.display = settings.llm.enabled ? 'block' : 'none'
       }
+      const memoryRow = document.getElementById('llm-memory-row')
+      if (memoryRow) memoryRow.hidden = !settings.llm.enabled
+      const clearRow = document.getElementById('llm-memory-clear-row')
+      if (clearRow) clearRow.hidden = !settings.llm.enabled
     }
 
     if (ollamaUrl && settings.llm.baseURL) {
@@ -946,6 +1014,28 @@ function populateFormFields (settings) {
     if (llmMemoryEnabled) {
       llmMemoryEnabled.checked = settings.llm.memoryEnabled || false
     }
+    const llmMeshMemory = document.getElementById('llm-mesh-memory')
+    if (llmMeshMemory) llmMeshMemory.checked = settings.llm.meshMemory === true && settings.llm.memoryEnabled === true
+    showMeshMemoryRow()
+
+    // Saved without a provider: from before the built-in engine, so the
+    // server above, as the main process reads it.
+    const provider = setLLMProvider(settings.llm.provider === 'builtin' ? 'builtin' : 'custom')
+    const builtinModel = document.getElementById('llm-builtin-model')
+    if (builtinModel) {
+      builtinModel.value = typeof settings.llm.builtinModel === 'string' ? settings.llm.builtinModel : ''
+    }
+    // The picture model, speech to text model and voice: ai-media-settings.js
+    // shows them and sets these fields when one is chosen.
+    for (const [id, key] of LLM_MEDIA_FIELDS) {
+      const input = document.getElementById(id)
+      if (input) input.value = typeof settings.llm[key] === 'string' ? settings.llm[key] : ''
+    }
+
+    // ai-mesh-settings.js draws the built-in engine and the AI mesh from these.
+    document.dispatchEvent(new CustomEvent('llm-settings-loaded', {
+      detail: { enabled: !!settings.llm.enabled, provider, builtinModel: builtinModel?.value || '' }
+    }))
   }
 
   // Update custom dropdown displays after loading settings
@@ -977,12 +1067,21 @@ async function saveSettingToBackend (key, value) {
       customSearchTemplate: 'Custom template updated successfully!',
       theme: 'Theme updated successfully!',
       showClock: 'Clock setting updated successfully!',
+      showAiBar: 'Local AI bar setting updated successfully!',
       clockFormat: 'Clock format updated successfully!',
       wallpaper: 'Wallpaper updated successfully!',
-      verticalTabs: 'Vertical tabs setting updated successfully!'
+      verticalTabs: 'Vertical tabs setting updated successfully!',
+      keepTabsExpanded: 'Tabs setting updated successfully!',
+      autoUpdateEnabled: 'Automatic updates setting updated successfully!',
+      statDisplay: 'Peer Stat Display updated successfully!',
+      memorySaverEnabled: 'Memory saver setting updated successfully!',
+      memorySaverExclusions: 'Memory saver sites updated successfully!',
+      llm: 'AI settings updated successfully!'
     }
 
-    const message = successMessages[key] || `${key} updated successfully!`
+    // Never the setting's own name in the code: turning AI off said "llm
+    // updated successfully!".
+    const message = successMessages[key] || 'Settings updated successfully!'
     showSettingsSavedMessage(message, 'success')
     return result
   } catch (error) {
@@ -994,6 +1093,7 @@ async function saveSettingToBackend (key, value) {
       customSearchTemplate: 'Failed to save custom template',
       theme: 'Failed to save theme setting',
       showClock: 'Failed to save clock setting',
+      showAiBar: 'Failed to save Local AI bar setting',
       wallpaper: 'Failed to save wallpaper setting',
       verticalTabs: 'Failed to save vertical tabs setting'
     }
@@ -1014,7 +1114,7 @@ async function resetSettingsToDefaults () { // eslint-disable-line no-unused-var
     return
   }
 
-  if (!confirm('Are you sure you want to reset all settings to defaults? This cannot be undone.')) {
+  if (!(await askFirst({ title: 'Are you sure you want to reset all settings to defaults?', text: 'This cannot be undone.', yes: 'Reset' }))) {
     return
   }
 
@@ -1181,10 +1281,8 @@ function updateSectionUI (sectionName) {
       clearBtn.addEventListener('click', async () => {
         const filter = document.getElementById('export-time-filter')?.value || 'all'
         const isAll = filter === 'all'
-        const confirmMsg = isAll
-          ? 'Clear everything from these lists? The P2P data itself stays. This cannot be undone.'
-          : 'Clear the entries from the selected time range? The P2P data itself stays. This cannot be undone.'
-        if (!confirm(confirmMsg)) return
+        const title = isAll ? 'Clear everything from these lists?' : 'Clear the entries from the selected time range?'
+        if (!(await askFirst({ title, text: 'The P2P data itself stays. This cannot be undone.', yes: 'Clear' }))) return
         const now = Date.now()
         const durations = { '15m': 15 * 60 * 1000, '1h': 60 * 60 * 1000, '1d': 24 * 60 * 60 * 1000, '1w': 7 * 24 * 60 * 60 * 1000 }
         const cutoff = isAll ? 0 : now - (durations[filter] || 0)
@@ -1279,6 +1377,154 @@ async function loadAppVersion () {
   } catch (error) {
     console.error('Failed to load app version:', error)
     for (const el of elements) el.textContent = 'Unknown'
+  }
+}
+
+// ---------------------------------------------------------------- Peer Stat Display
+
+const STAT_SCREENS = ['birds', 'peerchat', 'ai', 'music', 'transfers', 'clock']
+const STAT_SETS = { all: STAT_SCREENS, clock: ['clock'], birds: ['birds'], messages: ['peerchat'], ai: ['ai'], music: ['music'], transfers: ['transfers'] }
+let statDisplay = { enabled: false, target: '', screens: 'all', custom: STAT_SCREENS.slice(), previews: false }
+let statTargets = []
+// Why there are no boards, or why the one picked is not on, from PeerSky.
+let statNote = ''
+
+// The screens that show: the AI mesh's only while AI is on.
+function statChosen () {
+  const names = statDisplay.screens === 'custom' ? statDisplay.custom : (STAT_SETS[statDisplay.screens] || STAT_SCREENS)
+  return names.filter((name) => name !== 'ai' || !isAiOff())
+}
+
+function showStatDisplay () {
+  const byId = (id) => document.getElementById(id)
+  if (!byId('stat-display-enabled')) return
+  const on = statDisplay.enabled === true
+  byId('stat-display-enabled').checked = on
+  byId('stat-display-target-row').hidden = !on
+  byId('stat-display-screens-row').hidden = !on
+  byId('stat-display-custom-row').hidden = !on || statDisplay.screens !== 'custom'
+  byId('stat-display-previews-row').hidden = !on || !statChosen().includes('peerchat')
+  byId('stat-display-previews').checked = statDisplay.previews === true
+  // With AI off the AI mesh choice is hidden, and the clock shows instead,
+  // in the hidden input too: the page's pass over every list reads it.
+  const shown = statDisplay.screens === 'ai' && isAiOff() ? 'clock' : statDisplay.screens
+  byId('stat-display-screens').value = shown
+  const screensSelect = byId('stat-display-screens-select')
+  const option = screensSelect.querySelector(`.select-option[data-value="${shown}"]`)
+  if (option) {
+    const display = screensSelect.querySelector('.select-display')
+    display.textContent = option.textContent
+    display.dataset.value = shown
+    screensSelect.querySelectorAll('.select-option').forEach((o) => o.classList.toggle('selected', o === option))
+  }
+  const boxes = [...document.querySelectorAll('#stat-display-custom-row input[data-screen]')]
+  boxes.forEach((box) => { box.checked = statDisplay.custom.includes(box.dataset.screen) })
+  // One screen always stays, of those showing.
+  const showing = boxes.filter((box) => box.checked && (box.dataset.screen !== 'ai' || !isAiOff()))
+  boxes.forEach((box) => { box.disabled = showing.length === 1 && showing[0] === box })
+  showStatTarget()
+}
+
+function showStatTarget () {
+  const select = document.getElementById('stat-display-target-select')
+  const hint = document.getElementById('stat-display-target-hint')
+  if (!select) return
+  const display = select.querySelector('.select-display')
+  const current = statTargets.find((t) => t.value === statDisplay.target)
+  if (current) display.textContent = current.label
+  else if (statTargets.length) display.textContent = 'Pick a display'
+  display.dataset.value = statDisplay.target
+  select.querySelectorAll('.select-option').forEach((o) => o.classList.toggle('selected', o.dataset.value === statDisplay.target))
+  if (statNote) hint.textContent = statNote
+  else if (statDisplay.target.startsWith('board:')) hint.textContent = 'Press BOOT on the board for the next screen.'
+  else if (statDisplay.target) hint.textContent = 'Press Esc on it to close it, or Space for the next screen.'
+  else hint.textContent = ''
+}
+
+async function saveStatDisplay (changes) {
+  statDisplay = { ...statDisplay, ...changes }
+  showStatDisplay()
+  await saveSettingToBackend('statDisplay', statDisplay)
+}
+
+// The monitors and boards there are now. Nothing shows until one is
+// picked here.
+async function loadStatTargets () {
+  const select = document.getElementById('stat-display-target-select')
+  if (!select || !settingsAPI?.settings?.statDisplayTargets) return
+  let result = null
+  try {
+    result = await settingsAPI.settings.statDisplayTargets()
+  } catch (error) {
+    console.error('Failed to list displays:', error)
+  }
+  statTargets = Array.isArray(result?.targets) ? result.targets : []
+  statNote = typeof result?.note === 'string' ? result.note : ''
+  const dropdown = select.querySelector('.select-dropdown')
+  dropdown.textContent = ''
+  for (const target of statTargets) {
+    const option = document.createElement('div')
+    option.className = 'select-option'
+    option.dataset.value = target.value
+    option.textContent = target.label
+    option.addEventListener('click', (e) => {
+      e.stopPropagation()
+      select.classList.remove('open')
+      if (target.value !== statDisplay.target) saveStatDisplay({ target: target.value })
+    })
+    dropdown.appendChild(option)
+  }
+  if (!statTargets.length) select.querySelector('.select-display').textContent = 'No display found'
+  showStatTarget()
+}
+
+function setupStatDisplay () {
+  const enabled = document.getElementById('stat-display-enabled')
+  if (!enabled) return
+  enabled.addEventListener('change', async () => {
+    await saveStatDisplay({ enabled: enabled.checked })
+    if (enabled.checked) loadStatTargets()
+  })
+  // Turned off on the monitor itself, or changed in another Settings tab.
+  if (settingsAPI?.onStatDisplayChanged) {
+    eventCleanupFunctions.push(settingsAPI.onStatDisplayChanged((value) => {
+      if (!value || typeof value !== 'object') return
+      statDisplay = { ...statDisplay, ...value }
+      showStatDisplay()
+      if (statDisplay.enabled && !statTargets.length) loadStatTargets()
+    }))
+  }
+  document.addEventListener('peersky-ai-change', showStatDisplay)
+  document.getElementById('stat-display-screens')?.addEventListener('change', (e) => {
+    if (STAT_SETS[e.target.value] || e.target.value === 'custom') saveStatDisplay({ screens: e.target.value })
+  })
+  document.querySelectorAll('#stat-display-custom-row input[data-screen]').forEach((box) => {
+    box.addEventListener('change', () => {
+      const custom = STAT_SCREENS.filter((name) => {
+        const input = document.querySelector(`#stat-display-custom-row input[data-screen="${name}"]`)
+        return input?.checked
+      })
+      if (custom.length) saveStatDisplay({ custom })
+      else showStatDisplay()
+    })
+  })
+  document.getElementById('stat-display-previews')?.addEventListener('change', (e) => {
+    saveStatDisplay({ previews: e.target.checked })
+  })
+  // A board plugged in or a monitor connected since: the list is looked at
+  // again when it opens.
+  const targetDisplay = document.querySelector('#stat-display-target-select .select-display')
+  targetDisplay?.addEventListener('click', () => {
+    if (document.getElementById('stat-display-target-select').classList.contains('open')) loadStatTargets()
+  })
+  // Near the bottom of the page a list opens upward, so all of it shows.
+  for (const select of document.querySelectorAll('#stat-display-section .custom-select')) {
+    select.querySelector('.select-display')?.addEventListener('click', () => {
+      const list = select.querySelector('.select-dropdown')
+      const scroller = select.closest('.settings-content') || document.documentElement
+      const below = scroller.getBoundingClientRect().bottom - select.getBoundingClientRect().bottom
+      select.classList.toggle('drop-up', list.scrollHeight > below - 8)
+    })
   }
 }
 
@@ -1492,12 +1738,83 @@ function cleanup () {
   eventCleanupFunctions = []
 }
 
+const LLM_PROVIDER_HINTS = {
+  builtin: 'PeerSky runs the model itself, on this computer or across your devices.',
+  custom: 'Ollama, OpenRouter or another server that works with OpenAI.'
+}
+
+// Built in or Another server: which fields show. The caller saves.
+// "Share memory with my meshes" shows only while AI and LLM Memory are on:
+// with either off there is nothing to share.
+function showMeshMemoryRow () {
+  const row = document.getElementById('llm-mesh-memory-row')
+  if (!row) return
+  const ai = document.getElementById('llm-enabled')?.checked === true
+  const memory = document.getElementById('llm-memory-enabled')?.checked === true
+  row.hidden = !(ai && memory)
+}
+
+function setLLMProvider (provider) {
+  const value = provider === 'custom' ? 'custom' : 'builtin'
+  const input = document.getElementById('llm-provider')
+  if (input) input.value = value
+  for (const [id, own] of [['llm-provider-builtin', 'builtin'], ['llm-provider-custom', 'custom']]) {
+    const button = document.getElementById(id)
+    if (button) {
+      button.setAttribute('aria-checked', String(own === value))
+      button.tabIndex = own === value ? 0 : -1
+    }
+  }
+  const builtin = document.getElementById('llm-builtin')
+  if (builtin) builtin.hidden = value !== 'builtin'
+  for (const id of ['llm-custom', 'llm-custom-setup']) {
+    const block = document.getElementById(id)
+    if (block) block.hidden = value !== 'custom'
+  }
+  const hint = document.getElementById('llm-provider-hint')
+  if (hint) hint.textContent = LLM_PROVIDER_HINTS[value]
+  return value
+}
+
 // Initialize LLM settings handlers
 function initializeLLMSettings () {
+  // One llm save at a time (saveLLMSettings below).
+  let llmSaving = Promise.resolve()
   const llmEnabled = document.getElementById('llm-enabled')
   const llmConfig = document.getElementById('llm-config')
 
   if (!llmEnabled) return // LLM section not present
+
+  // Engine: Built in or Another server. Arrow keys move between the two, as
+  // in any radio group.
+  const providerInput = document.getElementById('llm-provider')
+  const providerButtons = ['llm-provider-builtin', 'llm-provider-custom'].map((id) => document.getElementById(id)).filter(Boolean)
+  const chooseProvider = (provider) => {
+    if (!providerInput || providerInput.value === provider) return
+    setLLMProvider(provider)
+    // settings.js saves it below; ai-mesh-settings.js redraws for it.
+    providerInput.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  for (const button of providerButtons) {
+    const provider = button.id === 'llm-provider-custom' ? 'custom' : 'builtin'
+    button.addEventListener('click', () => chooseProvider(provider))
+    button.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
+      e.preventDefault()
+      const other = provider === 'custom' ? 'builtin' : 'custom'
+      chooseProvider(other)
+      document.getElementById(`llm-provider-${other}`)?.focus()
+    })
+  }
+
+  // The engine and the built-in engine's model save as the fields below do.
+  // ai-mesh-settings.js sets the model when one is picked from its list.
+  providerInput?.addEventListener('change', () => saveLLMSettings())
+  document.getElementById('llm-builtin-model')?.addEventListener('change', () => saveLLMSettings())
+  for (const [id] of LLM_MEDIA_FIELDS) document.getElementById(id)?.addEventListener('change', () => saveLLMSettings())
+
+  // Settings loaded: the other server's model says what it takes as input.
+  document.addEventListener('llm-settings-loaded', () => updateModelCapability())
 
   // Clean up any leftover progress containers on page load
   const existingProgress = document.getElementById('llm-download-progress')
@@ -1512,6 +1829,12 @@ function initializeLLMSettings () {
   llmEnabled?.addEventListener('change', async (e) => {
     const enabled = e.target.checked
     llmConfig.style.display = enabled ? 'block' : 'none'
+    const memoryRow = document.getElementById('llm-memory-row')
+    if (memoryRow) memoryRow.hidden = !enabled
+    const clearRow = document.getElementById('llm-memory-clear-row')
+    if (clearRow) clearRow.hidden = !enabled
+    if (!enabled) askToClearMemory(false)
+    showMeshMemoryRow()
 
     // Clean up progress container when LLM is disabled
     if (!enabled) {
@@ -1528,6 +1851,58 @@ function initializeLLMSettings () {
   // Memory toggle – save immediately when changed
   const llmMemoryToggle = document.getElementById('llm-memory-enabled')
   llmMemoryToggle?.addEventListener('change', async () => {
+    // What memory keeps is all there is to share: with memory off, sharing
+    // goes off too, and stays off when memory comes back on.
+    const share = document.getElementById('llm-mesh-memory')
+    if (share && !llmMemoryToggle.checked) share.checked = false
+    showMeshMemoryRow()
+    await saveLLMSettings()
+  })
+
+  // Clear memory: the row asks again itself, then LLM memory's own clear
+  // empties llm.json, which what the meshes read comes from too. With memory
+  // off what was kept stays, so it can be cleared then as well.
+  const clearMemoryButton = document.getElementById('llm-memory-clear')
+  const clearMemoryConfirm = document.getElementById('llm-memory-clear-confirm')
+  const clearMemoryHint = document.getElementById('llm-memory-clear-hint')
+  const CLEAR_MEMORY_HINT = clearMemoryHint?.textContent || ''
+  let clearMemoryTimer = null
+  function askToClearMemory (asking) {
+    if (!clearMemoryButton || !clearMemoryConfirm || !clearMemoryHint) return
+    clearTimeout(clearMemoryTimer)
+    clearMemoryButton.hidden = asking
+    clearMemoryConfirm.hidden = !asking
+    clearMemoryHint.textContent = asking ? 'Delete everything AI remembers on this computer? This cannot be undone.' : CLEAR_MEMORY_HINT
+    if (asking) document.getElementById('llm-memory-clear-no')?.focus()
+  }
+  function saidClearMemory (text) {
+    askToClearMemory(false)
+    clearMemoryHint.textContent = text
+    clearMemoryTimer = setTimeout(() => { clearMemoryHint.textContent = CLEAR_MEMORY_HINT }, 5000)
+  }
+  clearMemoryButton?.addEventListener('click', () => askToClearMemory(true))
+  document.getElementById('llm-memory-clear-no')?.addEventListener('click', () => {
+    askToClearMemory(false)
+    clearMemoryButton.focus()
+  })
+  clearMemoryConfirm?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    askToClearMemory(false)
+    clearMemoryButton.focus()
+  })
+  document.getElementById('llm-memory-clear-yes')?.addEventListener('click', async () => {
+    try {
+      await window.llmMemory.clear({})
+      saidClearMemory('Memory cleared.')
+    } catch {
+      saidClearMemory('Memory could not be cleared. Try again.')
+    }
+    clearMemoryButton.focus()
+  })
+
+  // Share memory with my meshes – saved at once; off by default.
+  document.getElementById('llm-mesh-memory')?.addEventListener('change', async () => {
     await saveLLMSettings()
   })
 
@@ -1634,8 +2009,18 @@ function initializeLLMSettings () {
     })
   }
 
-  // Helper function to save LLM settings (supports both Ollama and OpenRouter)
-  async function saveLLMSettings () {
+  // Saves run one after another, each reading the fields when its turn
+  // comes: two at once could each send the whole llm object, and the one
+  // that read the fields first could land last and undo the other.
+  function saveLLMSettings () {
+    const run = llmSaving.then(() => saveLLMSettingsNow())
+    llmSaving = run.catch(() => {})
+    return run
+  }
+
+  // Helper function to save LLM settings: the built-in engine, or another
+  // server such as Ollama or OpenRouter
+  async function saveLLMSettingsNow () {
     const llmEnabled = document.getElementById('llm-enabled')
     const ollamaModelInput = document.getElementById('ollama-model')
     const apiKeyInput = document.getElementById('api-key')
@@ -1646,17 +2031,39 @@ function initializeLLMSettings () {
     const apiKeyValue = apiKeyInput?.value?.trim() || 'ollama'
     const baseURLValue = baseURLInput?.value?.trim() || 'http://127.0.0.1:11434/'
 
-    // Basic validation - just check it's not empty
-    if (!ollamaModelValue) {
-      showSettingsSavedMessage('Please enter a model name', 'error')
-      return
+    let provider = document.getElementById('llm-provider')?.value
+    let builtinModel = document.getElementById('llm-builtin-model')?.value || ''
+    const media = {}
+    for (const [id, key] of LLM_MEDIA_FIELDS) media[key] = document.getElementById(id)?.value || ''
+    if (provider !== 'builtin' && provider !== 'custom') {
+      // Changed before the settings loaded: keep the saved engine and model,
+      // which the whole llm object saved below would otherwise drop.
+      const saved = await settingsAPI?.settings?.get?.('llm')?.catch?.(() => null)
+      if (!saved || typeof saved !== 'object') {
+        // Guessed, the engine could move to the other one.
+        showSettingsSavedMessage('Settings have not loaded yet. Try again.', 'error')
+        return
+      }
+      provider = saved.provider === 'builtin' ? 'builtin' : 'custom'
+      builtinModel = typeof saved.builtinModel === 'string' ? saved.builtinModel : ''
+      for (const [, key] of LLM_MEDIA_FIELDS) media[key] = typeof saved[key] === 'string' ? saved[key] : ''
     }
 
-    // Check if using OpenRouter and validate API key
-    const isOpenRouter = baseURLValue.includes('openrouter.ai')
-    if (isOpenRouter && (!apiKeyValue || apiKeyValue === 'ollama')) {
-      showSettingsSavedMessage('Please enter your OpenRouter API key', 'error')
-      return
+    // The other server's fields are checked only while it is the engine; on
+    // the built-in engine they are kept as they are.
+    if (provider === 'custom') {
+      // Basic validation - just check it's not empty
+      if (!ollamaModelValue) {
+        showSettingsSavedMessage('Please enter a model name', 'error')
+        return
+      }
+
+      // Check if using OpenRouter and validate API key
+      const isOpenRouter = baseURLValue.includes('openrouter.ai')
+      if (isOpenRouter && (!apiKeyValue || apiKeyValue === 'ollama')) {
+        showSettingsSavedMessage('Please enter your OpenRouter API key', 'error')
+        return
+      }
     }
 
     const llmMemoryEnabledInput = document.getElementById('llm-memory-enabled')
@@ -1664,10 +2071,15 @@ function initializeLLMSettings () {
     // Simple settings structure config
     const settings = {
       enabled: llmEnabled?.checked || false,
+      provider,
       baseURL: baseURLValue,
       apiKey: apiKeyValue,
       model: ollamaModelValue,
-      memoryEnabled: llmMemoryEnabledInput?.checked || false
+      builtinModel: builtinModel.slice(0, 200),
+      memoryEnabled: llmMemoryEnabledInput?.checked || false,
+      // Only what memory keeps can be shared.
+      meshMemory: !!(llmMemoryEnabledInput?.checked && document.getElementById('llm-mesh-memory')?.checked),
+      ...media
     }
 
     console.log('Saving LLM settings with model:', settings.model)
@@ -1690,6 +2102,8 @@ function initializeLLMSettings () {
         // Fallback to regular save
         await saveSettingToBackend('llm', settings)
       }
+      // ai-mesh-settings.js asks the engine again, now that it has them.
+      document.dispatchEvent(new CustomEvent('llm-settings-saved', { detail: { enabled: settings.enabled, provider: settings.provider } }))
     } catch (error) {
       console.error('Failed to save LLM settings:', error)
 
@@ -1706,6 +2120,12 @@ function initializeLLMSettings () {
   async function updateModelCapability () {
     const capEl = document.getElementById('model-capability')
     if (!capEl) return
+    // Only for the other server's model field. On the built-in engine the
+    // question would start the engine, and its Model row says where it runs.
+    if (document.getElementById('llm-provider')?.value !== 'custom') {
+      capEl.textContent = ''
+      return
+    }
     try {
       const info = await window._llmBridge?.modelInfo()
       if (!info?.model) { capEl.textContent = ''; return }
@@ -1797,11 +2217,12 @@ function initializeLLMSettings () {
     }
   }
 
-  // Check for incomplete downloads from previous session
+  // Check for incomplete downloads from previous session. Ollama pulls are
+  // for the other server only.
   setTimeout(async () => {
     try {
       const settings = await settingsAPI?.settings?.getAll?.()
-      if (settings?.llm?.model) {
+      if (settings?.llm?.model && settings.llm.provider !== 'builtin') {
         checkForIncompleteDownloads(settings.llm.model)
       }
     } catch (err) {

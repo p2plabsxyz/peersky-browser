@@ -597,6 +597,12 @@ class WindowManager {
       if (!wasLastWindow) {
         this.requestSave()
       }
+      // Recently closed windows (recently-closed.js).
+      try {
+        this.onWindowClosed?.(window)
+      } catch (error) {
+        log.warn('Unable to note a closed window:', error?.message || error)
+      }
     })
 
     window.window.on('close', (event) => {
@@ -891,20 +897,11 @@ class WindowManager {
     return this.pendingSave.flush()
   }
 
+  // A window that comes back with no saved tabs of its own still shows tabs,
+  // from its own copy, and is saved like any other. Saves used to stop while
+  // it was the only window, so tabs.json, which a send or a backup packs,
+  // never got its tabs.
   async saveOpened (forceSave = false) {
-    // Prevent saving when the last window has no tabs (closing last tab)
-    if (
-      this.windows.size === 1 &&
-      !this.isQuitting &&
-      !this.shutdownInProgress
-    ) {
-      const onlyWindow = [...this.windows][0]
-      if (onlyWindow && onlyWindow.savedTabs === null) {
-        log.info('Preventing save: last window has no tabs (closing last tab).')
-        return
-      }
-    }
-
     // Never save(periodic saves) during shutdown. The final save on quit goes
     // through saveCompleteState, which deliberately bypasses this.
     if (this.shutdownInProgress) {
@@ -1094,8 +1091,8 @@ class WindowManager {
   }
 }
 
-// What a window is handed for tabs moved into it: their address, title and
-// history, nothing else, and at most a window's worth.
+// What a window is handed for tabs moved into it: their address, title,
+// history and icon, nothing else, and at most a window's worth.
 const MAX_MOVED_TABS = 100
 
 function movedTabsFrom (list) {
@@ -1106,7 +1103,9 @@ function movedTabsFrom (list) {
     .map((tab) => ({
       url: tab.url,
       title: typeof tab.title === 'string' ? tab.title : '',
-      ...(tab.navigation && typeof tab.navigation === 'object' && { navigation: tab.navigation })
+      ...(tab.navigation && typeof tab.navigation === 'object' && { navigation: tab.navigation }),
+      // Its icon's address, shown until it loads (tab-bar.js checks it).
+      ...(typeof tab.favicon === 'string' && tab.favicon.length <= 2048 && { favicon: tab.favicon })
     }))
 }
 

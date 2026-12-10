@@ -13,6 +13,7 @@ import NoiseSecretStream from '@hyperswarm/secret-stream'
 import Hyperdrive from 'hyperdrive'
 import z32 from 'z32'
 import { attachDeviceSync } from '../../src/protocols/device-sync.js'
+import { deviceSyncLink, tookMark } from '../../src/protocols/device-sync-protocol.js'
 import { newDeviceFileCount, readDeviceSyncState, resetDeviceSyncStateCache } from '../../src/protocols/device-sync-state.js'
 import { startDesktopDeviceSync } from '../../src/protocols/desktop-device-sync.js'
 import { makePrivateDriveFetcher } from '../../src/protocols/private-hyperdrive.js'
@@ -54,7 +55,8 @@ describe('private sync with a linked phone', function () {
 
   it('takes the phone\'s private files, keeps a copy, and lists its own to the phone', async function () {
     root = await mkdtemp(path.join(os.tmpdir(), 'peersky-desktop-sync-'))
-    testnet = await createTestnet(3)
+    // 8 DHT nodes: with 3, hyperdht's NAT check never decides and a lookup gets only 2 answers, so devices can take seconds to meet.
+    testnet = await createTestnet(8)
     const key = randomBytes(32)
     const userDataDir = path.join(root, 'profile')
     mkdirSync(userDataDir, { recursive: true })
@@ -156,6 +158,99 @@ describe('private sync with a linked phone', function () {
     expect(response.status).to.equal(200)
     expect((await response.arrayBuffer()).byteLength).to.equal(64 * 1024)
   })
+
+  // He left private files out of a send to his phone, and the two never met:
+  // the phone had no key to meet under, so My devices said Not connected yet
+  // for good. A device link meets the desktop, and nothing private goes
+  // either way.
+  it('meets a phone sent no private files, and no drive goes either way', async function () {
+    root = await mkdtemp(path.join(os.tmpdir(), 'peersky-desktop-link-'))
+    testnet = await createTestnet(8)
+    const key = randomBytes(32)
+    const userDataDir = path.join(root, 'profile')
+    mkdirSync(userDataDir, { recursive: true })
+    await writeFile(path.join(userDataDir, 'private-drive-key.json'), JSON.stringify({ version: 1, key: key.toString('hex') }))
+
+    desktopSdk = await createSDK({ storage: path.join(root, 'hyper-private'), swarmOpts: { bootstrap: testnet.bootstrap }, autoJoin: true, doReplicate: true })
+    const fetcher = makePrivateDriveFetcher(desktopSdk, userDataDir)
+    const report = await fetcher.openByName('report.pdf')
+    await rememberPrivateHyperdrive(userDataDir, { name: 'report.pdf', url: report.url, timestamp: Date.now(), encrypted: true })
+    await fetcher(`${report.url}report.pdf`, { method: 'PUT', body: Buffer.from('desktop report') })
+    const heard = []
+    desktopSync = await startDesktopDeviceSync(desktopSdk, {
+      userDataDir,
+      openPrivateDrive: (url) => fetcher.openDrive(url),
+      onTook: (mark, device) => heard.push({ mark, type: device.type }),
+      logger: { warn () {} }
+    })
+
+    // What the transfer carries, in hex, as device-link.json holds it.
+    const made = deviceSyncLink(key)
+    const link = { topic: made.topic.toString('hex'), proofKey: made.proofKey.toString('hex') }
+    const mark = tookMark('0c'.repeat(32))
+    phoneSdk = await createSDK({ storage: path.join(root, 'phone'), swarmOpts: { bootstrap: testnet.bootstrap }, autoJoin: false, doReplicate: true })
+    const phoneState = path.join(root, 'phone-documents')
+    const openedOnPhone = []
+    phoneSync = attachDeviceSync(phoneSdk, {
+      link,
+      stateDirectory: phoneState,
+      device: 'phone',
+      // A drive of its own, which a phone with a link never lists.
+      ownDrives: () => [{ id: 'ab'.repeat(32), key: 'cd'.repeat(32) }],
+      openDrive: async (id) => {
+        openedOnPhone.push(id)
+        return null
+      },
+      took: () => mark,
+      logger: { warn () {} }
+    })
+    expect(phoneSync).to.not.equal(null)
+
+    await until(() => desktopSync.online.size === 1, 'the desktop to see the phone online')
+    await until(() => phoneSync.online.size === 1, 'the phone to see the desktop online')
+    await until(() => state(userDataDir).devices[0]?.type === 'phone', 'the desktop to list the phone')
+    await until(() => state(phoneState).devices[0]?.type === 'desktop', 'the phone to list the desktop')
+    await until(() => heard.length > 0, 'the phone to say it took the send')
+    expect(heard[0]).to.deep.equal({ mark, type: 'phone' })
+
+    const onDesktop = state(userDataDir).devices[0]
+    expect(onDesktop.files).to.equal(false)
+    expect(onDesktop.drives).to.deep.equal([])
+    const onPhone = state(phoneState).devices[0]
+    expect(onPhone.files).to.equal(false)
+    expect(onPhone.drives, 'the desktop listed its private drive to a phone with a link').to.deep.equal([])
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    expect(openedOnPhone).to.deep.equal([])
+    const entries = await listPrivateHyperdrives(userDataDir)
+    expect(entries.map((entry) => entry.name)).to.deep.equal(['report.pdf'])
+  })
+
+  it('never meets a link made from someone else\'s key', async function () {
+    root = await mkdtemp(path.join(os.tmpdir(), 'peersky-desktop-link-'))
+    testnet = await createTestnet(8)
+    const key = randomBytes(32)
+    const userDataDir = path.join(root, 'profile')
+    mkdirSync(userDataDir, { recursive: true })
+    await writeFile(path.join(userDataDir, 'private-drive-key.json'), JSON.stringify({ version: 1, key: key.toString('hex') }))
+    desktopSdk = await createSDK({ storage: path.join(root, 'hyper-private'), swarmOpts: { bootstrap: testnet.bootstrap }, autoJoin: true, doReplicate: true })
+    desktopSync = await startDesktopDeviceSync(desktopSdk, { userDataDir, openPrivateDrive: async () => null, logger: { warn () {} } })
+
+    // The right topic with the wrong proof key: found, then refused.
+    const made = deviceSyncLink(key)
+    phoneSdk = await createSDK({ storage: path.join(root, 'phone'), swarmOpts: { bootstrap: testnet.bootstrap }, autoJoin: false, doReplicate: true })
+    phoneSync = attachDeviceSync(phoneSdk, {
+      link: { topic: made.topic.toString('hex'), proofKey: randomBytes(32).toString('hex') },
+      stateDirectory: path.join(root, 'phone-documents'),
+      device: 'phone',
+      openDrive: async () => null,
+      logger: { warn () {} }
+    })
+    await until(() => desktopSdk.swarm.connections.size > 0, 'the two to connect')
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    expect(desktopSync.online.size).to.equal(0)
+    expect(phoneSync.online.size).to.equal(0)
+    expect(state(userDataDir).devices).to.deep.equal([])
+  })
 })
 
 // On the local network, hyperdht-mdns 2 connects with a key made up for that
@@ -176,7 +271,7 @@ describe('private sync on the local network', function () {
     await rm(root, { recursive: true, force: true })
   })
 
-  function lanDevice (name, identityKey, identityGate) {
+  function lanDevice (name, identityKey, identityGate, { link = null } = {}) {
     const swarm = new EventEmitter()
     // The store's network key: who this device is.
     swarm.keyPair = HyperDHT.keyPair()
@@ -185,7 +280,8 @@ describe('private sync on the local network', function () {
     const stateDirectory = path.join(root, name)
     mkdirSync(stateDirectory, { recursive: true })
     const sync = attachDeviceSync(runtime, {
-      identityKey,
+      identityKey: link ? null : identityKey,
+      link,
       stateDirectory,
       device: name === 'phone' ? 'phone' : 'desktop',
       openDrive: async () => null,
@@ -248,6 +344,16 @@ describe('private sync on the local network', function () {
     const slow = (...args) => HyperDHTmDNS.identityGate(...args).then((result) => new Promise((resolve) => setTimeout(() => resolve(result), 300)))
     const desktop = lanDevice('desktop', key, HyperDHTmDNS.identityGate)
     const phone = lanDevice('phone', key, slow)
+    await connect(desktop, phone)
+    await until(() => desktop.sync.online.has(phone.id) && phone.sync.online.has(desktop.id), 'the two devices to know each other')
+  })
+
+  it('meets a phone with a device link on the local network too', async function () {
+    if (typeof HyperDHTmDNS.identityGate !== 'function') this.skip()
+    const key = randomBytes(32)
+    const made = deviceSyncLink(key)
+    const desktop = lanDevice('desktop', key, HyperDHTmDNS.identityGate)
+    const phone = lanDevice('phone', null, HyperDHTmDNS.identityGate, { link: made })
     await connect(desktop, phone)
     await until(() => desktop.sync.online.has(phone.id) && phone.sync.online.has(desktop.id), 'the two devices to know each other')
   })

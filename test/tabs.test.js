@@ -105,6 +105,22 @@ describe('dragging a tab between private and normal windows', function () {
   })
 })
 
+// A window that comes back with no saved tabs of its own still shows tabs,
+// from its own copy. Saves stopped while it was the only window, so tabs.json,
+// which a send to a phone packs, never got them.
+describe('a window that came back without saved tabs', function () {
+  it('is saved like any other, also when it is the only window', async function () {
+    const { manager } = await loadWindowManager()
+    const win = manager.open({ url: 'peersky://home', savedTabs: null })
+    expect(win.savedTabs).to.equal(null)
+    const save = sinon.stub(manager, 'saveCompleteState').resolves()
+
+    await manager.saveOpened()
+
+    expect(save.calledOnce).to.equal(true)
+  })
+})
+
 /** A WindowManager over stubbed Electron, for driving its IPC handlers. */
 async function loadWindowManager () {
   const handlers = new Map()
@@ -310,6 +326,29 @@ describe('media autoplay', function () {
     expect(prefs, 'the webview sets its web preferences').to.not.equal(null)
     expect(prefs[1].split(',')).to.include('autoplayPolicy=document-user-activation-required')
   })
+
+  it('needs it in an extension\'s side panel too', function () {
+    const prefs = renderer.match(/sidePanelWebview\.setAttribute\('webpreferences', '([^']+)'\)/)
+    expect(prefs, 'the side panel sets its web preferences').to.not.equal(null)
+    expect(prefs[1].split(',')).to.include('autoplayPolicy=document-user-activation-required')
+  })
+})
+
+// A new tab showed the see-through window (black in a recording) for about
+// 0.2 s: until its page painted, and on the home page until the wallpaper
+// was drawn. PeerSky's own pages now have the theme's background behind them.
+describe('a new tab before its page paints', function () {
+  it('shows the theme\'s background behind PeerSky\'s own pages', async function () {
+    const css = await source('../src/pages/theme/index.css')
+    expect(css).to.match(/\.tab-webview\[src\^="peersky:\/\/"\] \{\n {2}background-color: var\(--browser-theme-background\);\n\}/)
+    // A new tab starts on the home page, so the rule holds from its start.
+    expect(tabBar).to.contain("addTab (url = 'peersky://home'")
+  })
+
+  it('leaves the transparent theme see-through', async function () {
+    const themes = await source('../src/pages/theme/themes.css')
+    expect(themes).to.match(/\[data-theme="transparent"\] \{\n {2}--browser-theme-background: none;/)
+  })
 })
 
 // The restore handler was a stub, so a restored or moved tab had no history.
@@ -498,8 +537,40 @@ describe('a page with no title of its own', function () {
 
   it('takes that title only when the page gave none since it navigated', function () {
     expect(tabBar).to.contain('if (tab) tab.pageNamedItself = false')
-    expect(tabBar).to.contain('if (tab) tab.pageNamedItself = true')
-    expect(tabBar).to.match(/loaded\.pageNamedItself === false[\s\S]{0,300}titleFromAddress\(url\)/)
+    expect(tabBar).to.contain('if (tab) tab.pageNamedItself = Boolean(e.title)')
+    expect(tabBar).to.match(/loaded\.pageNamedItself === false[\s\S]{0,300}titleWithoutOwn\(webview\.getURL\(\), webview\.getTitle\(\)\)/)
+  })
+})
+
+// A .txt tab brought back by Reopen Closed Tab, or moved to another window,
+// said "Untitled" in the tab and the window's title: its page sends an empty
+// title as it loads from the tab's saved pages.
+describe('a page that sends an empty title', function () {
+  const fn = (name) => {
+    const start = tabBar.indexOf(`function ${name} (`)
+    expect(start, `tab-bar.js has ${name}`).to.not.equal(-1)
+    return tabBar.slice(start, tabBar.indexOf('\n}\n', start) + 2)
+  }
+  const handler = tabBar.slice(
+    tabBar.indexOf("webview.addEventListener('page-title-updated'"),
+    tabBar.indexOf("webview.addEventListener('did-navigate', (e) => {")
+  )
+
+  it('is named after its address, as when it first loaded', function () {
+    // eslint-disable-next-line no-new-func
+    const titleWithoutOwn = new Function(`${fn('titleFromAddress')}\n${fn('titleWithoutOwn')}; return titleWithoutOwn`)()
+    const url = 'https://www.rfc-editor.org/rfc/rfc2324.txt'
+    expect(titleWithoutOwn(url, 'rfc-editor.org/rfc/rfc2324.txt')).to.equal('rfc-editor.org/rfc/rfc2324.txt')
+    expect(titleWithoutOwn(url, url)).to.equal('rfc2324.txt')
+    expect(titleWithoutOwn(url, '')).to.equal('rfc2324.txt')
+    expect(titleWithoutOwn('hyper://blog.example/', '')).to.equal('blog.example')
+  })
+
+  it('never turns an empty title into "Untitled" when the address names the page', function () {
+    expect(handler).to.not.match(/e\.title \|\| 'Untitled'/)
+    expect(handler).to.contain("e.title || titleWithoutOwn(webview.getURL(), webview.getTitle()) || 'Untitled'")
+    // Not named by the page: the address's name may still follow when it stops loading.
+    expect(handler).to.contain('if (tab) tab.pageNamedItself = Boolean(e.title)')
   })
 })
 

@@ -5,14 +5,16 @@ import { createLogger } from '../logger.js'
 import backupManager, { defaultBackupName } from './backup-manager.js'
 import { uploadBackup, downloadBackupFromAddress } from './p2p-backup.js'
 import { getDeviceKeys, getPublicDeviceInfo } from './device-keys.js'
-import { createPairingSession, encodePairingString } from './identity-transfer.js'
+import { createPairingSession, decodePairingString, encodePairingString } from './identity-transfer.js'
 import { clearPairedMobile, readPairedMobile } from './mobile-pairing.js'
 import { rememberPairingNonce } from './pairing-sessions.js'
 import { tabsNotOpen } from './phone-sync.js'
 import { assertCaller } from './ipc-caller.js'
-import { linkDeviceCodeFrom } from './link-device-code.js'
+import { linkDeviceCodeFrom, linkDeviceCodeKind } from './link-device-code.js'
 import { listPrivateHyperdrives } from '../protocols/private-hyperdrive-registry.js'
-import { chatTakesTransfers, getDeviceSyncSnapshot, stopHyperPublish } from '../protocols/hyper-handler.js'
+import { getPrivateDriveKey } from './private-drive-key.js'
+import { chatTakesTransfers, getDeviceSyncSnapshot, hyperPublishProgress, stopHyperPublish } from '../protocols/hyper-handler.js'
+import { expectTook, tookAt } from './link-progress.js'
 import { forgetSyncedDevice } from '../protocols/device-sync-state.js'
 import { p2pmdTakesTransfers } from './p2pmd-notes.js'
 
@@ -39,10 +41,35 @@ async function openTabsBeside (event, tabs, getTabs) {
 
 // Register IPC handlers for the backup & restore UI. getTabs reads every
 // window's tabs, so a phone's tab already open here is not opened again.
-// Onboarding shows this computer's code and has Paste link too.
-const ONBOARDING_CHANNELS = new Set(['backup-device-info', 'backup-read-code'])
+// saveTabs writes them down, so a backup or a send has the tabs open now.
+// Onboarding shows this computer's code and has Paste link and the link field
+// too.
+const ONBOARDING_CHANNELS = new Set(['backup-device-info', 'backup-read-code', 'backup-check-code'])
 
-export function setupBackupIpc ({ getTabs } = {}) {
+// The mark each send out from here waits on, by its drive (link-progress.js).
+const sendMarks = new Map()
+const MAX_SEND_MARKS = 16
+
+export const PHONE_TAKES_NO_FILE = 'A phone cannot open a saved file. Choose Send instead, and scan it with the phone.'
+
+function deviceTypeOfCode (code) {
+  try {
+    return decodePairingString(code).deviceType
+  } catch {
+    return ''
+  }
+}
+
+function driveOf (address) {
+  try {
+    const url = new URL(String(address || '').trim())
+    return url.protocol === 'hyper:' ? url.hostname.toLowerCase() : ''
+  } catch {
+    return ''
+  }
+}
+
+export function setupBackupIpc ({ getTabs, saveTabs } = {}) {
   backupManager.clearLeftoverStaging().catch((error) => {
     log.error(`Could not clear leftover restore staging: ${error.message}`)
   })
@@ -73,7 +100,7 @@ export function setupBackupIpc ({ getTabs } = {}) {
         if (!event.sender.isDestroyed()) {
           event.sender.send('backup-progress', { phase: 'create', ...data })
         }
-      }, { includePrivate: payload.includePrivate === true })
+      }, { includePrivate: payload.includePrivate === true, saveOpenTabs: saveTabs })
       return { success: true, filePath: result.filePath, bytes: result.bytes }
     } catch (error) {
       log.error(`Backup create failed: ${error.message}`)
@@ -138,7 +165,10 @@ export function setupBackupIpc ({ getTabs } = {}) {
   handle('backup-private-hyperdrives', async () => {
     try {
       const items = await listPrivateHyperdrives(app.getPath('userData'))
-      return { success: true, items }
+      // A send to a phone takes the private files key, which Link Device
+      // speaks of only when there is one.
+      const hasKey = Boolean(await getPrivateDriveKey(app.getPath('userData')).catch(() => null))
+      return { success: true, items, hasKey }
     } catch (error) {
       log.error(`Private Hyperdrive listing failed: ${error.message}`)
       return { success: false, error: error.message }
@@ -148,6 +178,10 @@ export function setupBackupIpc ({ getTabs } = {}) {
   handle('backup-identity-create', async (event, payload = {}) => {
     try {
       const { targetPairingPayload } = payload
+      // A phone takes a send, never a saved file: it refuses a desktop's zip.
+      if (deviceTypeOfCode(targetPairingPayload) === 'mobile') {
+        return { success: false, error: PHONE_TAKES_NO_FILE }
+      }
       const win = ownerWindow(event)
       const saveOptions = {
         title: 'Save Peersky Identity Transfer',
@@ -162,7 +196,8 @@ export function setupBackupIpc ({ getTabs } = {}) {
 
       const result = await backupManager.createIdentityTransferBackup(filePath, {
         targetPairingPayload,
-        includePrivate: payload.includePrivate !== false
+        includePrivate: payload.includePrivate !== false,
+        saveOpenTabs: saveTabs
       })
       await backupManager.recordPairedMobile(result.mobileKey)
       return { success: true, filePath: result.filePath, bytes: result.bytes, manifest: result.manifest }
@@ -202,13 +237,27 @@ export function setupBackupIpc ({ getTabs } = {}) {
       const { targetPairingPayload } = payload
       const result = await backupManager.createIdentityTransferBackup(outPath, {
         targetPairingPayload,
-        includePrivate: payload.includePrivate !== false
+        includePrivate: payload.includePrivate !== false,
+        saveOpenTabs: saveTabs
       })
       const ttlMs = result.manifest.identityTransfer.expiresAt - Date.now()
       const upload = await uploadBackup(result.filePath, 'hyper', { ephemeral: true, ttlMs })
       // Only now is the transfer out where the phone can fetch it.
       await backupManager.recordPairedMobile(result.mobileKey)
-      return { success: true, bytes: result.bytes, manifest: result.manifest, verificationCode: result.verificationCode, ...upload }
+      const mark = expectTook(result.manifest.identityTransfer.channel)
+      const drive = driveOf(upload.address)
+      if (mark && drive) {
+        sendMarks.set(drive, mark)
+        while (sendMarks.size > MAX_SEND_MARKS) sendMarks.delete(sendMarks.keys().next().value)
+      }
+      return {
+        success: true,
+        bytes: result.bytes,
+        manifest: result.manifest,
+        verificationCode: result.verificationCode,
+        included: result.included,
+        ...upload
+      }
     } catch (error) {
       log.error(`Identity transfer Hyper upload failed: ${error.message}`)
       return { success: false, error: error.message }
@@ -219,7 +268,13 @@ export function setupBackupIpc ({ getTabs } = {}) {
 
   // Paste on Link Device and onboarding (link-device-code.js).
   handle('backup-read-code', async () => {
-    return { success: true, text: linkDeviceCodeFrom(clipboard.readText()) }
+    const text = linkDeviceCodeFrom(clipboard.readText())
+    return { success: true, text, kind: linkDeviceCodeKind(text) }
+  })
+
+  // What a code or link typed or pasted into a field is, as it is typed.
+  handle('backup-check-code', async (_event, payload = {}) => {
+    return { success: true, kind: linkDeviceCodeKind(typeof payload?.text === 'string' ? payload.text : '') }
   })
 
   // Stop sending: the link stops working now, not when its time runs out.
@@ -229,6 +284,18 @@ export function setupBackupIpc ({ getTabs } = {}) {
     } catch (error) {
       log.error(`Stopping a transfer failed: ${error.message}`)
       return { success: false, error: error.message }
+    }
+  })
+
+  // Send from here: how much of a send the other device has, and whether it
+  // said it took it, so the page moves on by itself.
+  handle('backup-identity-send-status', async (_event, payload = {}) => {
+    const drive = driveOf(payload?.address)
+    if (!drive) return { success: false, error: 'Not a Link Device send' }
+    return {
+      success: true,
+      sent: hyperPublishProgress(`hyper://${drive}/`),
+      took: tookAt(sendMarks.get(drive)) > 0
     }
   })
 

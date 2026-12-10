@@ -181,6 +181,67 @@ describe('request gate: local files', () => {
   })
 })
 
+describe('request gate: names that get no Sec-Fetch-Site', () => {
+  // A local file sends no Origin there, and the browser no Sec-Fetch-Site, so
+  // the local AI API could not tell the page from a program.
+  const fromFile = { initiatorOrigin: 'file://', frameUrl: 'file:///Users/me/Downloads/page.html', source: 'tab' }
+  const names = [
+    'http://0.0.0.0:11435', 'http://0:11435', 'https://0.0.0.0:11435', 'http://[::]:11435', 'http://[0:0::0]:11435',
+    'http://host.docker.internal:11435', 'http://HOST.docker.internal.:11435'
+  ]
+  const calls = [['/api/tags', 'GET'], ['/v1/chat/completions', 'POST'], ['/api/chat', 'POST']]
+
+  it('keeps a local file and every other page from reaching them', () => {
+    for (const base of names) {
+      for (const [path, method] of calls) {
+        for (const resourceType of ['xhr', 'subFrame', 'script', 'stylesheet', 'media', 'ping', 'other']) {
+          const verdict = gateRequest({ url: base + path, method, resourceType, ...fromFile })
+          expect(verdict.action, `${resourceType} ${method} ${base}${path}`).to.equal('block')
+        }
+        expect(fetchFrom(base + path, 'https://evil.example/', method).action, base).to.equal('block')
+        expect(fetchFrom(base + path, 'http://127.0.0.1:3000/', method).action, base).to.equal('block')
+        // A worker of a sandboxed frame has an opaque origin and no frame.
+        const worker = gateRequest({ url: base + path, method, resourceType: 'xhr', initiatorOrigin: 'null', source: 'tab' })
+        expect(worker.action, base).to.equal('block')
+      }
+      // A form a page posts there opens in the tab, with the page's data.
+      const form = gateRequest({ url: base + '/api/chat', method: 'POST', resourceType: 'mainFrame', ...fromFile })
+      expect(form.action, base).to.equal('block')
+    }
+  })
+
+  it('lets a tab open them, and a page there load from them, as on a dev server', () => {
+    for (const base of names) {
+      expect(gateRequest({ url: base + '/', method: 'GET', resourceType: 'mainFrame', source: 'tab' }).action, base).to.equal('allow')
+      expect(gateRequest({ url: base + '/api/tags', method: 'GET', resourceType: 'mainFrame', ...fromFile }).action, base).to.equal('allow')
+      // A picture the page cannot read, as a JSON answer never shows as one.
+      expect(gateRequest({ url: base + '/logo.png', method: 'GET', resourceType: 'image', ...fromFile }).action, base).to.equal('allow')
+    }
+    const devPage = (url, method, resourceType, origin = 'http://0.0.0.0:8000') =>
+      fetchFrom(url, `${origin}/`, method, { initiatorOrigin: origin, resourceType }).action
+    expect(devPage('http://0.0.0.0:8000/app.js', 'GET', 'script')).to.equal('allow')
+    expect(devPage('http://0.0.0.0:8000/save', 'POST', 'xhr')).to.equal('allow')
+    expect(devPage('http://0.0.0.0:8000/form', 'POST', 'mainFrame')).to.equal('allow')
+    expect(devPage('http://[::]:5173/@vite/client', 'GET', 'script', 'http://[::]:5173')).to.equal('allow')
+  })
+
+  it('lets the browser load from them: the window a tab\'s icon, a download its file', () => {
+    const shell = { initiatorOrigin: 'file://', frameUrl: 'file:///Applications/PeerSky.app/src/pages/index.html', source: 'shell' }
+    for (const base of names) {
+      // The window checks a page's icon before it keeps it with a bookmark.
+      expect(gateRequest({ url: base + '/favicon.ico', method: 'GET', resourceType: 'xhr', ...shell }).action, base).to.equal('allow')
+      // Save Image As, from the page's menu: no page asked for it.
+      expect(gateRequest({ url: base + '/logo.png', method: 'GET', resourceType: 'other', source: 'other' }).action, base).to.equal('allow')
+    }
+  })
+
+  it('leaves loopback names to the servers, which get Sec-Fetch-Site there', () => {
+    for (const url of ['http://127.0.0.1:11435/api/tags', 'http://localhost:11435/api/tags', 'http://[::1]:11435/api/tags', 'http://a.localhost:11435/api/tags']) {
+      expect(gateRequest({ url, method: 'GET', resourceType: 'xhr', ...fromFile }).action, url).to.equal('allow')
+    }
+  })
+})
+
 describe('request gate: p2p writes', () => {
   it('lets reads through from anywhere', () => {
     expect(fetchFrom('hyper://abc/index.html', 'https://example.com/').action).to.equal('allow')
@@ -207,8 +268,24 @@ describe('request gate: p2p writes', () => {
 
   it('asks an app added under peersky://myapps, like any other site', () => {
     expect(fetchFrom('hyper://localhost/?key=blog', 'peersky://myapps/notes/', 'POST')).to.deep.equal({ action: 'ask', caller: 'peersky://myapps/notes/' })
-    const fromOrigin = gateRequest({ url: 'hyper://abc/x', method: 'PUT', resourceType: 'xhr', initiatorOrigin: 'peersky://myapps' })
-    expect(fromOrigin).to.deep.equal({ action: 'ask', caller: 'peersky://myapps' })
+  })
+
+  // The added apps share the origin peersky://myapps, and the gate named only
+  // that, so Allow given to one let every added app publish.
+  it('names the app that writes by its frame, not by the origin the added apps share', () => {
+    const write = (frameUrl, initiatorOrigin = 'peersky://myapps') =>
+      gateRequest({ url: 'hyper://abc/x', method: 'PUT', resourceType: 'xhr', initiatorOrigin, frameUrl })
+    expect(write('peersky://myapps/notes/')).to.deep.equal({ action: 'ask', caller: 'peersky://myapps/notes/' })
+    expect(write('peersky://myapps/board/edit.html?x=1')).to.deep.equal({ action: 'ask', caller: 'peersky://myapps/board/edit.html?x=1' })
+    expect(write('peersky://MyApps/notes/', 'peersky://MyApps')).to.deep.equal({ action: 'ask', caller: 'peersky://MyApps/notes/' })
+    // A frame with no address of its own, or none that is an added app's.
+    for (const frameUrl of [undefined, '', 'about:blank', 'about:srcdoc', 'blob:peersky://myapps/1234', 'data:text/html,hi', 'https://example.com/', 'peersky://p2p/p2pmd/']) {
+      expect(write(frameUrl), String(frameUrl)).to.deep.equal({ action: 'block' })
+    }
+    // Reads still pass, and other sites are named as before.
+    expect(gateRequest({ url: 'hyper://abc/x', method: 'GET', resourceType: 'xhr', initiatorOrigin: 'peersky://myapps' }).action).to.equal('allow')
+    expect(write('about:blank', 'https://site.example')).to.deep.equal({ action: 'ask', caller: 'https://site.example/' })
+    expect(write('hyper://abc123/page.html', 'hyper://abc123')).to.deep.equal({ action: 'ask', caller: 'hyper://abc123' })
   })
 })
 

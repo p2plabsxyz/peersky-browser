@@ -125,7 +125,7 @@ describe('desktop device sync', function () {
       ]
     })
     const snapshot = deviceSyncSnapshot(userDataDir, new Set([phone]))
-    expect(snapshot.devices).to.deep.equal([{ id: phone, type: 'phone', online: true, firstSeen: 5, lastSeen: 5 }])
+    expect(snapshot.devices).to.deep.equal([{ id: phone, type: 'phone', online: true, firstSeen: 5, lastSeen: 5, files: true }])
     const base = urlOf(PHONE_DRIVE).slice(0, -1)
     expect(snapshot.files).to.deep.equal([
       { type: 'file', name: 'a, b?.jpg', byteLength: 9, deviceId: phone, deviceType: 'phone', url: `${base}/a,%20b%3F.jpg`, new: false },
@@ -133,6 +133,17 @@ describe('desktop device sync', function () {
     ])
     // decodeURI, as the private store reads it, gives the name back.
     expect(decodeURI(new URL(snapshot.files[0].url).pathname)).to.equal('/a, b%3F.jpg')
+  })
+
+  it('says which devices were linked without private files', async function () {
+    userDataDir = await profile()
+    const phone = '7e'.repeat(32)
+    recordDeviceHello(userDataDir, { id: phone, type: 'phone', drives: [PHONE_DRIVE], now: 5 })
+    // The same phone, linked again with no private files: its drive goes.
+    recordDeviceHello(userDataDir, { id: phone, type: 'phone', drives: [], files: false, now: 6 })
+    const snapshot = deviceSyncSnapshot(userDataDir, new Set())
+    expect(snapshot.devices).to.deep.equal([{ id: phone, type: 'phone', online: false, firstSeen: 5, lastSeen: 6, files: false }])
+    expect(snapshot.files).to.deep.equal([])
   })
 
   it('answers the Hyperdrive app alone', function () {

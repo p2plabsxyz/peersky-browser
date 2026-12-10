@@ -1,5 +1,6 @@
 @import url('browser://theme/vars.css');
 @import url('browser://theme/style.css');
+@import url('browser://theme/ask.css');
 
 body {
   padding: 0;
@@ -365,6 +366,17 @@ body {
   border-color: #aa2222;
 }
 
+/* Clear memory: its button, or its Cancel and Delete all while it asks. */
+.llm-memory-clear-confirm {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.llm-memory-clear-confirm[hidden],
+#llm-memory-clear[hidden] {
+  display: none;
+}
+
 /* Extension Rows */
 .extension-row {
   display: flex;
@@ -623,6 +635,52 @@ body {
   color: var(--settings-text-primary);
 }
 
+/* Peer Stat Display. Its rows come and go with the hidden attribute, which
+   .setting-row's own display would otherwise win over. */
+#stat-display-section .setting-row[hidden] {
+  display: none;
+}
+
+/* The last row shown ends the box, as the last row does anywhere else. */
+#stat-display-section .setting-row:not(:has(~ .setting-row:not([hidden]))) {
+  border-bottom: none;
+  margin-bottom: -1rem;
+}
+
+#stat-display-section .custom-select.drop-up .select-dropdown {
+  top: auto;
+  bottom: 100%;
+}
+
+/* With AI off, the AI mesh screen is not a choice. */
+html[data-peersky-ai="off"] #stat-display-section .stat-ai {
+  display: none;
+}
+
+/* The screens to choose, three to a line */
+.stat-screens {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 380px;
+  max-width: 60%;
+}
+
+.stat-screens .checkbox-row {
+  margin-top: 0;
+  align-items: center;
+}
+
+.stat-screens .checkbox-row input[type="checkbox"] {
+  transform: none;
+}
+
+@media (max-width: 720px) {
+  .stat-screens {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Checkbox row (grid aligned) */
 .checkbox-row {
   margin-top: 8px;
@@ -727,29 +785,49 @@ body {
   margin-left: 4px;
 }
 
-
-/* Responsive Design - Simplified */
+/* Responsive Design - Simplified. The sections go in a row above the page,
+   so each one can still be reached. */
 @media (max-width: 749px) {
+  .settings-layout {
+    flex-direction: column;
+  }
+
   .settings-sidebar {
+    width: auto;
+    height: auto;
+    position: static;
+    border-right: none;
+    border-bottom: 1px solid var(--settings-border);
+  }
+
+  .sidebar-header {
     display: none;
+  }
+
+  .sidebar-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .settings-sidebar .nav-item {
+    width: auto;
+    min-height: 0;
+    padding: 0.35rem 0.5rem;
+  }
+
+  .settings-sidebar .nav-icon {
+    display: none !important;
   }
 
   .settings-content {
     padding: 1.5rem;
     margin-left: 0;
     width: 100%;
-  }
-}
-
-/* Minimum usable width - prevent layout from becoming too cramped */
-@media (max-width: 600px) {
-  .settings-content {
-    min-width: 600px;
-    overflow-x: auto;
-  }
-
-  .settings-wrapper {
-    overflow-x: auto;
+    height: auto;
+    flex: 1;
+    min-height: 0;
   }
 }
 
@@ -791,7 +869,7 @@ body {
   opacity: 0.6;
 }
 
-#llm-config .setting-hint {
+#llm-section .setting-hint {
   font-size: 11px;
   line-height: 1.45;
   opacity: 0.75;
@@ -800,7 +878,12 @@ body {
   white-space: normal;
 }
 
-#llm-config .setting-hint code {
+/* A hint under a row's name keeps a little space from it. */
+#llm-section .setting-label > .setting-hint {
+  margin-top: 4px;
+}
+
+#llm-section .setting-hint code {
   background: rgba(0, 0, 0, 0.1);
   padding: 2px 6px;
   border-radius: 3px;
@@ -1123,4 +1206,889 @@ html[data-theme="light"] .archive-hash {
 }
 .archive-note-link:hover {
   text-decoration: underline;
+}
+
+/* AI / LLMs: the built-in engine's models and local API, and the AI mesh
+   (static/js/ai-mesh-settings.js). The segments and the dialog look as they
+   do on Link Device (backup.html). */
+#llm-section [hidden] {
+  display: none !important;
+}
+
+/* A row with only hidden rows after it is the last one shown. */
+#llm-section .setting-row:not(:has(~ :not([hidden]))) {
+  border-bottom: none;
+  margin-bottom: -1rem;
+}
+
+#llm-config .setting-control.aim-fixed,
+#llm-config .aim-toggle-row .setting-control {
+  flex: none;
+}
+
+#llm-config .setting-row.aim-toggle-row {
+  align-items: center;
+}
+
+/* A model's name is the long part of its row. */
+#llm-config .aim-model-row > .setting-label {
+  flex: 0 1 220px;
+}
+
+/* The select and Get models span the row, as the other server's fields do:
+   the theme centres what a control holds. */
+#llm-config .aim-model-row > .setting-control {
+  align-items: stretch;
+}
+
+.setting-row.aim-block {
+  display: block;
+}
+
+.setting-row.aim-block > * + * {
+  margin-top: 10px;
+}
+
+.setting-row.aim-wrap-row {
+  flex-wrap: wrap;
+}
+
+.setting-row.aim-wrap-row > .aim-error {
+  flex-basis: 100%;
+  margin-top: 6px;
+}
+
+.aim-segmented {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--settings-text-primary) 8%, var(--settings-card-bg));
+}
+
+.aim-segmented button {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--settings-text-secondary);
+  font: inherit;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.aim-segmented button[aria-checked="true"] {
+  background: var(--settings-bg-secondary);
+  color: var(--settings-text-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+/* Room for each label in bold, so choosing one does not move the control. */
+.aim-segmented button::after {
+  content: attr(data-label);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+}
+
+.aim-segmented button:focus:not(:focus-visible),
+.aim-result-head:focus:not(:focus-visible),
+.aim-link-btn:focus:not(:focus-visible),
+.aim-details > summary:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.aim-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aim-inline.aim-center {
+  justify-content: center;
+}
+
+.aim-inline > .btn {
+  height: 32px;
+}
+
+.aim-select,
+.aim-input {
+  height: 32px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--settings-border);
+  border-radius: 4px;
+  background: var(--settings-bg-secondary);
+  color: var(--settings-text-primary);
+  font-family: inherit;
+  font-size: 0.85rem;
+}
+
+/* The arrow is drawn here, as the page's other selects draw theirs (a small
+   triangle in the secondary text color), with room on its right. */
+.aim-select {
+  min-width: 160px;
+  padding: 0 34px 0 10px;
+  cursor: pointer;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--settings-text-secondary) 50%),
+    linear-gradient(135deg, var(--settings-text-secondary) 50%, transparent 50%);
+  background-position:
+    calc(100% - 19px) calc(50% + 1px),
+    calc(100% - 14px) calc(50% + 1px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.aim-select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.aim-input {
+  padding: 0 10px;
+}
+
+.aim-select:focus,
+.aim-input:focus {
+  outline: none;
+  border-color: var(--browser-theme-primary-highlight, #3b82f6);
+}
+
+.aim-input[aria-invalid="true"] {
+  border-color: var(--settings-danger-color);
+}
+
+.aim-number {
+  width: 120px;
+}
+
+#ai-model-select {
+  flex: 1;
+}
+
+#ai-search,
+.aim-code-input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.aim-code-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+#ai-device-name,
+#ai-public-topic {
+  width: 220px;
+}
+
+.aim-subhead {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--settings-text-secondary);
+}
+
+.aim-note,
+.aim-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--settings-text-secondary);
+}
+
+/* As the hints of the rows above (#llm-section .setting-hint). */
+.aim-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.45;
+  opacity: 0.75;
+}
+
+.aim-error {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--settings-danger-color);
+  overflow-wrap: anywhere;
+}
+
+.aim-note:empty,
+.aim-hint:empty,
+.aim-error:empty {
+  display: none;
+}
+
+.aim-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--settings-text-primary);
+  background: rgba(231, 162, 59, 0.16);
+}
+
+.aim-summary {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--settings-text-primary);
+}
+
+.aim-empty {
+  font-size: 0.82rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.aim-list > * {
+  padding: 8px 0;
+}
+
+.aim-list > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--settings-border) 45%, transparent);
+}
+
+.aim-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.aim-item-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.aim-item-title {
+  font-size: 0.88rem;
+  color: var(--settings-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.aim-item-desc {
+  margin-top: 2px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--settings-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.aim-item-state {
+  font-size: 0.8rem;
+  color: var(--settings-text-secondary);
+  white-space: nowrap;
+}
+
+.aim-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.btn.aim-btn-danger {
+  color: var(--settings-danger-color);
+  border-color: color-mix(in srgb, var(--settings-danger-color) 60%, var(--settings-border));
+}
+
+.btn.aim-btn-danger:hover {
+  background: color-mix(in srgb, var(--settings-danger-color) 12%, var(--settings-bg-secondary));
+}
+
+.aim-progress {
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--settings-text-primary) 12%, transparent);
+}
+
+.aim-progress-fill {
+  width: 0;
+  height: 100%;
+  background: var(--browser-theme-primary-highlight, #3b82f6);
+  transition: width 0.3s ease;
+}
+
+.aim-download.failed .aim-item-desc {
+  color: var(--settings-danger-color);
+}
+
+.aim-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.aim-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--settings-border);
+  border-radius: 8px;
+  background: var(--settings-bg-secondary);
+}
+
+.aim-card-action {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.aim-result-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--settings-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.aim-result-head::before {
+  content: '\25B8';
+  font-size: 0.75rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-result-head[aria-expanded="true"]::before {
+  content: '\25BE';
+}
+
+.aim-result-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.aim-result-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0 2px 18px;
+}
+
+.aim-quant {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(90px, 1fr) minmax(130px, 1.5fr) 120px;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+/* Column titles over a model's quantizations. */
+.aim-quant-head {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--settings-border);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--settings-text-secondary);
+}
+
+/* Each row is a grid of its own: a set last column keeps them in line. */
+.aim-quant > :last-child {
+  justify-self: end;
+}
+
+.aim-quant-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+/* How well a model runs here: a pill from green to red, its color mixed
+   toward the text color so it reads on light and dark themes. */
+.aim-fit {
+  --fit: #22c55e;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--fit) 70%, var(--settings-text-primary));
+  background: color-mix(in srgb, var(--fit) 15%, transparent);
+}
+
+.aim-fit::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fit);
+}
+
+.aim-fit-good,
+.aim-fit-local {
+  --fit: #22c55e;
+}
+
+.aim-fit-ok {
+  --fit: #eab308;
+}
+
+.aim-fit-tight,
+.aim-fit-mesh {
+  --fit: #f97316;
+}
+
+.aim-fit-too-big {
+  --fit: #ef4444;
+}
+
+/* The label goes under a name that needs the whole line. */
+.aim-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.aim-card-head > .aim-item-title {
+  white-space: nowrap;
+}
+
+.aim-address {
+  padding: 5px 10px;
+  border: 1px solid var(--settings-border);
+  border-radius: 6px;
+  background: var(--settings-bg-secondary);
+  color: var(--settings-text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* No address while the port is taken: no empty box beside Copy. */
+.aim-address:empty {
+  display: none;
+}
+
+.aim-inline-label {
+  margin-left: 8px;
+  font-size: 0.82rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-device .aim-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22a55b;
+}
+
+.aim-device .aim-dot.self {
+  background: var(--browser-theme-primary-highlight, #3b82f6);
+}
+
+.aim-device-state {
+  flex: none;
+  font-size: 0.8rem;
+  text-align: right;
+  color: var(--settings-text-secondary);
+}
+
+/* A device of the mesh that cannot be reached now: muted, with a grey dot. */
+.aim-device.aim-offline .aim-item-title {
+  color: var(--settings-text-secondary);
+}
+
+.aim-device.aim-offline .aim-dot {
+  background: var(--settings-text-secondary);
+  opacity: 0.6;
+}
+
+/* Lending in green, not lending in red, mixed toward the text color so each
+   reads on a light or a dark theme. */
+.aim-lend-on,
+.aim-lend-off {
+  font-weight: 600;
+}
+
+.aim-lend-on {
+  color: color-mix(in srgb, #22c55e 62%, var(--settings-text-primary));
+}
+
+.aim-lend-off {
+  color: color-mix(in srgb, #ef4444 72%, var(--settings-text-primary));
+}
+
+.aim-hint.aim-lend-on,
+.aim-hint.aim-lend-off {
+  opacity: 1;
+  font-weight: 500;
+}
+
+/* Prefer, Auto or Never use, at the end of a device's row, and the mark
+   it shows in the row's details. */
+.aim-select.aim-mark {
+  flex: none;
+  min-width: 0;
+  width: 118px;
+}
+
+.aim-marked {
+  font-weight: 600;
+  color: var(--settings-text-primary);
+}
+
+.aim-forget {
+  flex: none;
+}
+
+.aim-mesh-list {
+  margin-top: 4px;
+}
+
+/* The strangers' devices, spaced as before they could be searched. */
+.aim-public-list > .aim-list > * + * {
+  margin-top: 10px;
+}
+
+/* A long device list: a search box above its rows, page buttons below. */
+.aim-list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 4px;
+}
+
+.aim-list-search {
+  width: 240px;
+}
+
+.aim-list-found,
+.aim-pager-range {
+  font-size: 0.8rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.aim-pager[hidden] {
+  display: none;
+}
+
+.aim-pager .btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Create a mesh and Join a mesh, below the meshes or the note on how to
+   start. */
+.aim-mesh-add,
+.aim-join {
+  margin-top: 12px;
+}
+
+.aim-name-input {
+  width: 200px;
+}
+
+/* One mesh: its name and actions, then its devices. */
+.aim-mesh-card + .aim-mesh-card {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--settings-border);
+}
+
+.aim-mesh-card > .aim-item {
+  padding-bottom: 6px;
+}
+
+.aim-mesh-card .aim-item-title {
+  font-weight: 600;
+}
+
+.aim-mesh-card .aim-device .aim-item-title {
+  font-weight: 400;
+}
+
+.aim-mesh-left {
+  margin-top: 18px;
+}
+
+.aim-field-label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 0.82rem;
+  font-weight: 550;
+  color: var(--settings-text-primary);
+}
+
+.aim-details > summary {
+  width: fit-content;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--settings-text-primary);
+}
+
+.aim-details[open] > summary {
+  margin-bottom: 12px;
+}
+
+.aim-details > .aim-warning {
+  margin-bottom: 4px;
+}
+
+.aim-link-btn {
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--browser-theme-primary-highlight, #3b82f6);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.aim-link-btn:hover {
+  text-decoration: underline;
+}
+
+.aim-qr {
+  display: flex;
+  justify-content: center;
+}
+
+/* The elf turns a click on the QR into a visit to the code. */
+.aim-qr qr-code {
+  display: block;
+  width: 200px;
+  height: 200px;
+  padding: 10px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: #fff;
+  color: #333;
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+
+.aim-code {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--browser-theme-primary-highlight, #3b82f6) 14%, var(--settings-card-bg));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: center;
+  word-break: break-all;
+  user-select: all;
+}
+
+/* Pictures and Voice (ai-media-settings.js): a model's row, its license,
+   and its download's progress under it. */
+.aim-media-head {
+  justify-content: flex-start;
+}
+
+.aim-media-head > .aim-item-title {
+  white-space: normal;
+}
+
+.aim-fit[hidden],
+.aim-media-tag[hidden] {
+  display: none;
+}
+
+.aim-media-tag {
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--browser-theme-primary-highlight, #3b82f6);
+}
+
+.aim-media-license {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.aim-media-license:not([href]) {
+  text-decoration: none;
+}
+
+.aim-media-progress {
+  margin-top: 4px;
+}
+
+.aim-media.failed .aim-media-progress {
+  color: var(--settings-danger-color);
+}
+
+#ai-voice-play {
+  flex: none;
+}
+
+/* Pictures and Voice: two closed rows in the model area, one line each,
+   opening to their models in a compact list. */
+.setting-row.aim-media-row {
+  display: block;
+  min-height: 0;
+}
+
+/* The rows sit in a wrapper of their own, after the section's other rows:
+   the first is not the section's first. */
+.aim-media-rows > .setting-row.aim-media-row:first-child {
+  margin-top: 0;
+}
+
+/* The same arrow as Advanced and Public mesh: the summary's own marker,
+   colored by the theme (style.css), so it turns open the same way. */
+.aim-media-row > summary {
+  overflow: hidden;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  color: var(--settings-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.aim-media-row > summary:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.aim-media-name {
+  font-weight: 500;
+}
+
+.aim-media-row > summary:has(.aim-media-line:not(:empty)) .aim-media-name::after {
+  content: ':';
+}
+
+.aim-media-line {
+  margin-left: 6px;
+  font-size: 0.84rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-media-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0 0 18px;
+}
+
+.aim-media-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.aim-media-field > label {
+  min-width: 120px;
+  font-size: 0.82rem;
+  color: var(--settings-text-secondary);
+}
+
+.aim-media-field > .aim-select {
+  flex: 1;
+  min-width: 160px;
+  max-width: 320px;
+}
+
+.aim-media-body .aim-list > * {
+  padding: 6px 0;
+}
+
+.aim-media-body .aim-item-title {
+  font-size: 0.84rem;
+}
+
+.aim-media-body .aim-item-desc {
+  font-size: 0.74rem;
+}
+
+.aim-media-body .aim-actions .btn {
+  padding: 4px 10px;
+  font-size: 0.78rem;
+}
+
+/* A row that cannot work on this computer says so in the error color. */
+.aim-media-line.aim-media-problem {
+  color: var(--settings-danger-color);
+}
+
+/* A narrow window, or a tab split in two: the page keeps to the width it
+   has, as nothing here scrolls sideways (the scroll bars are hidden). A
+   control that does not fit beside its label goes under it. Last in the
+   file, so these win over the rules above. */
+@media (max-width: 600px) {
+  .settings-content {
+    padding: 1rem;
+  }
+
+  .setting-row {
+    flex-wrap: wrap;
+    gap: 10px 1rem;
+  }
+
+  .setting-control,
+  #llm-config .setting-control {
+    margin-left: 0;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* A field, or a model's select and Get models, takes a line of its own
+     under its label. A switch stays beside it. */
+  #llm-config .setting-row:not(.aim-toggle-row) > .setting-control:not(.aim-fixed),
+  .setting-row.aim-wrap-row > .setting-control {
+    flex-basis: 100%;
+  }
+
+  /* A mesh's or a device's buttons go under its name, not over it. */
+  .aim-item {
+    flex-wrap: wrap;
+  }
+
+  .aim-item-text {
+    flex-basis: 12rem;
+  }
+
+  .aim-actions,
+  .archive-filter-bar,
+  .archive-filter-bar .filter-actions {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+    min-width: 0;
+  }
 }

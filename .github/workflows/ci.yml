@@ -18,6 +18,12 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-15]
 
     steps:
+      # The built-in apps are other repos, with no .gitattributes of their
+      # own, and git on Windows checked their files out with CRLF: the tests
+      # that read their source saw other text than on macOS and Linux.
+      - name: Keep LF line endings in every checkout
+        run: git config --global core.autocrlf false
+
       - name: Checkout repository
         uses: actions/checkout@v4
 

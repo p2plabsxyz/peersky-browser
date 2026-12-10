@@ -236,6 +236,22 @@ describe('Session restore across restart', function () {
       expect(states, 'autosaving must still work right after restore').to.have.lengthOf(4)
     })
 
+    // Its tab bar shows the tabs from its own copy. Saves used to stop while
+    // it was the only window, so tabs.json, which a send to a phone packs,
+    // never got them.
+    it('saves the tabs of a window that came back without saved tabs of its own', async function () {
+      const manager = new WindowManager()
+      const urls = [HOME, 'https://example.com/', 'https://example.org/']
+      const restored = makeWindow({ windowId: 'win-lost', url: HOME, position: [0, 0], size: [1200, 800], tabs: makeTabs(urls) })
+      restored.savedTabs = null
+      manager.windows = new Set([restored])
+
+      await manager.saveOpened()
+
+      const tabs = await readJson('tabs.json')
+      expect(tabs['win-lost'].tabs.map((tab) => tab.url)).to.deep.equal(urls)
+    })
+
     it('is armed only for the windows that will report back', async function () {
       const manager = new WindowManager()
       await saveSession(manager, [

@@ -15,6 +15,7 @@ import {
   extractAndVerifyIdentityPayload
 } from '../../src/backup/identity-transfer.js'
 import { extractBackupZip, readManifest } from '../../src/backup/backup-core.js'
+import { getPrivateDriveKey } from '../../src/backup/private-drive-key.js'
 
 async function makeTempDir (prefix) {
   return mkdtemp(path.join(os.tmpdir(), prefix))
@@ -115,6 +116,17 @@ describe('identity-transfer', function () {
     expect(decodePairingString(mobilePairingPayload('44'.repeat(32))).chat).to.equal(false)
   })
 
+  // He mailed the phone's code to himself and pasted it here: the mail showed
+  // "&notes=1" as "¬es=1", and the send went with no PeerChat and no notes.
+  it('reads a code that came through a mail app as the device made it', function () {
+    const key = '44'.repeat(32)
+    const made = `${mobilePairingPayload(key)}&chat=1&notes=1&link=1`
+    const mailed = made.replace('&notes', '¬es').replace('&deviceType', '\n&deviceType').replace('&link', ' &link')
+    expect(new URLSearchParams(mailed.split('?')[1]).get('chat')).not.to.equal('1')
+    expect(decodePairingString(mailed)).to.deep.equal(decodePairingString(made))
+    expect(decodePairingString(mailed)).to.deep.include({ deviceType: 'mobile', encryptionPublicKey: key, chat: true, notes: true, link: true })
+  })
+
   it('sends PeerChat only to a device whose code says it takes it', async function () {
     const source = await makeTempDir('peersky-id-chat-src-')
     const target = await makeTempDir('peersky-id-chat-target-')
@@ -184,6 +196,48 @@ describe('identity-transfer', function () {
     const newer = await contents(`${mobilePairingPayload(targetInfo.encryptionPublicKey)}&notes=1`)
     expect(newer.manifest.files).to.have.property('p2pmd-incoming.json')
     expect(JSON.parse(await readFile(path.join(newer.payloadDir, 'p2pmd-incoming.json'), 'utf8'))).to.deep.equal(notes)
+  })
+
+  // His decision: a phone always gets the private files key, and with it
+  // meets this desktop, opens its private files and adds its own. Left out,
+  // the phone could not upload a private file although it was linked. Nothing
+  // private goes with it: each file comes when it is opened on the phone.
+  it('always sends a phone the private files key, and no files', async function () {
+    const source = await makeTempDir('peersky-id-link-src-')
+    const target = await makeTempDir('peersky-id-link-target-')
+    await seedIdentityData(source)
+    const targetInfo = getPublicDeviceInfo(await getDeviceKeys(target))
+
+    const contents = async (payload, includePrivate) => {
+      const outPath = path.join(await makeTempDir('peersky-id-link-out-'), 'identity.zip')
+      const created = await createIdentityTransferZip(source, outPath, { targetPairingPayload: payload, includePrivate })
+      const extracted = await makeTempDir('peersky-id-link-wrapper-')
+      await extractBackupZip(outPath, extracted)
+      const innerZip = path.join(await makeTempDir('peersky-id-link-inner-'), 'inner.zip')
+      await decryptIdentityTransferZip(target, extracted, await readManifest(outPath), innerZip)
+      const payloadDir = await makeTempDir('peersky-id-link-payload-')
+      await extractBackupZip(innerZip, payloadDir)
+      const manifest = JSON.parse(await readFile(path.join(payloadDir, 'manifest.json'), 'utf8'))
+      return { created, manifest, payloadDir }
+    }
+    const phone = mobilePairingPayload(targetInfo.encryptionPublicKey)
+
+    // Asked to leave private files out, as an older page did, and asked to
+    // put them in: the same for a phone.
+    for (const includePrivate of [false, true]) {
+      const sent = await contents(`${phone}&link=1`, includePrivate)
+      expect(sent.manifest.files).to.have.property('private-drive-key.json')
+      expect(sent.manifest.files).not.to.have.property('device-link.json')
+      expect(Object.keys(sent.manifest.files).filter((name) => name.startsWith('hyper-private') || name === 'privateHyperdrives.json')).to.deep.equal([])
+      const file = JSON.parse(await readFile(path.join(sent.payloadDir, 'private-drive-key.json'), 'utf8'))
+      expect(file).to.deep.include({ key: (await getPrivateDriveKey(source)).toString('hex'), entries: [] })
+      expect(sent.created.included).to.deep.include({ privateFiles: true, saysTook: true })
+    }
+
+    // A phone whose code does not say it takes a link has always taken the key.
+    const older = await contents(phone, false)
+    expect(older.manifest.files).to.have.property('private-drive-key.json')
+    expect(older.created.included).to.deep.include({ privateFiles: true, saysTook: false })
   })
 
   it('stores a stable random identity id', async function () {

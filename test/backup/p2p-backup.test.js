@@ -18,9 +18,9 @@ function buildMocks (overrides = {}) {
   const ipfsPublishFile = overrides.ipfsPublishFile || sinon.stub().resolves('bafybeifake123')
   const ipfsFetchToFile = overrides.ipfsFetchToFile || sinon.stub().resolves('/tmp/out.zip')
   const hyperPublishFile = overrides.hyperPublishFile || sinon.stub().resolves({
-    key: 'abc123def456',
+    key: 'yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo',
     fileName: 'backup.zip',
-    address: 'hyper://abc123def456/backup.zip'
+    address: 'hyper://yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo/backup.zip'
   })
   const hyperFetchToFile = overrides.hyperFetchToFile || sinon.stub().resolves('/tmp/out.zip')
   const validateUploadEnvelope = overrides.validateUploadEnvelope || sinon.stub().resolves({ kind: 'peersky-identity-transfer' })
@@ -153,12 +153,12 @@ describe('p2p-backup', function () {
       const result = await mod.uploadBackup('/tmp/backup.zip', 'hyper')
 
       expect(result.protocol).to.equal('hyper')
-      expect(result.key).to.equal('abc123def456')
-      expect(result.address).to.equal('hyper://abc123def456/backup.zip')
+      expect(result.key).to.equal('yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo')
+      expect(result.address).to.equal('hyper://yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo/backup.zip')
       expect(stubs.hyperPublishFile.calledOnceWith('/tmp/backup.zip')).to.equal(true)
 
       expect(stubs.hyperCache).to.have.length(1)
-      expect(stubs.hyperCache[0].key).to.equal('abc123def456')
+      expect(stubs.hyperCache[0].key).to.equal('yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo')
       expect(stubs.hyperCache[0].type).to.equal('drive')
       expect(stubs.saveHyperCache.calledOnce).to.equal(true)
     })
@@ -213,29 +213,43 @@ describe('p2p-backup', function () {
 
     it('downloads from hyper:// address and adds to hyperCache', async function () {
       const { mod, stubs } = await loadModule()
-      await mod.downloadBackupFromAddress('hyper://abc123def456/backup.zip')
+      await mod.downloadBackupFromAddress('hyper://yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo/backup.zip')
 
       expect(stubs.hyperFetchToFile.calledOnce).to.equal(true)
       expect(stubs.hyperCache).to.have.length(1)
-      expect(stubs.hyperCache[0].key).to.equal('abc123def456')
+      expect(stubs.hyperCache[0].key).to.equal('yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo')
       expect(stubs.saveHyperCache.calledOnce).to.equal(true)
     })
 
     it('appends /backup.zip when hyper:// path is empty', async function () {
       const { mod, stubs } = await loadModule()
-      await mod.downloadBackupFromAddress('hyper://abc123def456')
+      await mod.downloadBackupFromAddress('hyper://yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo')
 
       const fetchedAddress = stubs.hyperFetchToFile.firstCall.args[0]
-      expect(fetchedAddress).to.equal('hyper://abc123def456/backup.zip')
+      expect(fetchedAddress).to.equal('hyper://yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo/backup.zip')
     })
 
     it('updates existing hyperCache entry timestamp', async function () {
-      const existing = { key: 'abc123def456', timestamp: 1000, url: 'hyper://abc123def456/', name: 'old' }
+      const existing = { key: 'yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo', timestamp: 1000, url: 'hyper://yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo/', name: 'old' }
       const { mod, stubs } = await loadModule({ hyperCache: [existing] })
-      await mod.downloadBackupFromAddress('hyper://abc123def456/backup.zip')
+      await mod.downloadBackupFromAddress('hyper://yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdoqba8yhdo/backup.zip')
 
       expect(stubs.hyperCache).to.have.length(1)
       expect(stubs.hyperCache[0].timestamp).to.be.greaterThan(1000)
+    })
+
+    it('turns down a hyper:// link that cannot be a drive before fetching it', async function () {
+      const { mod, stubs } = await loadModule()
+      for (const address of ['hyper://abcd', 'hyper://abcd/backup.zip', 'hyper://yhdoqba8yhdoqba8yhdoqba8yhdol/backup.zip']) {
+        let error = null
+        try {
+          await mod.downloadBackupFromAddress(address)
+        } catch (err) {
+          error = err
+        }
+        expect(error?.message, address).to.equal('This link is not valid.')
+      }
+      expect(stubs.hyperFetchToFile.called).to.equal(false)
     })
 
     it('forwards status messages via onStatus callback', async function () {

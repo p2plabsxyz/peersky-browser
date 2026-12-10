@@ -21,7 +21,7 @@ setTimeout(() => {
 }, 10000)
 
 const api = window.electronAPI || {}
-const { importOnboardingData, skipOnboarding, openExternalLink, restoreZip, restoreCid, applyRestore, discardRestore, getDeviceInfo, readCode } = api
+const { importOnboardingData, skipOnboarding, openExternalLink, restoreZip, restoreCid, applyRestore, discardRestore, getDeviceInfo, readCode, checkCode } = api
 const restoreScreen = document.getElementById('restore-screen')
 
 const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/peersky-onboarding-extens/knegonpkagnjmkndlfhppgnpdmecklji'
@@ -165,13 +165,15 @@ function hideRestoreConfirm () {
 }
 
 // The link from the other device, pasted into the field or with Paste link.
+// What it is comes from the main process, which holds the parsers.
 async function fetchLink (text) {
   const address = String(text || '').trim()
   if (!address) return
-  if (!/^hyper:\/\//i.test(address)) {
-    setRestoreStatus(address.toLowerCase().startsWith('peersky-identity:')
+  const kind = checkCode ? (await checkCode(address).catch(() => null))?.kind : ''
+  if (kind !== 'transfer') {
+    setRestoreStatus(kind === 'pairing'
       ? 'That is a code for sending to. Scan this computer\'s code with the other device instead, then paste the link it shows.'
-      : 'That is not a PeerSky link.', 'error')
+      : 'This link is not valid.', 'error')
     return
   }
   cidInput.value = address
@@ -193,6 +195,14 @@ async function fetchLink (text) {
 }
 
 cidInput.addEventListener('paste', () => setTimeout(() => fetchLink(cidInput.value), 0))
+// As it is typed: text that can no longer become a link says so at once.
+cidInput.addEventListener('input', async () => {
+  const value = cidInput.value
+  const kind = checkCode ? (await checkCode(value).catch(() => null))?.kind : ''
+  if (cidInput.value !== value) return
+  if (kind === 'invalid') setRestoreStatus('This link is not valid.', 'error')
+  else if (restoreStatus.textContent === 'This link is not valid.') restoreStatus.style.display = 'none'
+})
 cidInput.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') fetchLink(cidInput.value)
 })

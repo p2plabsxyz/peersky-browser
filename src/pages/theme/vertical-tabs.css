@@ -390,7 +390,8 @@ body:has(.tabbar.vertical-tabs) #navbox > * {
   -webkit-app-region: no-drag;
 }
 
-body:has(.tabbar.vertical-tabs) .app-icon {
+/* The PeerSky menu button on Windows and Linux stays clickable. */
+body:has(.tabbar.vertical-tabs) .app-icon:not(.app-menu-button) {
   -webkit-app-region: drag;
 }
 

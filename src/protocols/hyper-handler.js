@@ -25,6 +25,7 @@ import { enforceExtensionWritePolicy } from '../extensions/request-policy.js'
 import { resolveHyperdriveUploadTarget } from './hyper-drive-visibility.js'
 import { listPrivateHyperdrives, rememberPrivateHyperdrive } from './private-hyperdrive-registry.js'
 import { makePrivateDriveFetcher, decodesWithKey, catchUpWithPeers, encryptLegacyPrivateDrives } from './private-hyperdrive.js'
+import { countUpload } from './hyper-uploads.js'
 import { isOwnedPrivateDrive, setPrivateDriveOwnership } from './private-drive-ownership.js'
 import { getPrivateDriveKey } from '../backup/private-drive-key.js'
 import { decodeDriveId } from '../backup/private-drive-export.js'
@@ -34,9 +35,10 @@ import { mayUsePrivateDrive, takeListingProof, takeNavigationStamp } from './req
 import { toHyperFetchUrl } from './hyper-fetch-url.js'
 import { deviceSyncSnapshot, startDesktopDeviceSync } from './desktop-device-sync.js'
 import { listOwnPrivateDrives, listOwnPrivateFiles } from './own-private-files.js'
-import { driveFolderOf, hasViewer, knownDriveName, listDriveFiles, listError, listFailure, viewerRedirect } from './hyperdrive-views.js'
+import { driveFolderOf, hasViewer, hyperFileUrl, knownDriveName, listDriveFiles, listError, listFailure, viewerRedirect } from './hyperdrive-views.js'
 
 import { _suspendHyper, _hyperPublishFile, _hyperFetchToFile } from '../backup/hyper-backup.js'
+import { noteTook } from '../backup/link-progress.js'
 
 const log = createLogger('protocols:hyper')
 
@@ -347,17 +349,81 @@ export function chatTakesTransfers () {
     typeof peerchat.importChatTransfer === 'function'
 }
 
+// What a send that asked for PeerChat says when PeerChat cannot go with it.
+// Nothing is sent then: a phone given the rest without it asked for a new
+// name and looked as if PeerChat had never been used.
+export const CHAT_NOT_STARTED = 'PeerChat on this computer did not start, so nothing was sent. Restart PeerSky, then send again.'
+export const CHAT_LOCKED = 'PeerChat on this computer is locked and did not open, so nothing was sent. Restart PeerSky, then send again.'
+export const CHAT_NOT_PACKED = 'PeerChat on this computer could not be packed, so nothing was sent. Restart PeerSky, then send again.'
+export const CHAT_NAME_NOT_SENT = 'Your PeerChat name cannot be sent as it is, so nothing was sent. In PeerChat, use only letters, numbers and spaces in your name, then send again.'
+
+// How long a send waits for PeerChat to load, and how many more times it
+// tries a PeerChat file that did not open.
+const CHAT_START_WAIT_MS = 20_000
+const CHAT_LOCKED_TRIES = 3
+const CHAT_LOCKED_RETRY_MS = 1000
+
+function chatLocked (options) {
+  return peerchat.chatDataLocked?.(options) === true
+}
+
+// Run before the stores close for a send whose code asks for PeerChat.
+// PeerChat loads as Hyper starts, so a send made before that, or after a
+// start that failed, used to go without it. This waits for it, for a while,
+// and tries a locked PeerChat file a few more times. Throws when PeerChat
+// still cannot go.
+export async function prepareChatForTransfer ({ waitMs = CHAT_START_WAIT_MS, tries = CHAT_LOCKED_TRIES, retryMs = CHAT_LOCKED_RETRY_MS } = {}) {
+  if (!chatTakesTransfers()) return
+  let timer = null
+  try {
+    if (isSuspended || (!sdk && !savedSdkOptions)) throw new Error('Hyper is not running')
+    await Promise.race([
+      initializeHyperSDK(),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`not up after ${waitMs} ms`)), waitMs)
+      })
+    ])
+  } catch (error) {
+    log.warn(`PeerChat did not start for a transfer: ${error.message}`)
+    throw new Error(CHAT_NOT_STARTED)
+  } finally {
+    clearTimeout(timer)
+  }
+  for (let tried = 0; chatLocked() && tried < tries; tried++) {
+    await new Promise((resolve) => setTimeout(resolve, retryMs))
+    if (!chatLocked({ retry: true })) break
+  }
+  if (chatLocked()) {
+    log.warn('PeerChat could not be packed for a transfer: its file is locked and did not open')
+    throw new Error(CHAT_LOCKED)
+  }
+}
+
 // A person's PeerChat goes with their identity to their other devices: the
 // profile, every room with its key, and the label the other device takes.
-// Null when PeerChat has no profile yet, or cannot go in a transfer.
+// Null when PeerChat has no name yet, or this PeerChat takes no transfers.
+// Throws when it has one and it cannot be packed: the send then stops rather
+// than go without it.
 export function exportChatForTransfer (targetDeviceType) {
   if (!chatTakesTransfers()) return null
+  if (chatLocked()) {
+    log.warn('PeerChat could not be packed for a transfer: its file is locked and did not open')
+    throw new Error(CHAT_LOCKED)
+  }
+  let chat
   try {
-    return peerchat.exportChatTransfer({ targetType: targetDeviceType })
+    chat = peerchat.exportChatTransfer({ targetType: targetDeviceType })
   } catch (error) {
     log.warn(`PeerChat could not be packed for a transfer: ${error.message}`)
-    return null
+    throw new Error(CHAT_NOT_PACKED)
   }
+  // A name the other device would not take goes as none, and that device
+  // then asks for a new one.
+  if (chat && !chat.profile) {
+    log.warn('PeerChat could not be packed for a transfer: its name is not one a transfer takes')
+    throw new Error(CHAT_NAME_NOT_SENT)
+  }
+  return chat
 }
 
 // What a phone sends: its PeerChat name and rooms, taken while PeerChat runs.
@@ -480,6 +546,8 @@ async function ensurePrivateDeviceSync () {
       // once, whether the sync or a page asked for it first.
       openPrivateDrive: (url) => privateSdk === startedOn ? privateKeyedFetch.openDrive(url) : null,
       trustHostname: trustPrivateDriveHostname,
+      // A phone that took a Link Device send from here says so.
+      onTook: (mark, device) => noteTook(mark, device),
       logger: log
     }).then((sync) => {
       if (privateSdk !== startedOn) {
@@ -667,9 +735,10 @@ export async function hyperPublishFile (filePath, fileName = 'backup.zip', optio
         await fs.rm(storage, { recursive: true, force: true }).catch(() => {})
       }
       const ttlMs = Math.max(1000, Number(options.ttlMs) || 10 * 60 * 1000)
-      publisher = { sdk: publisherSdk, storage, cleanup, key: String(result.key || '').toLowerCase(), timer: setTimeout(cleanup, ttlMs) }
+      publisher = { sdk: publisherSdk, storage, cleanup, key: String(result.key || '').toLowerCase(), timer: setTimeout(cleanup, ttlMs), blocks: 0, uploaded: new Set() }
       publisher.timer.unref()
       ephemeralPublishers.add(publisher)
+      await countUploads(publisher, publisherSdk, result.key)
       return result
     } catch (error) {
       if (publisher) await publisher.cleanup()
@@ -679,6 +748,35 @@ export async function hyperPublishFile (filePath, fileName = 'backup.zip', optio
   }
   const f = await initializeHyperSDK()
   return _hyperPublishFile(f, sdk, filePath, fileName)
+}
+
+// How much of a transfer the other device has taken: the blocks of its file
+// sent from here, each counted once, as the phone counts its own sends.
+async function countUploads (publisher, publisherSdk, key) {
+  try {
+    const drive = await publisherSdk.getDrive(`hyper://${key}/`)
+    const blobs = await drive.getBlobs()
+    if (!blobs?.core) return
+    publisher.blocks = blobs.core.length
+    blobs.core.on('upload', (index) => publisher.uploaded.add(index))
+  } catch (error) {
+    log.warn(`Could not count what a transfer sent: ${error.message}`)
+  }
+}
+
+/**
+ * How much of a Link Device send the other device has, 0 to 1, or null when
+ * nothing here is sending it (stopped, run out, or never sent from here).
+ */
+export function hyperPublishProgress (address) {
+  let key = ''
+  try { key = new URL(String(address || '').trim()).hostname.toLowerCase() } catch {}
+  if (!key) return null
+  for (const publisher of ephemeralPublishers) {
+    if (publisher.key !== key) continue
+    return publisher.blocks > 0 ? Math.min(1, publisher.uploaded.size / publisher.blocks) : 0
+  }
+  return null
 }
 
 // Stop Sending on Link Device: the transfer stops being served now rather
@@ -1029,7 +1127,9 @@ async function handleHyperRequest (req, { navigation = false, listing = false } 
     const resp = await fetchFn(toHyperFetchUrl(url), {
       method,
       headers,
-      body: hasBody ? getChunkedBody(req) : undefined,
+      // A file's bytes are counted as they go, for the Peer Stat Display,
+      // but for a private window's request.
+      body: hasBody ? countUpload(getChunkedBody(req), upperMethod === 'PUT' ? url : null, req) : undefined,
       ...(hasBody ? { duplex: 'half' } : {})
     })
 
@@ -1076,6 +1176,77 @@ async function driveRecords (isPrivate) {
     return entries.map((entry) => ({ name: entry.name, id: decodeDriveId(entry.url) }))
   }
   return hyperCache.map((entry) => ({ name: entry?.name, id: decodeDriveId(`hyper://${entry?.key}/`) }))
+}
+
+// The names PeerSky's own apps keep their drives under (the P2P data page's
+// "P2P app drives"): what they hold is theirs, never a drive a person picks.
+const APP_DRIVE_NAMES = new Set(['p2p-editor-drafts', 'p2pmd-drafts', 'peerchat-rooms', 'p2p-editor', 'p2pmd', 'peerchat'])
+
+/**
+ * The drives this computer made, for the person to pick from when they say
+ * what one of AI Chat's agents knows (src/llm/agents/drives.js): uploads
+ * and named drives, private ones included, newest first. Not the drives
+ * PeerSky's own apps keep.
+ * @returns {Promise<{ name: string, host: string, private: boolean }[]>}
+ */
+export async function listOwnDrives () {
+  const out = []
+  const seen = new Set()
+  const add = (name, host, isPrivate, at) => {
+    if (typeof host !== 'string' || !/^[a-z0-9]{52,64}$/i.test(host) || seen.has(host.toLowerCase())) return
+    seen.add(host.toLowerCase())
+    const label = typeof name === 'string' && name.trim() && name !== 'Drive' ? name.trim().slice(0, 120) : ''
+    if (APP_DRIVE_NAMES.has(label)) return
+    out.push({ name: label, host: host.toLowerCase(), private: isPrivate, at: Number.isFinite(at) ? at : 0 })
+  }
+  for (const entry of hyperCache) add(entry?.name, entry?.key, false, entry?.timestamp)
+  const mine = await listPrivateHyperdrives(app.getPath('userData')).catch(() => [])
+  for (const entry of mine) {
+    let host = ''
+    try { host = new URL(entry.url).hostname } catch {}
+    add(entry.name, host, true, entry.timestamp)
+  }
+  return out.sort((a, b) => b.at - a.at).map(({ at, ...drive }) => drive)
+}
+
+/**
+ * One file of a drive, read whole for one of AI Chat's agents: its bytes,
+ * or null when it is not there. A drive opens as a tab's read of it does;
+ * the person picked it for the agent, so their own private drives open.
+ * Never more than maxBytes: a bigger file is refused, not cut.
+ * @param {string} url hyper://<drive>/<path>, each name encoded
+ * @param {{ maxBytes?: number }} [options]
+ * @returns {Promise<{ bytes: Buffer, type: string } | null>}
+ */
+export async function readHyperdriveFile (url, { maxBytes = 1024 * 1024 } = {}) {
+  const target = hyperFileUrl(url)
+  if (!target) throw listError('not-found', 'This is not a file in a hyper:// drive')
+  if (isSuspended) throw listError('unknown', 'Hyper is unavailable while a backup is in progress')
+  await initializeHyperSDK()
+  const context = await getHyperRequestContext(target)
+  if (context.private) await initializePrivateHyperSDK()
+  else await waitForDriveReady(target, LIST_WAIT_MS)
+  const resp = await context.fetch(toHyperFetchUrl(target), { method: 'GET' })
+  if (resp.status === 404) {
+    resp.body?.cancel().catch(() => {})
+    return null
+  }
+  if (!resp.ok) {
+    resp.body?.cancel().catch(() => {})
+    throw listError('unknown', `The drive answered ${resp.status}`)
+  }
+  if (Number(resp.headers.get('Content-Length')) > maxBytes) {
+    resp.body?.cancel().catch(() => {})
+    throw listError('too-large', 'The file is too big to read')
+  }
+  const chunks = []
+  let size = 0
+  for await (const chunk of resp.body) {
+    size += chunk.byteLength
+    if (size > maxBytes) throw listError('too-large', 'The file is too big to read')
+    chunks.push(Buffer.from(chunk))
+  }
+  return { bytes: Buffer.concat(chunks), type: resp.headers.get('Content-Type') || '' }
 }
 
 /**

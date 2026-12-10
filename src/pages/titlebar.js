@@ -10,9 +10,28 @@ class TitleBar extends HTMLElement {
     this.id = 'titlebar'
     this.className = 'titlebar'
 
-    // Left side - App icon
-    const appIcon = document.createElement('div')
+    // Left side - App icon. On Windows and Linux a PeerSky window has no menu
+    // bar, so the app menu opens from it, as Chrome's does from its menu button
+    // (showAppMenu in main.js). F10, Alt+F and Alt+E open it too.
+    const mac = process.platform === 'darwin'
+    const appIcon = document.createElement(mac ? 'div' : 'button')
     appIcon.className = 'app-icon'
+    if (!mac) {
+      appIcon.type = 'button'
+      appIcon.classList.add('app-menu-button')
+      appIcon.title = 'PeerSky menu'
+      appIcon.setAttribute('aria-label', 'PeerSky menu')
+      appIcon.setAttribute('aria-haspopup', 'menu')
+      const logo = document.createElement('img')
+      logo.src = 'peersky://static/assets/logo.png'
+      logo.alt = ''
+      logo.draggable = false
+      appIcon.appendChild(logo)
+      appIcon.addEventListener('click', () => {
+        const box = appIcon.getBoundingClientRect()
+        ipcRenderer.send('show-app-menu', { x: box.left, y: box.bottom })
+      })
+    }
 
     // Middle - Tabs container
     this.tabsContainer = document.createElement('div')

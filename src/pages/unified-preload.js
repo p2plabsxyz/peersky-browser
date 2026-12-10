@@ -69,6 +69,8 @@ function pathOf (href) {
 const isHyperdriveViews = pageProtocol === 'peersky:' && pageHost === 'p2p' &&
   /^\/hyperdrive\/(files|photos|videos|viewer)(\/|$)/.test(pathOf(url))
 const isAiChatApp = pageProtocol === 'peersky:' && pageHost === 'p2p' && /^\/ai-chat(\/|$)/.test(pagePath)
+// The pages that keep and read what AI remembers (src/llm/memory.js).
+const isMemoryPage = isSettings || (pageProtocol === 'peersky:' && pageHost === 'p2p' && /^\/(ai-chat|p2pmd|peerpad)(\/|$)/.test(pagePath))
 
 // PeerSky's own P2P apps hear when their tab goes behind another one and comes
 // back (the tab bar's tellTabShown): a tab's page reads its window's
@@ -105,6 +107,35 @@ if (isAiChatApp) {
   document.addEventListener('visibilitychange', seen)
   document.addEventListener('peersky-tab-visibility', seen)
   window.addEventListener('DOMContentLoaded', seen, { once: true })
+}
+
+// Whether AI is on in Settings, for PeerSky's own pages: <html
+// data-peersky-ai="on"> or "off", set before the page draws, with a
+// peersky-ai-change event on the document when the switch moves. While it is
+// off, P2PMD and PeerPad hide Local AI, AI Chat shows only a note, and
+// the home page and the P2P apps page leave AI Chat out. Apps under
+// peersky://myapps came from somewhere else and are not told.
+if (pageProtocol === 'peersky:' && !isUserP2PApp) {
+  let aiOn = true
+  try { aiOn = ipcRenderer.sendSync('ai-enabled-sync') !== false } catch (_) {}
+  const markAi = (tell) => {
+    const root = document.documentElement
+    if (!root) return false
+    const value = aiOn ? 'on' : 'off'
+    if (root.dataset.peerskyAi !== value) {
+      root.dataset.peerskyAi = value
+      if (tell) document.dispatchEvent(new Event('peersky-ai-change'))
+    }
+    return true
+  }
+  if (!markAi(false)) {
+    const watch = new MutationObserver(() => { if (markAi(false)) watch.disconnect() })
+    watch.observe(document, { childList: true })
+  }
+  ipcRenderer.on('ai-enabled-changed', (_event, on) => {
+    aiOn = on === true
+    if (!markAi(true)) window.addEventListener('DOMContentLoaded', () => markAi(true), { once: true })
+  })
 }
 
 console.log('Unified-preload: URL detection', { url, isInternal, isExternal })
@@ -301,7 +332,7 @@ if (isTorrentUi) {
 
 // Expose LLM API for internal pages, P2P apps, local files and trusted
 // domains. Whether a call goes through is decided in the main process
-// (src/llm-access.js): PeerSky's own pages freely, every other page after
+// (src/llm/access.js): PeerSky's own pages freely, every other page after
 // asking. Keep these lists in step with llmAccessFor in src/permissions.js.
 if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
   console.log('Unified-preload: Exposing LLM API for page:', url)
@@ -327,10 +358,35 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     return localId
   }
 
+  // AI Chat's web search: the main process refuses it for every other page.
+  // Its answers count on the home page's bar like the others.
+  async function searchStream (args) {
+    const { id } = await ipcRenderer.invoke('llm-search-stream', args)
+    const localId = iteratorId++
+    iteratorMaps.set(localId, id)
+    if (isAiChatApp) chatStreams.add(localId)
+    return localId
+  }
+
+  // AI Chat's picture made on another of the person's devices, read like a
+  // chat stream. The main process refuses it for every other page.
+  async function meshImage (args) {
+    const { id } = await ipcRenderer.invoke('llm-mesh-image', args && typeof args.prompt === 'string' ? { prompt: args.prompt.slice(0, 2000), ...(typeof args.model === 'string' && { model: args.model.slice(0, 64) }) } : {})
+    const localId = iteratorId++
+    iteratorMaps.set(localId, id)
+    return localId
+  }
+
   async function iteratorNext (localId) {
     const id = iteratorMaps.get(localId)
     if (!id) throw new Error('Unknown iterator ID')
     const result = await ipcRenderer.invoke('llm-iterate-next', { id })
+    // Stopped, which PeerSky says without an error in its log: the page
+    // hears it as it always did.
+    if (result?.stopped) {
+      chatStreams.delete(localId)
+      throw new Error('Stopped')
+    }
     // An answer AI Chat finished while it was out of view is counted on its
     // icon in the home page's bar. The main process tells whether it was.
     if (result?.done && chatStreams.delete(localId)) {
@@ -352,26 +408,174 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
   // We need to inject a script to create the complex object structure
   contextBridge.exposeInMainWorld('_llmBridge', {
     isSupported: () => ipcRenderer.invoke('llm-supported'),
-    modelInfo: () => ipcRenderer.invoke('llm-model-info'),
+    modelInfo: (args) => ipcRenderer.invoke('llm-model-info', args && typeof args.model === 'string' ? { model: args.model } : undefined),
+    models: () => ipcRenderer.invoke('llm-models'),
+    searchStream,
     chat: (args) => ipcRenderer.invoke('llm-chat', args),
     complete: (args) => ipcRenderer.invoke('llm-complete', args),
     chatStream,
     completeStream,
     iteratorNext,
-    iteratorReturn
+    iteratorReturn,
+    // AI Chat's own: whether a message asks for a picture or audio, its
+    // sources' site icons, a map for a place, the links in a question read
+    // here, pictures made here
+    // (src/llm/image) and voice (src/llm/voice). No other page has these,
+    // and the main process checks the caller for each.
+    ...(isAiChatApp && {
+      // The question typed in the home page's Local AI bar before this tab
+      // came here, once, or null (src/llm/home-ask.js).
+      homeQuestion: () => ipcRenderer.invoke('ai-chat-home-question'),
+      intent: (text) => ipcRenderer.invoke('llm-intent', typeof text === 'string' ? text.slice(0, 4000) : ''),
+      webIcons: (hosts) => ipcRenderer.invoke('llm-web-icons', Array.isArray(hosts) ? hosts.filter((h) => typeof h === 'string').slice(0, 12) : []),
+      webMap: (question, options) => ipcRenderer.invoke('llm-web-map', typeof question === 'string' ? question.slice(0, 400) : '', { reply: options?.reply === true }),
+      // The links in a question, read on this computer: each page's text, a
+      // PDF's bytes, or why it could not be read.
+      readLinks: (text) => ipcRenderer.invoke('llm-read-links', typeof text === 'string' ? text.slice(0, 8000) : ''),
+      imageStatus: () => ipcRenderer.invoke('ai-image-status'),
+      makeImage: (args) => ipcRenderer.invoke('ai-image-generate', args),
+      stopImage: (job) => ipcRenderer.invoke('ai-image-cancel', job),
+      onImageProgress: (callback) => createEventListener('ai-image-progress', callback),
+      meshImage,
+      // A site from an answer, served on this computer in a window of its
+      // own (src/llm/site-server.js), which checks it again.
+      openSite: (site) => ipcRenderer.invoke('ai-chat-site-open', site && typeof site === 'object' ? { entry: site.entry, files: Array.isArray(site.files) ? site.files.slice(0, 20).map((f) => ({ path: f?.path, text: f?.text })) : [] } : null),
+      voice: {
+        status: () => ipcRenderer.invoke('voice-status'),
+        voices: () => ipcRenderer.invoke('voice-voices'),
+        transcribe: (args) => ipcRenderer.invoke('voice-transcribe', args),
+        speak: (args) => ipcRenderer.invoke('voice-speak', args),
+        speakNext: (id) => ipcRenderer.invoke('voice-speak-next', { id }),
+        speakStop: (id) => ipcRenderer.invoke('voice-speak-stop', { id }),
+        render: (args) => ipcRenderer.invoke('voice-render', args),
+        listenStart: (options) => ipcRenderer.invoke('voice-listen-start', options),
+        listenFeed: (id, pcm) => ipcRenderer.invoke('voice-listen-feed', { id, pcm }),
+        listenStop: (id) => ipcRenderer.invoke('voice-listen-stop', { id }),
+        // Voice mode gets what it needs right there: a pack from PeerSky's
+        // own list by its id (the main process checks it), its progress,
+        // and Cancel. Removing packs stays in Settings.
+        download: (pack) => ipcRenderer.invoke('voice-download', typeof pack === 'string' ? pack.slice(0, 64) : ''),
+        cancelDownload: (pack) => ipcRenderer.invoke('voice-download-cancel', typeof pack === 'string' ? pack.slice(0, 64) : ''),
+        onDownload: (callback) => createEventListener('voice-download-progress', callback)
+      }
+    })
   })
 
-  // LLM Memory: PeerSky's own pages only. isInternal also covers a trusted
-  // external host, local files and P2P pages get here too, and an app added
-  // under peersky://myapps came from somewhere else: none of them should read
-  // the whole history.
-  if (pageProtocol === 'peersky:' && !isUserP2PApp) {
+  // LLM Memory: the pages of PeerSky's own that use it, AI Chat, P2PMD,
+  // PeerPad and Settings. No other page reads the whole history: not a
+  // website, a P2P page or an app added under peersky://myapps, nor one of
+  // PeerSky's own that shows what strangers wrote, such as PeerChat.
+  if (isMemoryPage) {
     contextBridge.exposeInMainWorld('llmMemory', {
       add: (entry) => ipcRenderer.invoke('llm-memory-add', entry),
       list: (opts) => ipcRenderer.invoke('llm-memory-list', opts || {}),
       listSessions: (opts) => ipcRenderer.invoke('llm-memory-list-sessions', opts || {}),
       clear: (opts) => ipcRenderer.invoke('llm-memory-clear', opts || {}),
-      isEnabled: () => ipcRenderer.invoke('llm-memory-enabled')
+      // When memory was last cleared, for all apps or this one: P2PMD and
+      // PeerPad drop what Local AI kept in their own storage before then.
+      clearedAt: (appId) => ipcRenderer.invoke('llm-memory-cleared-at', { appId: typeof appId === 'string' ? appId.slice(0, 64) : '' }),
+      isEnabled: () => ipcRenderer.invoke('llm-memory-enabled'),
+      // What the person's other devices remember about a question, from
+      // those that share their memory with this computer.
+      fromDevices: (opts) => ipcRenderer.invoke('llm-memory-devices', { question: typeof opts?.question === 'string' ? opts.question.slice(0, 4000) : '' }),
+      // Whether fromDevices asks them now, for AI Chat to say so meanwhile.
+      devicesOn: () => ipcRenderer.invoke('llm-memory-devices-on')
+    })
+  }
+
+  // AI Chat's chats, drafts, names, pins, pictures and audio, kept by PeerSky
+  // and locked with the system's safe storage (src/llm/chat-store.js), never
+  // in the page's own storage, which is plain files on disk. AI Chat's alone:
+  // the main process checks the caller for each call too.
+  if (isAiChatApp) {
+    const chatId = (id) => typeof id === 'string' ? id.slice(0, 64) : ''
+    contextBridge.exposeInMainWorld('aiChatStore', {
+      open: () => ipcRenderer.invoke('ai-chat-store-open'),
+      chat: (id) => ipcRenderer.invoke('ai-chat-store-chat', chatId(id)),
+      save: (id, messages) => ipcRenderer.invoke('ai-chat-store-save', { id: chatId(id), messages: Array.isArray(messages) ? messages : [] }),
+      remove: (id) => ipcRenderer.invoke('ai-chat-store-delete', chatId(id)),
+      update: (change) => ipcRenderer.invoke('ai-chat-store-update', change && typeof change === 'object' ? change : {}),
+      putMedia: (args) => ipcRenderer.invoke('ai-chat-media-put', args && typeof args === 'object' ? args : {}),
+      getMedia: (id) => ipcRenderer.invoke('ai-chat-media-get', typeof id === 'string' ? id.slice(0, 40) : ''),
+      // Messages a chat no longer has (edited, or replaced by Retry) leave
+      // LLM memory too (src/llm/memory.js llm-memory-drop).
+      dropFromMemory: (args) => ipcRenderer.invoke('llm-memory-drop', { sessionId: chatId(args?.sessionId), entries: Array.isArray(args?.entries) ? args.entries.slice(0, 400) : [] })
+    })
+  }
+
+  // AI Chat's agents (src/llm/agents/ipc.js): AI Chat's alone, and the main
+  // process checks the caller for each call too. Allow goes out only while
+  // the person is clicking or pressing a key, never from a script alone.
+  if (isAiChatApp) {
+    const id = (value) => typeof value === 'string' ? value.slice(0, 64) : ''
+    const pair = (agent, chat) => ({ agent: id(agent), chat: id(chat) })
+    contextBridge.exposeInMainWorld('aiAgents', {
+      list: () => ipcRenderer.invoke('ai-agents-list'),
+      save: (agent, files) => ipcRenderer.invoke('ai-agents-save', { agent: agent && typeof agent === 'object' ? agent : {}, files: Array.isArray(files) ? files : [] }),
+      remove: (agent) => ipcRenderer.invoke('ai-agents-delete', id(agent)),
+      forget: (agent) => ipcRenderer.invoke('ai-agents-forget', id(agent)),
+      chat: (agent, chat) => ipcRenderer.invoke('ai-agents-chat', pair(agent, chat)),
+      removeChat: (agent, chat) => ipcRenderer.invoke('ai-agents-chat-delete', pair(agent, chat)),
+      renameChat: (agent, chat, title) => ipcRenderer.invoke('ai-agents-chat-rename', { ...pair(agent, chat), title: typeof title === 'string' ? title.slice(0, 200) : '' }),
+      // The links a site in the answer at `at` was published to.
+      saveSite: (agent, chat, at, site) => ipcRenderer.invoke('ai-agents-chat-site', { ...pair(agent, chat), at: Number.isSafeInteger(at) ? at : -1, site: { links: Array.isArray(site?.links) ? site.links.slice(-6).map((l) => ({ url: l?.url, title: l?.title })) : [] } }),
+      // { id, run }: id is read with next and ended with stop.
+      run: async (args) => {
+        const { id: stream, run } = await ipcRenderer.invoke('ai-agents-run', {
+          ...pair(args?.agent, args?.chat),
+          ...(args?.resume === true
+            ? { resume: true }
+            : args?.again && typeof args.again === 'object'
+              ? { again: { at: args.again.at, ...(typeof args.again.text === 'string' ? { text: args.again.text.slice(0, 16000) } : {}) } }
+              : { text: typeof args?.text === 'string' ? args.text.slice(0, 16000) : '' }),
+          ...(args?.voice === true ? { voice: true } : {})
+        })
+        const localId = iteratorId++
+        iteratorMaps.set(localId, stream)
+        chatStreams.add(localId)
+        return { id: localId, run }
+      },
+      next: (stream) => iteratorNext(stream),
+      stop: (stream) => iteratorReturn(stream),
+      answer: (run, ask, allow) => {
+        const yes = allow === true && navigator.userActivation?.isActive === true
+        return ipcRenderer.invoke('ai-agents-answer', { run, ask: typeof ask === 'string' ? ask.slice(0, 128) : '', allow: yes })
+      },
+      // The text this page read from a PDF a run handed it, or null.
+      pdf: (run, pdf, text) => ipcRenderer.invoke('ai-agents-pdf', { run, id: typeof pdf === 'string' ? pdf.slice(0, 16) : '', text: typeof text === 'string' ? text : null }),
+      model: (agent) => ipcRenderer.invoke('ai-agents-model', agent && typeof agent === 'object' ? agent : {}),
+      invite: (agent) => ipcRenderer.invoke('ai-agents-invite', id(agent)),
+      readInvite: (text) => ipcRenderer.invoke('ai-agents-invite-read', typeof text === 'string' ? text.slice(0, 100000) : ''),
+      addInvite: (text) => ipcRenderer.invoke('ai-agents-invite-add', typeof text === 'string' ? text.slice(0, 100000) : ''),
+      draft: (chat, agent) => ipcRenderer.invoke('ai-agents-draft', { chat: id(chat), ...(agent ? { agent: id(agent) } : {}) }),
+      sources: () => ipcRenderer.invoke('ai-agents-sources'),
+      driveList: (drive, path) => ipcRenderer.invoke('ai-agents-drive-list', { drive: typeof drive === 'string' ? drive.slice(0, 64) : '', path: typeof path === 'string' ? path.slice(0, 1024) : '/' })
+    })
+
+    // A folder for one of AI Chat's chats (src/llm/folder/ipc.js). Asking
+    // for one, and Allow on a change, go out only while the person is
+    // clicking or typing.
+    const active = () => navigator.userActivation?.isActive === true
+    const chat = (value) => typeof value === 'string' ? value.slice(0, 80) : ''
+    contextBridge.exposeInMainWorld('aiFolder', {
+      get: (sid) => ipcRenderer.invoke('ai-folder-get', { chat: chat(sid) }),
+      allow: (sid, path) => ipcRenderer.invoke('ai-folder-allow', { chat: chat(sid), path: typeof path === 'string' ? path.slice(0, 1024) : '', gesture: active() }),
+      pick: (sid) => ipcRenderer.invoke('ai-folder-allow', { chat: chat(sid), pick: true, gesture: active() }),
+      remove: (sid) => ipcRenderer.invoke('ai-folder-remove', { chat: chat(sid) }),
+      // { id, run }: id is read with _llmBridge.iteratorNext and ended with
+      // iteratorReturn, as a chat stream is.
+      run: async (args) => {
+        const { id: stream, run } = await ipcRenderer.invoke('ai-folder-run', {
+          chat: chat(args?.chat),
+          messages: Array.isArray(args?.messages) ? args.messages : [],
+          model: typeof args?.model === 'string' ? args.model.slice(0, 200) : ''
+        })
+        const localId = iteratorId++
+        iteratorMaps.set(localId, stream)
+        chatStreams.add(localId)
+        return { id: localId, run }
+      },
+      answer: (run, ask, allow) => ipcRenderer.invoke('ai-folder-answer', { run, ask: typeof ask === 'string' ? ask.slice(0, 128) : '', allow: allow === true && active() })
     })
   }
 
@@ -382,10 +586,20 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
         isSupported: () => window._llmBridge.isSupported(),
         
         chat: function(args) {
-          // Return an object that acts as both a Promise and an async iterator
+          // Return an object that acts as both a Promise and an async iterator.
+          // The answer is asked for once, at the first then, catch or finally,
+          // and each returns a promise, as a Promise's do.
+          let answer = null;
+          const asked = () => answer || (answer = window._llmBridge.chat(args));
           const obj = {
             then(onResolve, onReject) {
-              window._llmBridge.chat(args).then(onResolve, onReject);
+              return asked().then(onResolve, onReject);
+            },
+            catch(onReject) {
+              return asked().catch(onReject);
+            },
+            finally(onFinally) {
+              return asked().finally(onFinally);
             },
             async *[Symbol.asyncIterator]() {
               const id = await window._llmBridge.chatStream(args);
@@ -404,9 +618,19 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
         },
         
         complete: function(prompt, args = {}) {
+          // The answer is asked for once, at the first then, catch or finally,
+          // and each returns a promise, as a Promise's do.
+          let answer = null;
+          const asked = () => answer || (answer = window._llmBridge.complete({ prompt, ...args }));
           const obj = {
             then(onResolve, onReject) {
-              window._llmBridge.complete({ prompt, ...args }).then(onResolve, onReject);
+              return asked().then(onResolve, onReject);
+            },
+            catch(onReject) {
+              return asked().catch(onReject);
+            },
+            finally(onFinally) {
+              return asked().finally(onFinally);
             },
             async *[Symbol.asyncIterator]() {
               const id = await window._llmBridge.completeStream(prompt, args);
@@ -428,20 +652,14 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     })();
   `
 
-  // Wait for DOM to be ready before injecting script
-  const attachScript = () => {
-    if (isHyperdriveViews) return
-    if (document.head) {
-      document.head.appendChild(script)
-    } else {
-      console.warn('Unified-preload: cannot inject LLM script, document.head not available')
-    }
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', attachScript)
-  } else {
-    attachScript()
+  // window.llm is there before the page's own scripts run, so an app can
+  // check for it as it loads. executeJavaScript adds no script element, so
+  // the page's Content-Security-Policy does not refuse it. The Hyperdrive
+  // views still get none.
+  if (!isHyperdriveViews) {
+    webFrame.executeJavaScript(script.textContent).catch((error) => {
+      console.warn('Unified-preload: could not add window.llm:', error?.message || error)
+    })
   }
 
   console.log('Unified-preload: LLM API exposed via contextBridge for P2P apps')
@@ -486,7 +704,10 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
     async function iteratorNext (localId) {
       const id = iteratorMaps.get(localId)
       if (!id) throw new Error('Unknown iterator ID')
-      return ipcRenderer.invoke('llm-iterate-next', { id })
+      const result = await ipcRenderer.invoke('llm-iterate-next', { id })
+      // Stopped, which PeerSky says without an error in its log.
+      if (result?.stopped) throw new Error('Stopped')
+      return result
     }
 
     async function iteratorReturn (localId) {
@@ -514,10 +735,20 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
           isSupported: () => window._llmBridge.isSupported(),
           
           chat: function(args) {
-            // Return an object that acts as both a Promise and an async iterator
+            // Return an object that acts as both a Promise and an async iterator.
+            // The answer is asked for once, at the first then, catch or finally,
+            // and each returns a promise, as a Promise's do.
+            let answer = null;
+            const asked = () => answer || (answer = window._llmBridge.chat(args));
             const obj = {
               then(onResolve, onReject) {
-                window._llmBridge.chat(args).then(onResolve, onReject);
+                return asked().then(onResolve, onReject);
+              },
+              catch(onReject) {
+                return asked().catch(onReject);
+              },
+              finally(onFinally) {
+                return asked().finally(onFinally);
               },
               async *[Symbol.asyncIterator]() {
                 const id = await window._llmBridge.chatStream(args);
@@ -536,9 +767,19 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
           },
           
           complete: function(prompt, args = {}) {
+            // The answer is asked for once, at the first then, catch or finally,
+            // and each returns a promise, as a Promise's do.
+            let answer = null;
+            const asked = () => answer || (answer = window._llmBridge.complete({ prompt, ...args }));
             const obj = {
               then(onResolve, onReject) {
-                window._llmBridge.complete({ prompt, ...args }).then(onResolve, onReject);
+                return asked().then(onResolve, onReject);
+              },
+              catch(onReject) {
+                return asked().catch(onReject);
+              },
+              finally(onFinally) {
+                return asked().finally(onFinally);
               },
               async *[Symbol.asyncIterator]() {
                 const id = await window._llmBridge.completeStream(prompt, args);
@@ -560,20 +801,10 @@ if (isInternal || isP2P || isUserP2PApp || isLocalFile) {
       })();
     `
 
-    // Wait for DOM to be ready before injecting script
-    const attachScript = () => {
-      if (document.head) {
-        document.head.appendChild(script)
-      } else {
-        console.warn('Unified-preload: cannot inject LLM script, document.head not available')
-      }
-    }
-
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', attachScript)
-    } else {
-      attachScript()
-    }
+    // There before the page's own scripts run, as above.
+    webFrame.executeJavaScript(script.textContent).catch((error) => {
+      console.warn('Unified-preload: could not add window.llm:', error?.message || error)
+    })
 
     console.log('Unified-preload: LLM API exposed for trusted external page')
   }
@@ -624,6 +855,8 @@ function createSettingsAPI (pageContext) {
       checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
       getDefaultBrowserStatus: () => ipcRenderer.invoke('get-default-browser-status'),
       setAsDefaultBrowser: () => ipcRenderer.invoke('set-as-default-browser'),
+      // The monitors and USB boards the Peer Stat Display can show on.
+      statDisplayTargets: () => ipcRenderer.invoke('stat-display-targets'),
       getArchiveData: () => ipcRenderer.invoke('settings-get-archive-data'),
       exportArchive: (jsonContent) => ipcRenderer.invoke('settings-export-archive', jsonContent),
       clearArchive: (cutoff) => ipcRenderer.invoke('settings-clear-archive', cutoff),
@@ -644,7 +877,7 @@ function createSettingsAPI (pageContext) {
     // Limited API for home pages - clock, wallpaper, and pinned P2P apps
     return {
       get: (key) => {
-        const allowedKeys = ['showClock', 'wallpaper', 'clockFormat', 'pinnedP2PApps']
+        const allowedKeys = ['showClock', 'showAiBar', 'wallpaper', 'clockFormat', 'pinnedP2PApps']
         if (!allowedKeys.includes(key)) {
           throw new Error(`Access denied: Home pages can only access: ${allowedKeys.join(', ')}`)
         }
@@ -731,7 +964,7 @@ const downloadsAPI = {
   getHistory: () => ipcRenderer.invoke('get-downloads'),
   getActive: () => ipcRenderer.invoke('get-active-downloads'),
   remove: (savePath) => ipcRenderer.invoke('remove-download', savePath),
-  openFileUrl: (url) => ipcRenderer.send('open-url-in-tab', url),
+  open: (id) => ipcRenderer.send('open-download', id),
   onProgress: (callback) => {
     const wrappedCallback = (_, data) => callback(data)
     ipcRenderer.on('download-progress', wrappedCallback)
@@ -757,9 +990,11 @@ const backupAPI = {
   forgetPairedMobile: () => ipcRenderer.invoke('backup-forget-mobile'),
   uploadIdentityTransferHyper: (targetPairingPayload, includePrivate = true) => ipcRenderer.invoke('backup-identity-upload-hyper', { targetPairingPayload, includePrivate }),
   stopSending: (address) => ipcRenderer.invoke('backup-identity-stop', { address }),
+  sendStatus: (address) => ipcRenderer.invoke('backup-identity-send-status', { address }),
   listDevices: () => ipcRenderer.invoke('backup-linked-devices'),
   forgetDevice: (id) => ipcRenderer.invoke('backup-forget-device', { id }),
   readCode: () => ipcRenderer.invoke('backup-read-code'),
+  checkCode: (text) => ipcRenderer.invoke('backup-check-code', { text }),
   relaunch: () => ipcRenderer.invoke('backup-relaunch'),
   onProgress: (callback) => createEventListener('backup-progress', callback)
 }
@@ -854,6 +1089,7 @@ try {
       openExternalLink: (url) => ipcRenderer.invoke('open-external-link', url),
       getDeviceInfo: () => ipcRenderer.invoke('backup-device-info'),
       readCode: () => ipcRenderer.invoke('backup-read-code'),
+      checkCode: (text) => ipcRenderer.invoke('backup-check-code', { text }),
       onProgress: (callback) => createEventListener('backup-progress', callback)
     })
     console.log('Unified-preload: Onboarding electronAPI exposed')
@@ -885,6 +1121,8 @@ try {
       onThemeChanged: (callback) => createEventListener('theme-changed', callback),
       onSearchEngineChanged: (callback) => createEventListener('search-engine-changed', callback),
       onShowClockChanged: (callback) => createEventListener('show-clock-changed', callback),
+      onShowAiBarChanged: (callback) => createEventListener('show-ai-bar-changed', callback),
+      onStatDisplayChanged: (callback) => createEventListener('stat-display-changed', callback),
       onClockFormatChanged: (callback) => createEventListener('clock-format-changed', callback),
       onWallpaperChanged: (callback) => createEventListener('wallpaper-changed', callback),
       readCSS: cssAPI.readCSS,
@@ -901,6 +1139,52 @@ try {
       },
       onLLMModelsUpdated: (callback) => {
         ipcRenderer.on('llm-models-updated', (_, data) => callback(data))
+      },
+      // The built-in engine, its models and the AI mesh (src/llm/mesh.js).
+      aiMesh: {
+        status: () => ipcRenderer.invoke('ai-mesh-status'),
+        create: (name) => ipcRenderer.invoke('ai-mesh-create', name),
+        join: (code) => ipcRenderer.invoke('ai-mesh-join', code),
+        invite: (id) => ipcRenderer.invoke('ai-mesh-invite', id),
+        leave: (id) => ipcRenderer.invoke('ai-mesh-leave', id),
+        rename: (id, name) => ipcRenderer.invoke('ai-mesh-rename', id, name),
+        rejoin: (id) => ipcRenderer.invoke('ai-mesh-rejoin', id),
+        forget: (id) => ipcRenderer.invoke('ai-mesh-forget', id),
+        mark: (id, mark) => ipcRenderer.invoke('ai-mesh-mark', id, mark),
+        forgetDevice: (id) => ipcRenderer.invoke('ai-mesh-forget-device', id),
+        readCode: () => ipcRenderer.invoke('ai-mesh-read-code'),
+        searchModels: (query) => ipcRenderer.invoke('ai-mesh-models-search', query),
+        modelFiles: (repo) => ipcRenderer.invoke('ai-mesh-models-files', repo),
+        recommended: () => ipcRenderer.invoke('ai-mesh-models-recommended'),
+        download: (spec) => ipcRenderer.invoke('ai-mesh-models-download', spec),
+        cancel: (spec) => ipcRenderer.invoke('ai-mesh-models-cancel', spec),
+        remove: (id) => ipcRenderer.invoke('ai-mesh-models-remove', id),
+        unfinished: () => ipcRenderer.invoke('ai-mesh-models-unfinished'),
+        discard: (id) => ipcRenderer.invoke('ai-mesh-models-discard', id),
+        projector: (id) => ipcRenderer.invoke('ai-mesh-models-projector', id),
+        addProjector: (id) => ipcRenderer.invoke('ai-mesh-models-add-projector', id),
+        importModel: () => ipcRenderer.invoke('ai-mesh-models-import'),
+        plan: (spec) => ipcRenderer.invoke('ai-mesh-plan', spec),
+        onUpdate: (callback) => createEventListener('ai-mesh-update', callback),
+        onDownload: (callback) => createEventListener('ai-mesh-download', callback)
+      },
+      // Picture models (src/llm/image/ipc.js) and voice models
+      // (src/llm/voice/ipc.js), made and run on this computer.
+      aiImages: {
+        status: () => ipcRenderer.invoke('ai-image-status'),
+        download: (id) => ipcRenderer.invoke('ai-image-models-download', id),
+        cancel: (id) => ipcRenderer.invoke('ai-image-models-cancel', id),
+        remove: (id) => ipcRenderer.invoke('ai-image-models-remove', id),
+        onDownload: (callback) => createEventListener('ai-image-download', callback)
+      },
+      voice: {
+        status: () => ipcRenderer.invoke('voice-status'),
+        voices: () => ipcRenderer.invoke('voice-voices'),
+        download: (pack) => ipcRenderer.invoke('voice-download', pack),
+        cancel: (pack) => ipcRenderer.invoke('voice-download-cancel', pack),
+        remove: (pack) => ipcRenderer.invoke('voice-remove', pack),
+        sample: (voice) => ipcRenderer.invoke('voice-sample', { voice }),
+        onDownload: (callback) => createEventListener('voice-download-progress', callback)
       },
       onCheckBuiltInEngine: (template) => ipcRenderer.invoke('check-built-in-engine', template),
       on: (channel, listener) => {
@@ -1005,6 +1289,10 @@ try {
       getClockFormatSync: () => clockFormat,
       getWallpaperUrl: () => ipcRenderer.invoke('settings-get-wallpaper-url'),
       onShowClockChanged: (callback) => createEventListener('show-clock-changed', callback),
+      onShowAiBarChanged: (callback) => createEventListener('show-ai-bar-changed', callback),
+      // The Local AI bar's question, for AI Chat in this tab to ask
+      // (src/llm/home-ask.js). 32000 characters, as on the phone.
+      askAI: (question) => ipcRenderer.invoke('home-ask-ai', typeof question === 'string' ? question.slice(0, 32000) : ''),
       onPinnedAppsChanged: (callback) => createEventListener('pinned-apps-changed', callback),
       onClockFormatChanged: (callback) => createEventListener('clock-format-changed', callback),
       onWallpaperChanged: (callback) => createEventListener('wallpaper-changed', callback),
@@ -1050,7 +1338,7 @@ try {
       downloads: downloadsAPI
     })
 
-    console.log('Unified-preload: Downloads APIs exposed (getHistory, remove, openFileUrl)')
+    console.log('Unified-preload: Downloads APIs exposed (getHistory, remove, open)')
   } else if (isTabsPage) {
     contextBridge.exposeInMainWorld('electronAPI', {
       getTabs: () => ipcRenderer.invoke('get-tabs'),
@@ -1079,6 +1367,9 @@ try {
         chat: (messages, options) => ipcRenderer.invoke('llm-chat', messages, options),
         complete: (prompt, options) => ipcRenderer.invoke('llm-complete', prompt, options)
       },
+      // Export PDF, which shows a Save dialog and writes the file: P2PMD and
+      // AI Chat use it. PeerSky's own P2P apps alone get it, and the main
+      // process checks the caller too (p2p/p2pmd/pdf-export-ipc.js).
       printToPdf: (html, fileName) => ipcRenderer.invoke('p2pmd-print-to-pdf', { html, fileName })
     })
 
@@ -1118,8 +1409,7 @@ try {
         isSupported: () => ipcRenderer.invoke('llm-supported'),
         chat: (messages, options) => ipcRenderer.invoke('llm-chat', messages, options),
         complete: (prompt, options) => ipcRenderer.invoke('llm-complete', prompt, options)
-      },
-      printToPdf: (html, fileName) => ipcRenderer.invoke('p2pmd-print-to-pdf', { html, fileName })
+      }
     })
 
     // Very minimal electronAPI for theme and tabs settings

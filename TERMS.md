@@ -1,6 +1,6 @@
 # PeerSky Terms of Use
 
-Last updated: October 27, 2026
+Last updated: December 3, 2026
 
 PeerSky is a free, open source browser from P2P Labs for macOS, Windows and
 Linux, with PeerChat, P2PMD, PeerTunes, Hyperdrive and other peer-to-peer apps
@@ -22,8 +22,10 @@ objectionable content or abusive users. Do not send or post:
 ## When someone breaks them
 
 - In groups, PeerChat filters messages for abuse, slurs and adult links, and
-  refuses nude, violent or graphic pictures before they are sent. Pictures that
-  look explicit, violent or graphic arrive hidden behind a warning.
+  refuses nude, violent or graphic pictures before they are sent. Each group's
+  creator chooses which of these checks it keeps. P2P Republic, the room
+  everyone joins first, keeps every one of them on. In every chat, pictures
+  that look explicit, violent or graphic arrive hidden behind a warning.
 - You can block anyone. They can no longer message you directly.
 - You can report anyone from inside the app. Reports go to
   contact@p2plabs.xyz and we read every one.
@@ -46,6 +48,31 @@ drive, as peer-to-peer apps do. While a torrent downloads, the pieces you have
 go to other people downloading it, and once it finishes it is shared only if
 you choose Start Seeding. Open, keep and seed only what you have the right to
 share.
+
+## Local AI
+
+PeerSky's AI runs language models on this computer and on your own devices.
+Its answers can be wrong, so check anything that matters before you rely on
+it. Turn off Enable AI in Settings, AI / LLMs and none of it runs.
+
+Your prompts run on this computer or on your own devices in your AI mesh.
+They go to strangers' computers only if you turn on Use public devices when
+mine can't in Settings, AI / LLMs, which is off until you do, and then only
+when none of your own devices can run them. On the public mesh, strangers see
+your IP address, the kind of computer you have and the AI models on it. A
+stranger's computer that runs your prompt reads it with the chat before it,
+and nothing proves its answer is honest. A prompt with your files, pictures,
+notes or AI memory stays on your own devices. Strangers' prompts run on this
+computer only if you turn on Run requests for others, also off until you do.
+If you choose Another server, what you ask goes to that server, under its own
+terms. What each device sees is in the [Privacy Policy](PRIVACY.md#ai).
+
+To report something PeerSky's AI made, email contact@p2plabs.xyz with what
+you asked and what it said. We read every one.
+
+Don't use PeerSky's AI to make anything the PeerChat rules above forbid,
+anything illegal, or anything meant to harm, deceive or impersonate someone.
+What you make with it is yours, and you are responsible for it.
 
 ## Copyright
 

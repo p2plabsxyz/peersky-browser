@@ -636,6 +636,34 @@ body.onboarding-active .webview-container {
   -webkit-app-region: drag;
 }
 
+/* Windows and Linux: the PeerSky button that opens the app menu
+   (pages/titlebar.js). */
+.app-icon.app-menu-button {
+  flex: 0 0 auto;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  cursor: default;
+  -webkit-app-region: no-drag;
+}
+
+.app-icon.app-menu-button img {
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}
+
+.app-icon.app-menu-button:hover,
+.app-icon.app-menu-button:focus-visible {
+  background-color: var(--peersky-nav-button-hover);
+}
+
+.app-icon.app-menu-button:focus-visible {
+  outline: 2px solid var(--browser-theme-primary-highlight);
+  outline-offset: -2px;
+}
+
 .tabbar-container {
   flex: 1 1 auto;;
   -webkit-app-region: no-drag;
@@ -780,6 +808,14 @@ body.extension-side-panel-open .webview-container {
   border: none;
   flex: 1;
   min-height: 0;
+}
+
+/* PeerSky's own pages get the theme's background behind them: a new tab
+   shows it until its page paints, and the home page until its wallpaper is
+   drawn, not the see-through window (black in a recording). The transparent
+   theme has none, so its pages still show the window. */
+.tab-webview[src^="peersky://"] {
+  background-color: var(--browser-theme-background);
 }
 
 /* Apply solid white background only to external web content (not internal peersky:// pages) */
