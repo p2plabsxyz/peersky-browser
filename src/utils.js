@@ -262,13 +262,29 @@ function buildSearchUrl (template, term) {
   return url.toString()
 }
 
+// An ENS name: labels ending in .eth. ENS allows emoji and any script in a
+// label (🦊.eth), so this is looser than HOST_LABELS_RE, but a label is never
+// empty and an @ or a port (:) means the text is not a bare name.
+const ENS_HOST_RE = /^(?:[^.@:]+\.)+eth$/u
+
+// A scheme-less address whose host is an ENS name, returned whole, or null.
+// ENS names are mutable, so they resolve over IPNS; a name with a path, query
+// or hash keeps it (vitalik.eth/blog -> ipns://vitalik.eth/blog). An address
+// that already carries a scheme is left for the branches below, so hyper://,
+// https:// or an existing ipns:// name is never prefixed twice, and so is a
+// name with a port, which IPNS has no use for. Text with a space is a search,
+// as it is for any other address.
+function ensNameToResolve (rawURL) {
+  if (/\s/.test(rawURL) || /^[a-z][a-z0-9+.-]*:\/\//i.test(rawURL)) return null
+  const host = rawURL.split(/[/?#]/, 1)[0].toLowerCase()
+  return ENS_HOST_RE.test(host) ? rawURL : null
+}
+
 async function handleURL (rawURL) {
-  if (rawURL.endsWith('.eth')) {
-    if (rawURL.startsWith(IPFS_PREFIX) || rawURL.startsWith(IPNS_PREFIX)) {
-      return rawURL
-    }
+  const ensName = ensNameToResolve(rawURL)
+  if (ensName) {
     // ENS names are mutable and should be resolved via IPNS.
-    return `${IPNS_PREFIX}${rawURL}`
+    return `${IPNS_PREFIX}${ensName}`
   } else if (
     rawURL.startsWith(IPFS_PREFIX) ||
     rawURL.startsWith(IPNS_PREFIX) ||
