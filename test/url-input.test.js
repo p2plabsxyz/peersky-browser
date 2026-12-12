@@ -277,8 +277,7 @@ describe('the addresses that always worked', function () {
     expect(await go('vitalik.eth')).to.equal('ipns://vitalik.eth')
   })
 
-  // A bare ENS name resolves over IPNS; a path, port, query or hash is kept, so
-  // the name below used to be taken for a search once it had a slash.
+  // A slash used to turn an ENS name into a search.
   it('an ENS name with a path, query or subdomain', async function () {
     expect(await go('vitalik.eth/blog')).to.equal('ipns://vitalik.eth/blog')
     expect(await go('vitalik.eth/path?x=1#h')).to.equal('ipns://vitalik.eth/path?x=1#h')
@@ -286,15 +285,13 @@ describe('the addresses that always worked', function () {
     expect(await go('VITALIK.ETH/x')).to.equal('ipns://VITALIK.ETH/x')
   })
 
-  // ENS names can be emoji or any script, which a DNS host name can not.
   it('an ENS name in emoji or another script', async function () {
     expect(await go('🦊.eth')).to.equal('ipns://🦊.eth')
     expect(await go('🦊.eth/x')).to.equal('ipns://🦊.eth/x')
     expect(await go('ñandú.eth')).to.equal('ipns://ñandú.eth')
   })
 
-  // An ENS name that already carries a scheme keeps it, where ipns:// used to be
-  // added in front a second time (issue #250).
+  // ipns:// used to be added a second time (issue #250).
   it('an ENS name that already has a scheme is left alone', async function () {
     expect(await go('https://vitalik.eth')).to.equal('https://vitalik.eth')
     expect(await go('https://vitalik.eth/blog')).to.equal('https://vitalik.eth/blog')
@@ -302,8 +299,7 @@ describe('the addresses that always worked', function () {
     expect(await go('ipns://vitalik.eth')).to.equal('ipns://vitalik.eth')
   })
 
-  // Only a whole host can be an ENS name: text that merely ends in .eth is a
-  // search, where it used to become an address like ipns://what is vitalik.eth.
+  // This used to become an address like ipns://what is vitalik.eth.
   it('text that only ends in .eth is a search', async function () {
     expect(await go('what is vitalik.eth')).to.match(/^https:\/\/duckduckgo\.com\/.*vitalik\.eth/)
     expect(await go('user@vitalik.eth')).to.match(/^https:\/\/duckduckgo\.com\//)
