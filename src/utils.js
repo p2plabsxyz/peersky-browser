@@ -262,13 +262,21 @@ function buildSearchUrl (template, term) {
   return url.toString()
 }
 
+// Looser than HOST_LABELS_RE because ENS labels can be emoji or any script.
+const ENS_HOST_RE = /^(?:[^.@:]+\.)+eth$/u
+
+// Addresses that already have a scheme are skipped so ipns:// is never added twice.
+function ensNameToResolve (rawURL) {
+  if (/\s/.test(rawURL) || /^[a-z][a-z0-9+.-]*:\/\//i.test(rawURL)) return null
+  const host = rawURL.split(/[/?#]/, 1)[0].toLowerCase()
+  return ENS_HOST_RE.test(host) ? rawURL : null
+}
+
 async function handleURL (rawURL) {
-  if (rawURL.endsWith('.eth')) {
-    if (rawURL.startsWith(IPFS_PREFIX) || rawURL.startsWith(IPNS_PREFIX)) {
-      return rawURL
-    }
+  const ensName = ensNameToResolve(rawURL)
+  if (ensName) {
     // ENS names are mutable and should be resolved via IPNS.
-    return `${IPNS_PREFIX}${rawURL}`
+    return `${IPNS_PREFIX}${ensName}`
   } else if (
     rawURL.startsWith(IPFS_PREFIX) ||
     rawURL.startsWith(IPNS_PREFIX) ||
