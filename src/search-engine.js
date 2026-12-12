@@ -7,10 +7,11 @@ export const BUILTIN_SEARCH_ENGINES = {
   startpage: 'https://www.startpage.com/sp/search?q=%s'
 }
 
-export function isBuiltInSearchEngine (tpl) {
-  if (typeof tpl !== 'string') return false
-
-  // Try parsing the URL safely, adding https:// if m520issing
+// A search template reduced to what makes it the same engine: the host (and a
+// port that is not the default) without www., the path without a trailing
+// slash and the query in any order. http:// and https:// are the same engine.
+function searchTemplateKey (tpl) {
+  // Try parsing the URL safely, adding https:// if missing
   let parsed
   try {
     parsed = new URL(tpl)
@@ -18,21 +19,33 @@ export function isBuiltInSearchEngine (tpl) {
     try {
       parsed = new URL('https://' + tpl)
     } catch {
-      return false // Not a valid URL at all
+      return null // Not a valid URL at all
     }
   }
 
-  const host = parsed.hostname.replace(/^www\./i, '').toLowerCase()
+  const scheme = ['http:', 'https:'].includes(parsed.protocol) ? 'web:' : parsed.protocol
+  const host = parsed.host.replace(/^www\./i, '').toLowerCase()
+  const path = parsed.pathname.replace(/\/+$/, '')
+  const query = [...parsed.searchParams]
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .sort()
+    .join('&')
+  return `${scheme}//${host}${path}?${query}`
+}
 
-  // Normalize for comparison (so "www.duckduckgo.com" → "duckduckgo.com")
-  return Object.values(BUILTIN_SEARCH_ENGINES).some((engineUrl) => {
-    try {
-      const engineHost = new URL(engineUrl).hostname.replace(/^www\./i, '').toLowerCase()
-      return host === engineHost
-    } catch {
-      return false
-    }
-  })
+// The built-in engines never change, so their keys are worked out once
+// instead of on every key press in the custom search field.
+const BUILTIN_SEARCH_KEYS = new Set(Object.values(BUILTIN_SEARCH_ENGINES).map(searchTemplateKey))
+
+// Only an exact copy of a built-in engine is one: a Kagi private link or
+// DuckDuckGo with a region is on the same site but is a different engine.
+export function isBuiltInSearchEngine (tpl) {
+  if (typeof tpl !== 'string') return false
+
+  const key = searchTemplateKey(tpl)
+  if (!key) return false
+
+  return BUILTIN_SEARCH_KEYS.has(key)
 }
 
 // With AI off, DuckDuckGo's AI answers go too: DuckDuckGo moves to its No AI
