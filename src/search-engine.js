@@ -7,9 +7,8 @@ export const BUILTIN_SEARCH_ENGINES = {
   startpage: 'https://www.startpage.com/sp/search?q=%s'
 }
 
-// A search template reduced to what makes it the same engine: the host (and a
-// port that is not the default) without www., the path without a trailing
-// slash and the query in any order. http:// and https:// are the same engine.
+// Two templates are the same engine only if host, path and query all match,
+// so small differences like www., http or query order are ignored.
 function searchTemplateKey (tpl) {
   // Try parsing the URL safely, adding https:// if missing
   let parsed
@@ -33,12 +32,10 @@ function searchTemplateKey (tpl) {
   return `${scheme}//${host}${path}?${query}`
 }
 
-// The built-in engines never change, so their keys are worked out once
-// instead of on every key press in the custom search field.
+// Built-in engines never change, so their keys are worked out once.
 const BUILTIN_SEARCH_KEYS = new Set(Object.values(BUILTIN_SEARCH_ENGINES).map(searchTemplateKey))
 
-// Only an exact copy of a built-in engine is one: a Kagi private link or
-// DuckDuckGo with a region is on the same site but is a different engine.
+// Only an exact copy counts: a Kagi private link is the same site but a different engine.
 export function isBuiltInSearchEngine (tpl) {
   if (typeof tpl !== 'string') return false
 

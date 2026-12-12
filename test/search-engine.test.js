@@ -1,7 +1,4 @@
-// A custom search engine on the same site as a built-in one was refused as
-// "already exists", whatever the rest of its address: a Kagi private link
-// (kagi.com/search?token=...&q=%s) or DuckDuckGo with a region (&kl=in-en)
-// could not be saved, as only the hostname was compared.
+// Only the hostname used to be compared, so a Kagi private link could not be saved.
 
 import { expect } from 'chai'
 import { BUILTIN_SEARCH_ENGINES, isBuiltInSearchEngine } from '../src/search-engine.js'
