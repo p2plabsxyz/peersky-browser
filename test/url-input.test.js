@@ -277,6 +277,41 @@ describe('the addresses that always worked', function () {
     expect(await go('vitalik.eth')).to.equal('ipns://vitalik.eth')
   })
 
+  // A slash used to turn an ENS name into a search.
+  it('an ENS name with a path, query or subdomain', async function () {
+    expect(await go('vitalik.eth/blog')).to.equal('ipns://vitalik.eth/blog')
+    expect(await go('vitalik.eth/path?x=1#h')).to.equal('ipns://vitalik.eth/path?x=1#h')
+    expect(await go('app.vitalik.eth/x')).to.equal('ipns://app.vitalik.eth/x')
+    expect(await go('VITALIK.ETH/x')).to.equal('ipns://VITALIK.ETH/x')
+  })
+
+  it('an ENS name in emoji or another script', async function () {
+    expect(await go('🦊.eth')).to.equal('ipns://🦊.eth')
+    expect(await go('🦊.eth/x')).to.equal('ipns://🦊.eth/x')
+    expect(await go('ñandú.eth')).to.equal('ipns://ñandú.eth')
+  })
+
+  // ipns:// used to be added a second time (issue #250).
+  it('an ENS name that already has a scheme is left alone', async function () {
+    expect(await go('https://vitalik.eth')).to.equal('https://vitalik.eth')
+    expect(await go('https://vitalik.eth/blog')).to.equal('https://vitalik.eth/blog')
+    expect(await go('web3://vitalik.eth')).to.equal('web3://vitalik.eth')
+    expect(await go('ipns://vitalik.eth')).to.equal('ipns://vitalik.eth')
+  })
+
+  // This used to become an address like ipns://what is vitalik.eth.
+  it('text that only ends in .eth is a search', async function () {
+    expect(await go('what is vitalik.eth')).to.match(/^https:\/\/duckduckgo\.com\/.*vitalik\.eth/)
+    expect(await go('user@vitalik.eth')).to.match(/^https:\/\/duckduckgo\.com\//)
+    expect(await go('.eth')).to.match(/^https:\/\/duckduckgo\.com\//)
+    expect(await go('a..eth')).to.match(/^https:\/\/duckduckgo\.com\//)
+    expect(await go('vitalik.eth/a b')).to.match(/^https:\/\/duckduckgo\.com\//)
+  })
+
+  it('an ENS name with a port is opened the way it always was', async function () {
+    expect(await go('vitalik.eth:8080/x')).to.equal('https://vitalik.eth:8080/x')
+  })
+
   it('a search for anything else', async function () {
     expect(await go('node.js')).to.match(/^https:\/\/duckduckgo\.com\/.*node\.js/)
   })
