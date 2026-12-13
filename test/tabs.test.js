@@ -834,3 +834,45 @@ describe("the context menu's Open Link in New Tab", function () {
     for (const call of calls) expect(call).to.contain('{ background: true }')
   })
 })
+
+// A site on the Memory Saver list was still put to sleep when it was typed
+// with capitals or a trailing slash, or had a port, as localhost:3000 does.
+describe('a site on the Memory Saver list', function () {
+  const start = tabBar.indexOf('  isUrlExcluded (url) {')
+  const method = tabBar.slice(start, tabBar.indexOf('  checkMemorySaver () {', start))
+  // eslint-disable-next-line no-new-func
+  const TabBar = new Function(`return class { ${method} }`)()
+  const excluded = (pattern, url) => {
+    const bar = new TabBar()
+    bar.memorySaverExclusions = [pattern]
+    return bar.isUrlExcluded(url)
+  }
+
+  it('matches the site and its subdomains', function () {
+    expect(excluded('getdweb.net', 'https://getdweb.net/about')).to.equal(true)
+    expect(excluded('getdweb.net', 'https://www.getdweb.net/')).to.equal(true)
+    expect(excluded('getdweb.net', 'https://notgetdweb.net/')).to.equal(false)
+  })
+
+  it('matches whatever the letter case or a trailing slash', function () {
+    expect(excluded('GetDWeb.net', 'https://getdweb.net/about')).to.equal(true)
+    expect(excluded('getdweb.net/', 'https://getdweb.net/about')).to.equal(true)
+    expect(excluded('0xAbCd1234', 'web3://0xAbCd1234/')).to.equal(true)
+    // A bare slash is not a site, so it must not match pages without a host.
+    expect(excluded('/', 'file:///home/me/notes.txt')).to.equal(false)
+  })
+
+  it('matches a site on any port, or only the port typed', function () {
+    expect(excluded('localhost', 'http://localhost:3000/')).to.equal(true)
+    expect(excluded('127.0.0.1', 'http://127.0.0.1:8080/app')).to.equal(true)
+    expect(excluded('localhost:3000', 'http://localhost:3000/')).to.equal(true)
+    expect(excluded('localhost:3000', 'http://localhost:4000/')).to.equal(false)
+  })
+
+  it('keeps address and wildcard patterns working', function () {
+    expect(excluded('https://app.example.com/dashboard', 'https://app.example.com/dashboard/x')).to.equal(true)
+    expect(excluded('https://app.example.com/dashboard', 'https://app.example.com/other')).to.equal(false)
+    expect(excluded('*.p2plabs.xyz', 'https://docs.p2plabs.xyz/')).to.equal(true)
+    expect(excluded('peersky://p2p/*', 'peersky://p2p/chat/')).to.equal(true)
+  })
+})

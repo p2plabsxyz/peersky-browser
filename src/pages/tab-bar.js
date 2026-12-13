@@ -331,7 +331,12 @@ class TabBar extends HTMLElement {
             console.warn(`[Memory Saver] Invalid pattern: ${pattern}`, err)
           }
         } else {
-          if (parsedUrl.host === pattern || parsedUrl.host.endsWith('.' + pattern) || url.startsWith(pattern)) {
+          // Ignore case (web3 hosts keep theirs) and a trailing slash.
+          // hostname has no port, so localhost covers localhost:3000.
+          const site = pattern.toLowerCase().replace(/\/+$/, '')
+          const hosts = [parsedUrl.host, parsedUrl.hostname].map((host) => host.toLowerCase())
+          const onSite = site !== '' && hosts.some((host) => host === site || host.endsWith('.' + site))
+          if (onSite || url.startsWith(pattern)) {
             return true
           }
         }
