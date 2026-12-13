@@ -7,10 +7,10 @@ export const BUILTIN_SEARCH_ENGINES = {
   startpage: 'https://www.startpage.com/sp/search?q=%s'
 }
 
-export function isBuiltInSearchEngine (tpl) {
-  if (typeof tpl !== 'string') return false
-
-  // Try parsing the URL safely, adding https:// if m520issing
+// Two templates are the same engine only if host, path and query all match,
+// so small differences like www., http or query order are ignored.
+function searchTemplateKey (tpl) {
+  // Try parsing the URL safely, adding https:// if missing
   let parsed
   try {
     parsed = new URL(tpl)
@@ -18,21 +18,31 @@ export function isBuiltInSearchEngine (tpl) {
     try {
       parsed = new URL('https://' + tpl)
     } catch {
-      return false // Not a valid URL at all
+      return null // Not a valid URL at all
     }
   }
 
-  const host = parsed.hostname.replace(/^www\./i, '').toLowerCase()
+  const scheme = ['http:', 'https:'].includes(parsed.protocol) ? 'web:' : parsed.protocol
+  const host = parsed.host.replace(/^www\./i, '').toLowerCase()
+  const path = parsed.pathname.replace(/\/+$/, '')
+  const query = [...parsed.searchParams]
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .sort()
+    .join('&')
+  return `${scheme}//${host}${path}?${query}`
+}
 
-  // Normalize for comparison (so "www.duckduckgo.com" → "duckduckgo.com")
-  return Object.values(BUILTIN_SEARCH_ENGINES).some((engineUrl) => {
-    try {
-      const engineHost = new URL(engineUrl).hostname.replace(/^www\./i, '').toLowerCase()
-      return host === engineHost
-    } catch {
-      return false
-    }
-  })
+// Built-in engines never change, so their keys are worked out once.
+const BUILTIN_SEARCH_KEYS = new Set(Object.values(BUILTIN_SEARCH_ENGINES).map(searchTemplateKey))
+
+// Only an exact copy counts: a Kagi private link is the same site but a different engine.
+export function isBuiltInSearchEngine (tpl) {
+  if (typeof tpl !== 'string') return false
+
+  const key = searchTemplateKey(tpl)
+  if (!key) return false
+
+  return BUILTIN_SEARCH_KEYS.has(key)
 }
 
 // With AI off, DuckDuckGo's AI answers go too: DuckDuckGo moves to its No AI
