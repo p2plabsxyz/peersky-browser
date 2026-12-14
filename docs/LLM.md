@@ -648,8 +648,10 @@ audio being made, or with another AI server than PeerSky's own engine.
 Voice mode shows the same line under its Thinking, at the same times.
 
 The ghost button at the top starts a chat that is not saved, in the page or
-in LLM memory, and for which memory is not read. It shows only in a new,
-empty chat.
+in LLM memory, and for which memory is not read. It shows in a new, empty
+chat, and stays lit all through a ghost chat, so it is clear the chat is
+not kept. Clicked again it leaves for a new chat; a reload or New chat ends
+a ghost chat too, and the ghost goes off.
 
 An answer that loops, writing the same emoji, line, sentence or paragraph
 over and over, is stopped as it streams (`repeat.js`): the first copy stays,
