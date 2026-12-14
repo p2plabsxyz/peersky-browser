@@ -653,6 +653,12 @@ chat, and stays lit all through a ghost chat, so it is clear the chat is
 not kept. Clicked again it leaves for a new chat; a reload or New chat ends
 a ghost chat too, and the ghost goes off.
 
+The tab, and the window with it, is named after the chat on screen
+(`tab-title.js`): its name, or its first question or file, 48 characters at
+most, as the chat list shows it. It follows a new name, an edited first
+question and another chat opened, an agent's chat too. A new, empty chat
+and a ghost chat say "AI Chat".
+
 An answer that loops, writing the same emoji, line, sentence or paragraph
 over and over, is stopped as it streams (`repeat.js`): the first copy stays,
 and "Stopped: the model kept repeating itself." with Retry shows under it.
