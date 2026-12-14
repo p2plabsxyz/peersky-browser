@@ -106,6 +106,15 @@ The views ask the main process through `window.electronAPI.hyperdrive`. The prel
 - `cacheEpoch()` (`hyperdrive-cache-epoch`) gives a number kept in `hyperdrive-views.json` in the profile. Reset P2P Data raises it, and the views drop the pictures and details they keep when it changes.
 - `download(url)` (`hyperdrive-download`) saves a drive's file like any other download. An `<a download>` link on a `peersky://` page to a `hyper://` file would open the file in the tab instead, since Chromium ignores `download` for another origin's file.
 
+#### Keep On This Device in PeerTunes
+
+A playlist PeerTunes imported from a `hyper://` folder, by Open URL or as a shared playlist, has Keep On This Device. It downloads the folder into the drive's own store, where whatever a tab reads stays too, so the songs play with nobody sharing them. The playlist then shows how many of its songs are here, and a screen with each one as it arrives. PeerTunes finds these as it does in PeerSky on a phone, and the preload gives them to `peersky://p2p/peertunes/` alone; the main process answers that page alone (`src/protocols/peertunes-keep-ipc.js`):
+
+- `window.peerskyKeepOffline(url)` (`peertunes-keep-folder`) starts the download of every song under the folder and answers `{ ok: true, status: 'downloading' }`, or `{ ok: false }` when the address is not a folder of a drive or the drive does not open in 15 seconds. Asked again while it downloads, the same download goes on. At most 20 folders download at once.
+- `window.peerskyKeepSongs(urls)` (`peertunes-keep-songs`) answers `{ ok: true, saved, saving, waiting }` for up to 1,000 songs: saved once every block of a song is here, saving while it arrives, waiting while nobody who has it is online. A song not all here is fetched as well. Only what is already on this computer is read for the answer. A keeper opens at most 100 separate drives in a session.
+
+Nothing is kept unless the person asks for it here, and nothing tells PeerTunes which folders are kept, so it never takes songs out of its library by itself. On the phone a folder is kept as soon as it is imported, and removing it in Settings, P2P Data takes its songs out of PeerTunes.
+
 ### Publish to IPFS
 
 ```js
