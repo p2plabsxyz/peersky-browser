@@ -106,6 +106,9 @@ function replaceErrorDocumentScript (target) {
   })()`
 }
 
+const HOST_AND_PORT_RE = /^[a-z][a-z0-9+.-]*:\d+(?:[/?#]|$)/i
+const NUMBER_SCHEME_RE = /^(?:tel|sms|geo):$/i
+
 // Utility functions
 function isURL (string) {
   try {
@@ -114,6 +117,9 @@ function isURL (string) {
     // A "scheme" with a dot in it is a host with a port, as Chrome reads
     // example.com:8080, not an app's scheme.
     if (protocol.includes('.')) return false
+    // So is a name with only a port after it, router:8080 or nas:5000/files.
+    // tel:, sms: and geo: take a number and go to the system's apps.
+    if (HOST_AND_PORT_RE.test(string) && !NUMBER_SCHEME_RE.test(protocol)) return false
     // An unfamiliar scheme with a space is a typed phrase, not an address.
     return !/\s/.test(string)
   } catch {
@@ -141,46 +147,74 @@ function loadPublicSuffixes () {
 }
 
 const IPV4_RE = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
-const HOST_LABELS_RE = /^[\p{L}\p{N}\p{M}_-]+(?:\.[\p{L}\p{N}\p{M}_-]+)+$/u
+const HOST_LABELS_RE = /^[\p{L}\p{N}\p{M}_-]+(?:\.[\p{L}\p{N}\p{M}_-]+)*$/u
 // Names on a home or office network, which the public list never has:
 // nas.local, homeassistant.local, router.home, printer.lan, app.internal.
 const PRIVATE_NAME_RE = /\.(?:local|localhost|test|internal|lan|home|corp|intranet|home\.arpa)$/i
 
-// Whether text typed with no scheme names a site, as Chrome reads it: a host
-// whose last label is a real top-level domain, an IP address, or any dotted
-// host with a port or a slash at the end of its path. node.js or index.html
-// is a search, where it went to https://node.js/ and an error page. A phrase
-// with a space is a search too, and user@host reads as a mail address.
-function looksLikeDomain (string) {
-  if (typeof string !== 'string' || /\s/.test(string)) return false
+// The host of text typed with no scheme when it names a site, or null: a
+// host whose last label is a real top-level domain, an IP address, or any
+// host with a port or a slash at the end of its path (router:8080, nas/).
+// node.js or index.html is a search, where it went to https://node.js/ and
+// an error page. A phrase with a space is a search too, and user@host reads
+// as a mail address. A dot at the end of a name is the root's
+// (printer.local.), so it is left out of the host.
+function typedAddressHost (string) {
+  if (typeof string !== 'string' || /\s/.test(string)) return null
   const [, authority, rest = ''] = /^([^/?#]*)(.*)$/s.exec(string)
-  if (!authority || authority.includes('@')) return false
+  if (!authority || authority.includes('@')) return null
   const parts = /^(\[[^\]]*\]|[^:]*)(?::(\d*))?$/.exec(authority)
-  if (!parts) return false
-  const host = parts[1].replace(/\.$/, '')
+  if (!parts) return null
+  const host = parts[1].replace(/\.$/, '').toLowerCase()
   const port = parts[2]
-  if (port !== undefined && (port === '' || Number(port) > 65535)) return false
+  if (port !== undefined && (port === '' || Number(port) > 65535)) return null
   if (host.startsWith('[')) {
     try {
-      return new URL(`http://${host}/`).hostname === host.toLowerCase()
+      return new URL(`http://${host}/`).hostname === host ? host : null
     } catch {
-      return false
+      return null
     }
   }
-  if (!HOST_LABELS_RE.test(host)) return false
+  if (!HOST_LABELS_RE.test(host)) return null
   // An address starting 0. is never one to visit, but 0.0.0.0 is this computer.
-  if (IPV4_RE.test(host)) return !host.startsWith('0.') || host === '0.0.0.0'
+  if (IPV4_RE.test(host)) return !host.startsWith('0.') || host === '0.0.0.0' ? host : null
   // 3.14 and 1.2.3 are numbers, not addresses.
-  if (/^[\d.]+$/.test(host)) return false
-  if (port !== undefined || /\/$/.test(rest.split(/[?#]/)[0])) return true
+  if (/^[\d.]+$/.test(host)) return null
+  const slashed = port !== undefined || /\/$/.test(rest.split(/[?#]/)[0])
+  // A lone word is a search, unless a port or a slash says it is a host.
+  if (!host.includes('.')) return slashed ? host : null
+  if (slashed) return host
   // A device on the person's own network opens, as in 1.0.1, where the rule
   // below sent its name to the search engine.
-  if (PRIVATE_NAME_RE.test(host)) return true
+  if (PRIVATE_NAME_RE.test(host)) return host
   const tldts = loadPublicSuffixes()
   // Without the list, any dotted host, as before.
-  if (!tldts) return true
+  if (!tldts) return host
   const { domain, isIcann } = tldts.parse(host)
-  return Boolean(domain && isIcann)
+  return domain && isIcann ? host : null
+}
+
+function looksLikeDomain (string) {
+  return typedAddressHost(string) !== null
+}
+
+// A host only the person's own network has: a private or link-local IP
+// address, a single name like a router's, or a name such as printer.local.
+// A device there seldom has https://, so a typed address for one opens over
+// http://, as the phone does.
+function isLocalNetworkHost (host) {
+  const name = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
+  if (!name) return false
+  const ipv4 = IPV4_RE.test(name) && name.split('.').map(Number)
+  if (ipv4) {
+    const [a, b] = ipv4
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+  }
+  if (name.includes(':')) {
+    return name === '::1' || name === '::' || /^f[cd]/.test(name) || /^fe[89ab]/.test(name)
+  }
+  return !name.includes('.') || PRIVATE_NAME_RE.test(name)
 }
 
 // new URL('localhost:3000') parses as the scheme "localhost", so isURL() claims
@@ -293,7 +327,7 @@ async function handleURL (rawURL) {
   } else if (isURL(rawURL)) {
     return rawURL
   } else if (looksLikeDomain(rawURL)) {
-    return makeHttps(rawURL)
+    return isLocalNetworkHost(typedAddressHost(rawURL)) ? makeHttp(rawURL) : makeHttps(rawURL)
   } else {
     // For search queries, try to get user's preferred search engine
     try {
@@ -409,6 +443,7 @@ export {
   ERROR_DOCUMENT_URL,
   replaceErrorDocumentScript,
   looksLikeDomain,
+  isLocalNetworkHost,
   isLoopbackAddress,
   makeHttp,
   makeHttps,
