@@ -749,7 +749,13 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
   did you make for me?", "show me the cat picture from before") gets from
   memory those it names, or else the newest, eight at most, with when and
   with which model, from any chat but the one it is asked in (`memory.js`
-  `asksPictures`); with none, the model is told none were made.
+  `asksPictures`); with none, the model is told none were made. An ask to
+  see one again ("show me the lighthouse picture again") shows it, after
+  a restart and in a new chat too, from the chat it was made in, with no
+  model asked (`memory.js` `picturesToShow`): the one whose words match
+  best, or the newest for "that picture". The chat it shows in keeps a
+  copy of its own, which stays when the first chat is deleted. Not in a
+  ghost chat, nor with memory off.
 
 A text model can't make pictures or audio. AI Chat asks PeerSky whether a
 message asks for one (`window._llmBridge.intent`, the AI mesh's
