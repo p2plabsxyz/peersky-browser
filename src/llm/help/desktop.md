@@ -6,18 +6,20 @@ How to do things in PeerSky on a computer, step by step, with the names of the b
 
 PeerChat (peersky://p2p/peerchat/) is PeerSky's chat. Rooms are group chats, and a direct message is a chat with one person. Messages go straight between the people in a room, encrypted, with no server and no account. It works with the internet down on the same local network. The same rooms work on PeerSky on phones.
 
+In a narrow window an open chat fills the window: the list button ("Chats") at its top left shows the chat list.
+
 ## PeerChat: first start
 
 1. Open PeerChat from the home page or peersky://p2p/peerchat/.
 2. Read the welcome and click "I understand".
 3. On "Welcome to PeerChat", type a "Username" (letters, numbers and spaces) and, if you like, a "Bio (optional)", then click "Get Started".
-4. You join the public room P2P Republic, which keeps every check on. You can leave it from the room list.
+4. You join the public room P2P Republic, which keeps every check on. You can leave it from the chat list.
 
-To change your picture, name or bio later: the gear button ("Settings") at the top of the sidebar, then "Save".
+To change your picture, name or bio later: the gear button ("Settings") at the top of the chat list, then "Save".
 
 ## PeerChat: make a room (a group chat)
 
-1. In PeerChat, click "+ New Room" in the sidebar.
+1. In PeerChat, click the + button ("New Room") at the top of the chat list.
 2. Fill in "Room name". "Upload Picture", "Description (optional)" and "Link (optional)" are optional.
 3. "Moderation" has the "Abuse filter", "Profanity & slurs", "Adult links", "Explicit pictures", "Violent or graphic pictures" and a "Spam rate limit". They are on to start with, and you choose which to keep.
 4. Click "Create". To invite people, click the room's name at the top of the chat and copy its "Invite Link".
@@ -33,13 +35,13 @@ Anyone with the link or key can join, so send it only to people you want there.
 ## PeerChat: join a room
 
 1. Open the invite link someone sent you: PeerChat opens and joins the room.
-2. Or click "Join Room" in the sidebar, paste the link or room key into "Paste an invite link or room key", and click "Join".
+2. Or click the link button ("Join Room") at the top of the chat list, paste the link or room key into "Paste an invite link or room key", and click "Join".
 
 ## PeerChat: message one person (a direct message)
 
 1. Click the person's name above one of their messages, or in the room's info. Their profile opens.
 2. Click "Message". They get a message request and the chat starts when they accept.
-3. Or click "Find" ("Find people") in the sidebar and search by name.
+3. Or click the people button ("Find people") at the top of the chat list and search by name.
 
 Requests sent to you show under "Requests" with "Accept", "Decline" and "Block".
 
@@ -65,11 +67,11 @@ Only the person who made a room can edit it.
 
 ## PeerChat: send a file or a picture
 
-To send someone a file or a picture, click "+" ("Attach file") left of the message box, or drop files onto the chat. In a group, pictures and videos are checked on your computer before they are sent, and explicit, violent or graphic ones are not sent, unless the group's creator turned that check off in Edit room. P2P Republic keeps every check on.
+To send someone a file or a picture, click the paperclip ("Attach file") at the bottom left of the message box, or drop files onto the chat. In a group, pictures and videos are checked on your computer before they are sent, and explicit, violent or graphic ones are not sent, unless the group's creator turned that check off in Edit room. P2P Republic keeps every check on.
 
 ## PeerChat: search
 
-Search rooms and messages with the box at the top of the sidebar. Inside a chat, the magnifier ("Search messages") searches that chat. Search stays on your computer.
+Search rooms and messages with the box at the top of the chat list. Inside a chat, the magnifier ("Search messages") searches that chat. Search stays on your computer.
 
 ## P2PMD: what it is
 
