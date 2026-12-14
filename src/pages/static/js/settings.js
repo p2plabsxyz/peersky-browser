@@ -1437,6 +1437,7 @@ function showStatTarget () {
   select.querySelectorAll('.select-option').forEach((o) => o.classList.toggle('selected', o.dataset.value === statDisplay.target))
   if (statNote) hint.textContent = statNote
   else if (statDisplay.target.startsWith('board:')) hint.textContent = 'Press BOOT on the board for the next screen.'
+  else if (current?.inWindow) hint.textContent = 'It shows in a window, as PeerSky is on this monitor. Press Esc on it to close it, or Space for the next screen.'
   else if (statDisplay.target) hint.textContent = 'Press Esc on it to close it, or Space for the next screen.'
   else hint.textContent = ''
 }
