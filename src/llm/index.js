@@ -265,9 +265,12 @@ export function pageError (error) {
 // model that will answer and not the one a short question would get. The
 // answer's own route still follows with its first words.
 // own: the page that asks is one of PeerSky's own, so a failure may name the
-// person's devices; any other page hears it without them (pageError).
+// person's devices; any other page hears it without them (pageError). Only
+// these pages may name a presencePenalty, from -2 to 2: P2PMD and PeerPad
+// ask for 0 for an edit, which writes the note's or the page's own words
+// again. Left out, the model's own sampling fills it in (sampling.js).
 // ownOnly: it stays on the person's own devices (ownDevicesOnly).
-async function * builtinChatStream ({ messages = [], temperature, maxTokens, stop, think, model, plan = false, ownOnly = false } = {}, signal, withRoute = false, own = withRoute) {
+async function * builtinChatStream ({ messages = [], temperature, maxTokens, stop, think, presencePenalty, model, plan = false, ownOnly = false } = {}, signal, withRoute = false, own = withRoute) {
   const settings = settingsManager.settings || {}
   const { aiMeshChat, aiMeshPlan } = await aiMesh()
   if (plan && withRoute) {
@@ -279,6 +282,7 @@ async function * builtinChatStream ({ messages = [], temperature, maxTokens, sto
   const body = { messages, temperature: temperature ?? DEFAULT_TEMPERATURE, max_tokens: maxTokens ?? DEFAULT_MAX_TOKENS }
   body.chat_template_kwargs = { enable_thinking: think === true }
   if (stop) body.stop = stop
+  if (own && Number.isFinite(presencePenalty) && presencePenalty >= -2 && presencePenalty <= 2) body.presence_penalty = presencePenalty
   const request = { kind: 'chat', model: typeof model === 'string' && model ? model : (settings.llm?.builtinModel || AUTO_MODEL), body, timeout: REQUEST_TIMEOUT }
   if (ownOnly) request.public = false
   try {

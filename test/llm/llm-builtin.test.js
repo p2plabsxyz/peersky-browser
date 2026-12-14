@@ -9,6 +9,7 @@ import fs from 'fs'
 import http from 'http'
 import esmock from 'esmock'
 import { todayLine } from '@p2plabs/peer-llm/web'
+import { withModelSampling } from '../../src/llm/sampling.js'
 
 const ROUTE = { mode: 'delegate', executorName: 'Studio', stages: [] }
 const messages = [{ role: 'user', content: 'hi' }]
@@ -311,6 +312,35 @@ describe('window.llm on the built-in engine', function () {
     for (const url of [SITE, 'peersky://myapps/notes/']) {
       for (const messages of await sent(url, { messages: asked })) expect(messages, url).to.deep.equal(asked)
     }
+  })
+
+  // An edit writes a note's or a page's own words again, and the presence
+  // penalty Qwen3.5's model card asks for pushed Qwen3.5 0.8B off them: it
+  // pasted today's date and the ask into notes. P2PMD and PeerPad name none
+  // for an edit; AI Chat names none at all and runs with the card's.
+  it('runs the presence penalty PeerSky\'s own pages name, AI Chat\'s from the model card, and drops anything else', async function () {
+    const { handlers, mesh } = await loadLLM()
+    const qwen = { id: 'a'.repeat(64), name: 'Qwen3.5-0.8B-Q4_K_M', arch: 'qwen35' }
+    // What each request asked for, and what the model ran with once this
+    // computer's engine put in its model's sampling.
+    const penalties = async (url, args) => {
+      const event = pageEvent(url)
+      const from = mesh.chats.length
+      await handlers['llm-chat'](event, { messages, temperature: 0.6, ...args })
+      const { id } = await handlers['llm-chat-stream'](event, { messages, temperature: 0.6, ...args })
+      await readAll(handlers, event, id)
+      return mesh.chats.slice(from).map(({ request }) => [request.body.presence_penalty, withModelSampling(request.body, qwen).presence_penalty])
+    }
+    for (const url of ['peersky://p2p/p2pmd/', 'peersky://p2p/peerpad/']) {
+      for (const value of [0, -2, 2, 1.5]) expect(await penalties(url, { presencePenalty: value }), `${url} ${value}`).to.deep.equal([[value, value], [value, value]])
+      // A new note or page, a question, and anything but a number from -2 to 2.
+      for (const value of [undefined, null, '0', true, NaN, Infinity, -2.5, 3, [0], { value: 0 }]) {
+        expect(await penalties(url, { presencePenalty: value }), `${url} ${String(value)}`).to.deep.equal([[undefined, 1.5], [undefined, 1.5]])
+      }
+    }
+    expect(await penalties(OWN, {})).to.deep.equal([[undefined, 1.5], [undefined, 1.5]])
+    // Websites and apps someone added get what they got before.
+    for (const url of [SITE, 'peersky://myapps/notes/']) expect(await penalties(url, { presencePenalty: 0 }), url).to.deep.equal([[undefined, 1.5], [undefined, 1.5]])
   })
 
   it('gives other pages only pieces with words, content always a string, from any server', async function () {
