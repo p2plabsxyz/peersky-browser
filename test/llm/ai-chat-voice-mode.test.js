@@ -50,6 +50,50 @@ describe('AI Chat voice mode: your words as you say them', function () {
     expect(h.asked).to.deep.equal(['Tell me a short story about a fox.'])
   })
 
+  // "XXXXAAAAAAAAACAXAXAXAXAXAXAX" showed for a moment as he began to talk.
+  it('never shows a slip of speech to text, and the words before stay', async function () {
+    const said = { [2 * QUARTER]: 'Tell me', [4 * QUARTER]: 'XXXXAAAAAAAAACAXAXAXAXAXAXAX', [6 * QUARTER]: 'Tell me a short story about a story about a story about a story about a', [7 * QUARTER]: 'Tell me a short story about a fox.' }
+    const h = await opened({ stt: (pcm) => ({ text: said[pcm.length] || '' }) })
+    await h.feed()
+    await h.feed()
+    expect(h.heard().textContent).to.equal('Tell me')
+    await h.feed()
+    now += LIVE_EVERY
+    await h.feed()
+    expect(h.transcribed.at(-1).samples).to.equal(4 * QUARTER)
+    expect(h.heard().textContent).to.equal('Tell me')
+    await h.feed()
+    now += LIVE_EVERY
+    await h.feed()
+    expect(h.transcribed.at(-1).samples).to.equal(6 * QUARTER)
+    expect(h.heard().textContent).to.equal('Tell me')
+    await h.feed({ speaking: false, segments: [{ start: 0, end: 7 * QUARTER }] })
+    expect(h.heard().textContent).to.equal('Tell me a short story about a fox.')
+    expect(h.asked).to.deep.equal(['Tell me a short story about a fox.'])
+  })
+
+  it('asks what was said in full without a slip of speech to text in it', async function () {
+    const fox = 'Tell me a short story about a fox.'
+    const h = await opened({ stt: (pcm) => ({ text: pcm.length >= 7 * QUARTER ? 'Hmmmmmm, ' + [fox, fox, fox, fox].join(' ') : '' }) })
+    for (let i = 0; i < 7; i++) await h.feed()
+    await h.feed({ speaking: false, segments: [{ start: 0, end: 7 * QUARTER }] })
+    expect(h.heard().textContent).to.equal(fox)
+    expect(h.asked).to.deep.equal([fox])
+  })
+
+  // Said quietly, "What is the capital of France?" was asked as "is the
+  // capital of France.": voice detection notices quiet words late.
+  it('writes a stretch down from half a second before it was noticed to a quarter second after, never from the stretch before', async function () {
+    const h = await opened({ stt: () => ({ text: '' }) })
+    for (let i = 0; i < 7; i++) await h.feed()
+    await h.feed({ speaking: false, segments: [{ start: 4 * QUARTER, end: 6 * QUARTER }] })
+    expect(h.transcribed.at(-1).samples).to.equal(2 * QUARTER + RATE / 2 + RATE / 4)
+    await h.feed()
+    await h.feed({ speaking: false, segments: [{ start: 6 * QUARTER + 1000, end: 10 * QUARTER }] })
+    // From where the stretch before ended, to the end of what was heard.
+    expect(h.transcribed.at(-1).samples).to.equal(4 * QUARTER)
+  })
+
   it('puts back what showed before when it was only a cough', async function () {
     const h = await opened({ stt: (pcm) => ({ text: pcm.length === 2 * QUARTER ? 'Hmm' : '(coughing)' }) })
     h.heard().textContent = 'What is the capital of France?'
@@ -76,11 +120,16 @@ describe('AI Chat voice mode: your words as you say them', function () {
 
 describe('AI Chat voice mode: more words while it thinks', function () {
   // Speech to text for two stretches, told apart by their length; the
-  // passes over the words so far hear nothing here.
+  // passes over the words so far hear nothing here. Each is written down
+  // from a little before it to a little after, never from the one before:
+  // the first to the end of the three quarter seconds heard, the next from
+  // where the first ended to the end of six.
   const FIRST = 9000
   const NEXT = 9500
-  const BOTH = 3 * QUARTER + NEXT
-  const stt = (first, next, both = '') => (pcm) => ({ text: { [FIRST]: first, [NEXT]: next, [BOTH]: both }[pcm.length] || '' })
+  const FIRST_HEARD = 3 * QUARTER
+  const NEXT_HEARD = 6 * QUARTER - FIRST
+  const BOTH = 6 * QUARTER
+  const stt = (first, next, both = '') => (pcm) => ({ text: { [FIRST_HEARD]: first, [NEXT_HEARD]: next, [BOTH]: both }[pcm.length] || '' })
   // A question said, and its answer starting to come.
   async function asked (h, words) {
     await h.feed()

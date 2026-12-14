@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import { REPEAT_NOTE, repeatCut } from '../../src/pages/p2p/ai-chat/repeat.js'
 import { RATE, SentenceFeed, downsample, levelOf, speechLang, toFloat32, toInt16 } from '../../src/pages/p2p/ai-chat/voice.js'
-import { VOICE_ANSWERS, VOICE_MAX_TOKENS, VOICE_SETUP, downloadShare, heardWords, missingForVoice, stateText, voiceDownloadPlan, voiceSetupText } from '../../src/pages/p2p/ai-chat/voice-mode.js'
+import { VOICE_ANSWERS, VOICE_MAX_TOKENS, VOICE_SETUP, downloadShare, heardWords, missingForVoice, speechSlip, stateText, voiceDownloadPlan, voiceSetupText, withoutSlips } from '../../src/pages/p2p/ai-chat/voice-mode.js'
 import { sizeText } from '../../src/pages/p2p/ai-chat/attachments.js'
 import { MAX_ITEMS, cleanMedia, fileName, overLimit, pictureCaption, seconds } from '../../src/pages/p2p/ai-chat/media.js'
 
@@ -292,6 +292,44 @@ describe('AI Chat: voice mode', function () {
     expect(view).to.include('end ({ answer, aborted, sources, picture } = {}) {')
     expect(view).to.include('showSaid(mine.text || answer, false, sources)')
     expect(view).to.include('if (Array.isArray(sources)) linkCitations(drawn, sources, document)')
+  })
+
+  // What speech to text wrote for a moment as he began to talk, and what
+  // the phone's own whisper.cpp wrote over clips of speech (passes over the
+  // first second or two): never what a person said.
+  it('knows a slip of speech to text from words, by rule', function () {
+    const slips = [
+      'XXXXAAAAAAAAACAXAXAXAXAXAXAX',
+      'Make an image of the image of the image of the image of the image of the',
+      'Draw a picture of a picture of a picture of a picture of a picture of',
+      'draw a picture of a cat sleeping in the sun '.repeat(5),
+      'no no no no no',
+      '画像を生成画像を生成画像を生成画像を生成'
+    ]
+    for (const text of slips) expect(speechSlip(text), text).to.equal(true)
+    // More than anyone says in the time: 25 letters a second and some.
+    expect(speechSlip('What is the weather like in Paris today and tomorrow and next week?', 1)).to.equal(true)
+    expect(speechSlip('What is the weather like in Paris today and tomorrow and next week?', 4)).to.equal(false)
+    const words = [
+      'What is the weather like in Paris today?',
+      'very very very good',
+      'What is one plus one plus one plus one?',
+      'What is 1 + 1 + 1 + 1 + 1 + 1?',
+      'What is 1000000 times 2?',
+      'Donaudampfschifffahrtsgesellschaftskapitän',
+      'Mississippi',
+      '今天天气怎么样？',
+      '是的是的是的',
+      'Расскажи мне сказку про дракона.',
+      'मुझे एक बिल्ली की तस्वीर बनाओ'
+    ]
+    for (const text of words) expect(speechSlip(text, 3), text).to.equal(false)
+    // Written down in full: words said over and over once, no letter runs.
+    expect(withoutSlips('Draw a picture of a cat sleeping in a cat sleeping in a cat sleeping in a cat sleeping in')).to.equal('Draw a picture of a cat sleeping in')
+    expect(withoutSlips('Hmmmmm, what is two plus two?')).to.equal('what is two plus two?')
+    expect(heardWords(withoutSlips('XXXXAAAAAAAAACAXAXAXAXAXAXAX'))).to.equal('')
+    expect(withoutSlips('ありがとうございますありがとうございますありがとうございますありがとうございます')).to.equal('ありがとうございます')
+    for (const text of words) expect(withoutSlips(text)).to.equal(text)
   })
 
   it('sends words, not a cough written down', function () {
