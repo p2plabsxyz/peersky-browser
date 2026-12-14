@@ -572,7 +572,7 @@ describe('AI Chat: the page', function () {
   it('answers an ask for a picture or audio itself when no model here makes it, and sends it nowhere', function () {
     expect(page).to.include("const NO_GENERATOR = \"This model writes text. It can't make pictures or audio. Get a picture or voice model in Settings > AI / LLMs.\";")
     expect(page).to.include("const NO_VOICE = 'No voice yet. Get one in Settings > AI / LLMs, under Voice, and PeerSky reads answers aloud.';")
-    expect(page).to.include('assistantContent = await makeIt(ask, { msgEl, thinking, signal: controller.signal, sessionId, question });')
+    expect(page).to.include('assistantContent = await makeIt(ask, { msgEl, thinking, signal: controller.signal, sessionId, question, tap });')
     expect(page).to.include('if (ask.can !== true) return cannotText(ask.why) || NO_GENERATOR;\n    return makePicture(')
     expect(page).to.include("if (ask.audio === 'music') return NO_MUSIC;\n  if (ask.can !== true) return cannotText(ask.why) || NO_VOICE;")
     // No model request is built for it.

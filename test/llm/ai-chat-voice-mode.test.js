@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import fs from 'node:fs'
-import { LIVE_EVERY, LIVE_MAX, LIVE_MIN, VOICE_ANSWERS, liveStretch, nextLiveAt } from '../../src/pages/p2p/ai-chat/voice-mode.js'
+import { LIVE_EVERY, LIVE_MAX, LIVE_MIN, VOICE_ANSWERS, VOICE_LINES, liveStretch, nextLiveAt, voiceLine } from '../../src/pages/p2p/ai-chat/voice-mode.js'
 import { callEnd } from '../../src/pages/p2p/ai-chat/call-end.js'
 import { PLACES, openAnswer } from '../../src/pages/p2p/ai-chat/places.js'
 import { peerskyHref } from '../../src/pages/p2p/ai-chat/links.js'
@@ -401,5 +401,123 @@ describe('AI Chat voice mode: ending the call by saying so', function () {
     await you.say(h, 'Stop.')
     expect(h.mode.isOpen).to.equal(false)
     expect(h.asked).to.deep.equal(['What is the weather'])
+  })
+})
+
+// "Draw a cat sleeping in the snow" in voice mode: it went quiet while the
+// picture was made, and said "Picture: ..." once it was in the chat.
+describe('AI Chat voice mode: a picture asked for', function () {
+  const picture = { src: 'blob:peersky://p2p/ai-chat/1', width: 512, height: 512, alt: 'a cat sleeping in the snow' }
+  async function asked (h) {
+    await h.feed()
+    await h.feed()
+    await h.feed({ speaking: false, segments: [{ start: 0, end: 3 * QUARTER }] })
+    expect(h.state()).to.equal('thinking')
+  }
+  const said = (text, language = 'en') => (pcm) => ({ text: pcm.length === 3 * QUARTER ? text : '', language })
+
+  it('says it is being made and how far it is, then that it is in the chat, and shows it small until the next question', async function () {
+    const h = await opened({ stt: said('Draw a cat sleeping in the snow.') })
+    await asked(h)
+    const tap = h.tap
+    tap.making()
+    tap.step('Generating…')
+    await settle()
+    expect(h.speaking).to.deep.equal(['Making the picture.'])
+    expect(h.answer().textContent.trim()).to.equal('Making the picture.')
+    expect(h.state()).to.equal('speaking')
+    // Said: it thinks again while the picture is made, saying how far it is.
+    h.player.finish()
+    expect(h.state()).to.equal('thinking')
+    expect(h.root.querySelector('.vm-state').textContent).to.equal('Generating…')
+    tap.step('Generating… step 2 of 4')
+    expect(h.root.querySelector('.vm-state').textContent).to.equal('Generating… step 2 of 4')
+    // Said once, however often AI Chat tells it.
+    tap.making()
+    await settle()
+    expect(h.speaking.length).to.equal(1)
+
+    tap.end({ answer: 'Picture: a cat sleeping in the snow', picture })
+    await settle()
+    expect(h.speaking).to.deep.equal(['Making the picture.', 'The picture is ready in the chat.'])
+    expect(h.answer().textContent.trim()).to.equal('The picture is ready in the chat.')
+    const img = h.root.querySelector('.vm-picture')
+    expect(img.hidden).to.equal(false)
+    expect(img.src).to.equal(picture.src)
+    expect(img.alt).to.equal('a cat sleeping in the snow')
+    expect(await tap.heard).to.equal(true)
+    h.player.finish()
+    expect(h.state()).to.equal('listening')
+    expect(img.hidden).to.equal(false)
+    // The next question takes its place.
+    await h.feed()
+    await h.feed()
+    await h.feed({ speaking: false, segments: [{ start: 3 * QUARTER, end: 6 * QUARTER }] })
+    expect(img.hidden).to.equal(true)
+    expect(img.getAttribute('src')).to.equal(null)
+  })
+
+  it('says when the picture could not be made, and an answer with no picture is as it was', async function () {
+    const h = await opened({ stt: said('Draw a cat sleeping in the snow.') })
+    await asked(h)
+    h.tap.making()
+    h.tap.end({ answer: '', failed: true })
+    await settle()
+    expect(h.speaking).to.deep.equal(['Making the picture.', 'The picture could not be made.'])
+    h.player.finish()
+    expect(h.state()).to.equal('listening')
+
+    // No picture model: AI Chat's own answer says so, as before.
+    const other = await opened({ stt: said('Draw a cat.') })
+    await asked(other)
+    other.tap.end({ answer: 'No model on your devices makes pictures yet.' })
+    await settle()
+    expect(other.speaking).to.deep.equal(['No model on your devices makes pictures yet.'])
+    expect(other.root.querySelector('.vm-picture').hidden).to.equal(true)
+  })
+
+  it('stopped while it is made, says no more', async function () {
+    const h = await opened({ stt: said('Draw a cat sleeping in the snow.') })
+    await asked(h)
+    const tap = h.tap
+    tap.making()
+    await settle()
+    h.player.finish()
+    // Stop: the picture stops as any answer does.
+    h.root.querySelectorAll('.vm-btn').find((b) => b.getAttribute('aria-label') === 'Stop').click()
+    tap.end({ answer: '', aborted: true })
+    await settle()
+    expect(h.stopped).to.equal(1)
+    expect(h.speaking).to.deep.equal(['Making the picture.'])
+  })
+
+  it('says it in the language the person spoke when the voice speaks it, else in English', async function () {
+    expect(voiceLine('ready', 'es')).to.deep.equal({ text: 'La imagen está lista en el chat.', lang: 'es' })
+    expect(voiceLine('making', 'pt')).to.deep.equal({ text: 'Criando a imagem.', lang: 'pt' })
+    expect(voiceLine('failed', 'zh')).to.deep.equal({ text: 'The picture could not be made.', lang: 'en' })
+    expect(voiceLine('ready', '')).to.deep.equal({ text: 'The picture is ready in the chat.', lang: 'en' })
+    // Every line in every language the voice speaks (Supertonic 3).
+    const { SUPERTONIC_LANGUAGES } = await import('../../src/llm/voice/catalog.js')
+    for (const lines of Object.values(VOICE_LINES)) {
+      expect(Object.keys(lines).sort()).to.deep.equal([...SUPERTONIC_LANGUAGES].sort())
+      for (const text of Object.values(lines)) expect(text).to.match(/\S/)
+    }
+
+    const h = await opened({ stt: said('Dibuja un gato durmiendo en la nieve.', 'es') })
+    await asked(h)
+    h.tap.making()
+    h.tap.end({ answer: 'Picture: un gato', picture })
+    await settle()
+    expect(h.speaking).to.deep.equal(['Creando la imagen.', 'La imagen está lista en el chat.'])
+    expect(h.langs).to.deep.equal(['es', 'es'])
+  })
+
+  it('is told by AI Chat while the picture is made and once it shows', function () {
+    const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
+    expect(page).to.include('  thinking.after(bar);\n  tap?.making?.();\n  tap?.step?.(thinking.textContent);')
+    expect(page).to.include("    thinking.textContent = e.waiting ? waitText(e.waiting) : pictureStep(e) + (device ? ' on ' + device : '');\n    tap?.step?.(thinking.textContent);")
+    expect(page).to.include('assistantContent = await makeIt(ask, { msgEl, thinking, signal: controller.signal, sessionId, question, tap });')
+    expect(page).to.include('tap?.end({ answer, aborted: controller.signal.aborted, sources, picture: madePicture(msgEl) });')
+    expect(page).to.include("  if (media?.kind !== 'image' || typeof msgEl._mediaUrl !== 'string' || !msgEl._mediaUrl) return null;")
   })
 })

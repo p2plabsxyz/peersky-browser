@@ -286,10 +286,10 @@ describe('AI Chat: voice mode', function () {
   // Its [n] were plain text in voice mode: the links were only in the chat.
   it('opens a web answer\'s sources from its [n] in voice mode, as in the chat', function () {
     const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
-    expect(page).to.include('tap?.end({ answer, aborted: controller.signal.aborted, sources });')
+    expect(page).to.include('tap?.end({ answer, aborted: controller.signal.aborted, sources, picture: madePicture(msgEl) });')
     const view = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/voice-mode.js', import.meta.url), 'utf8')
     expect(view).to.include("import { linkCitations } from './web.js'")
-    expect(view).to.include('end ({ answer, aborted, sources } = {}) {')
+    expect(view).to.include('end ({ answer, aborted, sources, picture } = {}) {')
     expect(view).to.include('showSaid(mine.text || answer, false, sources)')
     expect(view).to.include('if (Array.isArray(sources)) linkCitations(drawn, sources, document)')
   })

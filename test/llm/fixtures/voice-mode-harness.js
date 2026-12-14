@@ -36,6 +36,7 @@ export class FakeNode {
   set textContent (v) { this._text = String(v ?? ''); for (const c of this.children) c.parent = null; this.children = [] }
   get innerText () { return this.textContent }
   setAttribute (k, v) { this.attributes[k] = String(v) }
+  removeAttribute (k) { delete this.attributes[k]; if (k in this) delete this[k] }
   getAttribute (k) { return k in this.attributes ? this.attributes[k] : null }
   appendChild (c) { if (c.tagName === '#FRAGMENT') { for (const k of [...c.children]) this.appendChild(k); return c } c.parent?.removeChild(c); c.parent = this; this.children.push(c); return c }
   append (...nodes) { for (const n of nodes) this.appendChild(typeof n === 'string' ? this.ownerDocument.createTextNode(n) : n) }
@@ -97,6 +98,7 @@ export function voiceModeHarness ({ stt = () => ({ text: '' }), add = null } = {
     stopped: 0,
     said: [],
     speaking: [],
+    langs: [],
     pieces: new Map(),
     tap: null,
     mic: null,
@@ -115,7 +117,7 @@ export function voiceModeHarness ({ stt = () => ({ text: '' }), add = null } = {
     listenFeed: async () => h.vad.shift() || { speaking: false, segments: [] },
     listenStop: async () => ({}),
     // Each sentence is one piece of sound.
-    speak: async ({ text }) => { h.speaking.push(text); h.pieces.set(h.speaking.length, 1); return { id: h.speaking.length } },
+    speak: async ({ text, lang }) => { h.speaking.push(text); h.langs.push(lang); h.pieces.set(h.speaking.length, 1); return { id: h.speaking.length } },
     speakNext: async (id) => {
       const left = h.pieces.get(id) || 0
       h.pieces.set(id, left - 1)
