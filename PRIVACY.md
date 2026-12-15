@@ -10,6 +10,23 @@ browse, who you talk to, or that you use PeerSky at all.
 This policy explains what PeerSky handles, where it goes, and the parts that are
 not perfect.
 
+## Contents
+
+- [What We Do See](#what-we-do-see)
+- [Data Stored on Your Computer](#data-stored-on-your-computer)
+- [Updates](#updates)
+- [Websites and Searches](#websites-and-searches)
+- [Peer-to-Peer Networks](#peer-to-peer-networks)
+- [PeerChat](#peerchat)
+- [Backups and Moving to Another Device](#backups-and-moving-to-another-device)
+- [AI](#ai)
+- [Preinstalled Extensions](#preinstalled-extensions)
+- [Reports](#reports)
+- [Deleting Your Data](#deleting-your-data)
+- [Children](#children)
+- [Changes](#changes)
+- [Contact](#contact)
+
 ## What We Do See
 
 GitHub shows us how many times each release was downloaded, updates included.

@@ -1,5 +1,33 @@
 # Peersky Settings (`peersky://settings`)
 
+## Contents
+
+- [1. Overview](#1-overview)
+- [2. Electron Integration: Why We Use `contextBridge`](#2-electron-integration-why-we-use-contextbridge)
+  - [Why not using`webFrame`?](#why-not-usingwebframe)
+  - [Why `contextBridge` is better](#why-contextbridge-is-better)
+- [3. Settings API: Preload + IPC](#3-settings-api-preload--ipc)
+  - [API Overview](#api-overview)
+  - [Event Listeners](#event-listeners)
+- [4. UI Layout & Structure](#4-ui-layout--structure)
+  - [Files](#files)
+- [5. Settings Functionality](#5-settings-functionality)
+  - [Wallpaper](#wallpaper)
+  - [Clock](#clock)
+  - [Local AI bar](#local-ai-bar)
+  - [Search Engine](#search-engine)
+  - [Cache & P2P Data](#cache--p2p-data)
+  - [AI / LLMs](#ai--llms)
+  - [Peer Stat Display](#peer-stat-display)
+  - [Extensions Management](#extensions-management)
+- [6. Adding a New Setting (Example: `autoSave`)](#6-adding-a-new-setting-example-autosave)
+  - [Define Default & Validation](#define-default--validation)
+  - [Apply & Broadcast Updates](#apply--broadcast-updates)
+  - [Preload Exposure](#preload-exposure)
+  - [UI: Add Toggle in HTML + Hook Up Logic](#ui-add-toggle-in-html--hook-up-logic)
+  - [✅ Done](#-done)
+- [7. File Reference:](#7-file-reference)
+
 ## 1. Overview
 
 PeerSky’s `peersky://settings` page provides a modular, isolated interface for configuring browser behavior, UI appearance, and local preferences. Each section (Appearance, Search, Bookmarks, Extensions) is routed through a single Electron context-aware page and powered by preload APIs that expose only what’s needed based on page origin.

@@ -12,6 +12,39 @@ The settings are in Settings > AI / LLMs (`peersky://settings/llm`). The AI
 mesh, which pools the person's devices so they run models for each other,
 has its own page: [AI-Mesh.md](AI-Mesh.md).
 
+## Contents
+
+- [Settings](#settings)
+- [The built-in engine](#the-built-in-engine)
+- [Models](#models)
+- [The local API](#the-local-api)
+- [Another server](#another-server)
+- [Pictures and voice](#pictures-and-voice)
+- [AI Chat](#ai-chat)
+  - [Sites in answers](#sites-in-answers)
+  - [Where AI Chat keeps chats](#where-ai-chat-keeps-chats)
+- [Agents](#agents)
+  - [How agents are built](#how-agents-are-built)
+- [A folder for a chat](#a-folder-for-a-chat)
+- [Services an answer points to](#services-an-answer-points-to)
+- [Links in a question](#links-in-a-question)
+- [Web search](#web-search)
+- [Examples of LLM usage in P2P apps](#examples-of-llm-usage-in-p2p-apps)
+- [Developer API](#developer-api)
+  - [Detect support](#detect-support)
+  - [Chat completions (promise)](#chat-completions-promise)
+  - [Chat completions (streaming)](#chat-completions-streaming)
+  - [Text completion helper](#text-completion-helper)
+  - [Errors](#errors)
+- [LLM Memory API](#llm-memory-api)
+  - [`window.llmMemory`](#windowllmmemory)
+  - [Storage limits](#storage-limits)
+  - [Memory on your other devices](#memory-on-your-other-devices)
+  - [Reusable history component](#reusable-history-component)
+- [Where prompts go](#where-prompts-go)
+- [Security and permission](#security-and-permission)
+- [Implementation](#implementation)
+
 ## Settings
 
 Enable AI turns AI on or off: `window.llm`, PeerSky's AI apps and the local

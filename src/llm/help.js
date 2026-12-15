@@ -268,6 +268,10 @@ function cleanProse (text) {
     .replace(/^(\s*[-*]\s+)\[[ xX]\]\s+/, '$1')
 }
 
+// A long doc's index (scripts/docs-index.mjs): a list of its headings, with
+// no answer in it, so it is left out.
+const DOC_INDEX = 'Contents'
+
 // The sections of one markdown doc: { path: [title, headings...], text }.
 // A # inside a code block is not a heading. Diagrams (mermaid) are left out.
 export function splitSections (markdown, source = {}) {
@@ -310,7 +314,7 @@ export function splitSections (markdown, source = {}) {
     while (stack.length && stack[stack.length - 1].level >= level) stack.pop()
     stack.push({ level, heading: text })
     if (skipBelow && level <= skipBelow) skipBelow = 0
-    if (!skipBelow && matchesHeading(text, source.skip)) skipBelow = level
+    if (!skipBelow && (matchesHeading(text, source.skip) || (level === 2 && text === DOC_INDEX))) skipBelow = level
     skipThis = matchesHeading(text, source.skipOwn)
   }
   flush()

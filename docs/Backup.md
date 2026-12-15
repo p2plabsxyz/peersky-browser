@@ -4,6 +4,20 @@ Peersky creates passphrase-encrypted local backups and device-sealed identity
 transfers. Both flows are on Link Device (`peersky://backup`, Settings > Link
 Device).
 
+## Contents
+
+- [The Link Device page](#the-link-device-page)
+- [Local backups](#local-backups)
+- [Consistent archives](#consistent-archives)
+- [Restore safety](#restore-safety)
+- [Restoring from the network](#restoring-from-the-network)
+- [Identity transfer](#identity-transfer)
+- [Receiving from a phone](#receiving-from-a-phone)
+- [PeerChat on several devices](#peerchat-on-several-devices)
+- [P2PMD notes on several devices](#p2pmd-notes-on-several-devices)
+- [P2P publishing](#p2p-publishing)
+- [Implementation](#implementation)
+
 ## The Link Device page
 
 It is laid out as Link Device on the phone, so the two read the same:

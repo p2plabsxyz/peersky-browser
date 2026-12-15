@@ -2,6 +2,31 @@
 
 Peersky Browser's test suites cover protocol handlers, P2P networking and file sync, backup and identity transfer, extension lifecycle, security policies, LLM streaming, the auto-updater, and performance regressions.
 
+## Contents
+
+- [Running Tests](#running-tests)
+- [Test Architecture](#test-architecture)
+  - [Files](#files)
+  - [Key Components](#key-components)
+- [Test Coverage](#test-coverage)
+  - [Protocol Unit Tests: `test:p2p`](#protocol-unit-tests-testp2p)
+  - [E2E Tests: `test:p2p:e2e`](#e2e-tests-testp2pe2e)
+  - [Extension Tests: `test:extensions`](#extension-tests-testextensions)
+  - [Security Tests: `test:security`](#security-tests-testsecurity)
+  - [Backup Tests: `test:backup`](#backup-tests-testbackup)
+  - [LLM Tests: `test:llm`](#llm-tests-testllm)
+  - [Updater Tests: `test:updater`](#updater-tests-testupdater)
+  - [Performance Tests: `test:perf`](#performance-tests-testperf)
+  - [Integration Tests: `test:integration`](#integration-tests-testintegration)
+- [Debugging](#debugging)
+  - [DHT Test Flakiness](#dht-test-flakiness)
+  - [Test Data](#test-data)
+  - [Verbose Logging](#verbose-logging)
+  - [Extension Test Issues](#extension-test-issues)
+  - [Coverage Report (nyc)](#coverage-report-nyc)
+- [Adding New Tests](#adding-new-tests)
+  - [Adding a whole new suite](#adding-a-whole-new-suite)
+
 ## Running Tests
 
 ```bash
@@ -19,7 +44,7 @@ npm run test:launch-url     # Addresses and files PeerSky is opened with (~1s)
 npm run test:url-input      # The address bar (~1s)
 npm run test:zoom           # Zoom (~1s)
 npm run test:tabs           # Tabs, tab groups and picking tabs (~1s)
-npm run test:about          # peersky://about and the About links (~1s)
+npm run test:about          # peersky://about, the About links and the docs' indexes (~1s)
 npm run test:presence       # PeerChat presence (~1s)
 npm run test:badges         # Counts on the home bar's apps, and tabs on screen (~1s)
 npm run test:settings       # Settings every window hears, the default tab layout, P2P data lists (~1s)
@@ -51,6 +76,10 @@ Pass suite names to run a subset: `node test/run-tests.mjs backup llm`.
 those suites' scripts in `package.json`. The integration tests are the
 exception: CI runs `test:integration` as a step of its own on Windows and
 macOS. `test:about` fails when a test file is in no suite `test:ci` runs.
+
+A doc of 200 lines or more with four or more sections starts with an index,
+Contents. `test:about` fails when one is missing or no longer matches the
+doc's headings; `node scripts/docs-index.mjs` writes them.
 
 Run single test:
 ```bash

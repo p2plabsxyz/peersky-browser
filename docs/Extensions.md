@@ -1,5 +1,17 @@
 # Peersky Extensions (`peersky://extensions`)
 
+## Contents
+
+- [1. Overview](#1-overview)
+- [2. User Guide](#2-user-guide)
+  - [PeerSky History Extension](#peersky-history-extension)
+- [3. Electron Integration: Why Preload + IPC](#3-electron-integration-why-preload--ipc)
+- [4. Extensions API: Preload + IPC](#4-extensions-api-preload--ipc)
+- [5. Developer Guide](#5-developer-guide)
+- [6. MV3 & Permissions](#6-mv3--permissions)
+  - [Side panel](#side-panel)
+- [7. File Reference](#7-file-reference)
+
 ## 1. Overview
 
 PeerSky’s `peersky://extensions` page is the control center for managing browser extensions. You can install from the Chrome Web Store or local files, enable/disable, update, uninstall, and see toolbar actions for supported extensions.

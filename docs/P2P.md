@@ -2,6 +2,24 @@
 
 Peersky includes a section of static apps served from the `peersky://p2p/` namespace. These apps are fully local or served via distributed protocols like IPFS, Hypercore, etc. This allows building collaborative and offline-capable tools that do not rely on centralized servers.
 
+## Contents
+
+- [🛠️ Building P2P static apps](#️-building-p2p-static-apps)
+  - [Publish to Hyper](#publish-to-hyper)
+  - [Public and private Hyperdrive uploads](#public-and-private-hyperdrive-uploads)
+  - [Publish to IPFS](#publish-to-ipfs)
+- [🤖 LLM-powered P2P apps](#-llm-powered-p2p-apps)
+- [⚡ Real-time P2P apps](#-real-time-p2p-apps)
+  - [1) Start a Holesail server](#1-start-a-holesail-server)
+  - [2) Connect a client](#2-connect-a-client)
+  - [3) Sync realtime state](#3-sync-realtime-state)
+  - [With no internet](#with-no-internet)
+- [Web3 protocol](#web3-protocol)
+- [📄 p2p-list.js](#-p2p-listjs)
+  - [Managing apps at peersky://p2p/](#managing-apps-at-peerskyp2p)
+  - [Export PDF in P2PMD and AI Chat](#export-pdf-in-p2pmd-and-ai-chat)
+- [Git Submodules for Built-in P2P Apps](#git-submodules-for-built-in-p2p-apps)
+
 ## 🛠️ Building P2P static apps
 
 <img src="./images/peersky-p2p-editor.gif" width="639" alt="A demo gif of the PeerSky P2P Editor showing HTML, CSS, and JavaScript panels, a live preview of a blue page with red ‘Spider-Man’ text, and AI code-generation controls">
