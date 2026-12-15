@@ -413,7 +413,7 @@ describe('PeerSky help in AI Chat: the help\'s steps', function () {
     expect(picks[0]).to.equal('PeerSky help > PeerChat: make a room (a group chat)')
     expect(picks.some((l) => /Tab/.test(l))).to.equal(false)
     const text = added(await withPeerskyHelp(chat('how do i create a group in peerchat?'), { root: ROOT }))
-    expect(text).to.include('click the + button ("New Room") at the top of the chat list')
+    expect(text).to.include('click "New Room" at the top of the chat list')
     expect(text).to.include('PeerChat: make a room (a group chat):')
     expect(await asksAboutPeersky(chat('how do i create a group in peerchat?'), { root: ROOT })).to.equal(true)
   })

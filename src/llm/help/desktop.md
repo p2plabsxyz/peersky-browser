@@ -15,11 +15,11 @@ In a narrow window an open chat fills the window: the list button ("Chats") at i
 3. On "Welcome to PeerChat", type a "Username" (letters, numbers and spaces) and, if you like, a "Bio (optional)", then click "Get Started".
 4. You join the public room P2P Republic, which keeps every check on. You can leave it from the chat list.
 
-To change your picture, name or bio later: the gear button ("Settings") at the top of the chat list, then "Save".
+To see your profile as others see it, click your name at the top of the chat list. To change your picture, name or bio, click "Edit profile" there, or the gear button ("Settings") next to your name, then "Save".
 
 ## PeerChat: make a room (a group chat)
 
-1. In PeerChat, click the + button ("New Room") at the top of the chat list.
+1. In PeerChat, click "New Room" at the top of the chat list.
 2. Fill in "Room name". "Upload Picture", "Description (optional)" and "Link (optional)" are optional.
 3. "Moderation" has the "Abuse filter", "Profanity & slurs", "Adult links", "Explicit pictures", "Violent or graphic pictures" and a "Spam rate limit". They are on to start with, and you choose which to keep.
 4. Click "Create". To invite people, click the room's name at the top of the chat and copy its "Invite Link".
@@ -35,7 +35,7 @@ Anyone with the link or key can join, so send it only to people you want there.
 ## PeerChat: join a room
 
 1. Open the invite link someone sent you: PeerChat opens and joins the room.
-2. Or click the link button ("Join Room") at the top of the chat list, paste the link or room key into "Paste an invite link or room key", and click "Join".
+2. Or click "Join Room" at the top of the chat list, paste the link or room key into "Paste an invite link or room key", and click "Join".
 
 ## PeerChat: message one person (a direct message)
 
