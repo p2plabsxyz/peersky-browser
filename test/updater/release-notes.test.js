@@ -11,13 +11,30 @@ import {
   formatAppSections,
   insertAppSections,
   mergeNotes,
+  missingAssets,
   previousRelease,
+  publishRelease,
   readSubmodules,
   writeReleaseNotes
 } from '../../scripts/release-notes.js'
 
 const gitmodules = await readFile(new URL('../../.gitmodules', import.meta.url), 'utf8')
 const workflow = (await readFile(new URL('../../.github/workflows/build.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
+const pkg = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
+
+// The files the v1.1.1 builds put up, in full.
+const V111_ASSETS = [
+  'latest-linux-arm64.yml', 'latest-linux.yml', 'latest-mac.yml', 'latest.yml',
+  'peersky-browser-1.1.1-linux-amd64.deb', 'peersky-browser-1.1.1-linux-arm64.deb',
+  'peersky-browser-1.1.1-linux-x64.apk', 'peersky-browser-1.1.1-linux-x64.pacman',
+  'peersky-browser-1.1.1-linux-x86_64.AppImage', 'peersky-browser-1.1.1-linux-x86_64.AppImage.zsync',
+  'peersky-browser-1.1.1-mac-arm64.dmg', 'peersky-browser-1.1.1-mac-arm64.dmg.blockmap',
+  'peersky-browser-1.1.1-mac-arm64.zip', 'peersky-browser-1.1.1-mac-arm64.zip.blockmap',
+  'peersky-browser-1.1.1-mac-x64.dmg', 'peersky-browser-1.1.1-mac-x64.dmg.blockmap',
+  'peersky-browser-1.1.1-mac-x64.zip', 'peersky-browser-1.1.1-mac-x64.zip.blockmap',
+  'Peersky-Browser-1.1.1.exe', 'Peersky-Browser-Setup-1.1.1.exe', 'Peersky-Browser-Setup-1.1.1.exe.blockmap'
+]
+const assets = (names, state = 'uploaded') => names.map((name) => ({ name, state }))
 
 const GENERATED = [
   "## What's Changed",
@@ -169,6 +186,71 @@ describe('release notes', function () {
     })
   })
 
+  describe('publishing', function () {
+    function fakeGh (release) {
+      const calls = []
+      const gh = (args) => {
+        calls.push(args)
+        if (args[0] === 'api' && args[1].endsWith('/releases?per_page=50')) return JSON.stringify(release ? [release] : [])
+        if (args[0] === 'api' && args.includes('PATCH')) return '{}'
+        throw new Error(`unexpected gh ${args.join(' ')}`)
+      }
+      return { gh, calls, patches: () => calls.filter((args) => args.includes('PATCH')) }
+    }
+    const quiet = { log () {} }
+    const draft = (names) => ({ id: 268000001, tag_name: 'v1.1.1', draft: true, assets: assets(names) })
+
+    it('makes the draft public once every file the apps update from is up', async function () {
+      const fake = fakeGh(draft(V111_ASSETS))
+      expect(await publishRelease({ tag: 'v1.1.1', repo: 'p2plabsxyz/peersky-browser', gh: fake.gh, log: quiet })).to.equal(true)
+      expect(fake.patches()).to.deep.equal([['api', '-X', 'PATCH', 'repos/p2plabsxyz/peersky-browser/releases/268000001', '-F', 'draft=false']])
+    })
+
+    it('publishes without the arm64 deb, whose build may fail', async function () {
+      const names = V111_ASSETS.filter((name) => !name.includes('linux-arm64'))
+      expect(missingAssets(draft(names))).to.deep.equal([])
+      const fake = fakeGh(draft(names))
+      expect(await publishRelease({ tag: 'v1.1.1', repo: 'p2plabsxyz/peersky-browser', gh: fake.gh, log: quiet })).to.equal(true)
+    })
+
+    it('keeps it a draft with only the first build up, as v1.1.1 was when it went public', async function () {
+      const names = ['latest-linux-arm64.yml', 'peersky-browser-1.1.1-linux-arm64.deb']
+      const fake = fakeGh(draft(names))
+      let error = null
+      try {
+        await publishRelease({ tag: 'v1.1.1', repo: 'p2plabsxyz/peersky-browser', gh: fake.gh, log: quiet })
+      } catch (err) {
+        error = err
+      }
+      expect(error?.message).to.contain('v1.1.1 stays a draft').and.contain('mac-arm64')
+      expect(fake.patches()).to.deep.equal([])
+    })
+
+    it('keeps it a draft without the Apple silicon zip, or while a file is still uploading', function () {
+      expect(missingAssets(draft(V111_ASSETS.filter((name) => name !== 'peersky-browser-1.1.1-mac-arm64.zip'))).map(String))
+        .to.deep.equal([String(/-mac-arm64\.zip$/)])
+      const uploading = { assets: [...assets(V111_ASSETS.filter((name) => name !== 'latest-mac.yml')), { name: 'latest-mac.yml', state: 'starter' }] }
+      expect(missingAssets(uploading).map(String)).to.deep.equal([String(/^latest-mac\.yml$/)])
+      // The .exe without Setup in its name is not what Windows installs update from.
+      expect(missingAssets(draft(V111_ASSETS.filter((name) => !name.startsWith('Peersky-Browser-Setup')))).map(String))
+        .to.deep.equal([String(/Setup-.*\.exe$/)])
+    })
+
+    it('leaves a public release as it is, and fails when there is none', async function () {
+      const fake = fakeGh({ id: 1, tag_name: 'v1.1.1', draft: false, assets: assets(V111_ASSETS) })
+      expect(await publishRelease({ tag: 'v1.1.1', repo: 'p2plabsxyz/peersky-browser', gh: fake.gh, log: quiet })).to.equal(false)
+      expect(fake.patches()).to.deep.equal([])
+
+      let error = null
+      try {
+        await publishRelease({ tag: 'v1.1.1', repo: 'p2plabsxyz/peersky-browser', gh: fakeGh(null).gh, log: quiet })
+      } catch (err) {
+        error = err
+      }
+      expect(error?.message).to.contain('no release for v1.1.1')
+    })
+  })
+
   describe('the release workflow', function () {
     const job = workflow.slice(workflow.indexOf('\n  notes:\n'))
 
@@ -183,6 +265,18 @@ describe('release notes', function () {
       // eslint-disable-next-line no-template-curly-in-string
       expect(job).to.contain('GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}')
       expect(job).to.contain('run: node scripts/release-notes.js "$GITHUB_REF_NAME"')
+    })
+
+    it('uploads into a draft and publishes it after the notes, only when every build passed', function () {
+      expect([].concat(pkg.build.publish)[0].releaseType).to.equal('draft')
+      expect(workflow).to.not.contain('EP_DRAFT')
+      const publish = job.slice(job.indexOf('- name: Publish the release'))
+      expect(job.indexOf('- name: Write the release notes')).to.be.above(-1).and.below(job.indexOf('- name: Publish the release'))
+      // eslint-disable-next-line no-template-curly-in-string
+      expect(publish).to.contain("if: ${{ needs.release.result == 'success' }}")
+      // eslint-disable-next-line no-template-curly-in-string
+      expect(publish).to.contain('GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}')
+      expect(publish).to.contain('run: node scripts/release-notes.js "$GITHUB_REF_NAME" --publish')
     })
   })
 })

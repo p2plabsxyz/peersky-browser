@@ -9,6 +9,11 @@
  *
  *   node scripts/release-notes.js v1.0.0-beta.30
  *
+ * The builds upload into a draft. Once they all passed, --publish makes it
+ * public, and only with every file the apps update from on it:
+ *
+ *   node scripts/release-notes.js v1.0.0-beta.30 --publish
+ *
  * Needs the gh CLI, signed in or given GH_TOKEN.
  */
 import { execFileSync } from 'node:child_process'
@@ -52,6 +57,31 @@ export function readSubmodules (text) {
       return repo && folder ? { folder, name: APP_NAMES[folder] || folder, repo } : null
     })
     .filter(Boolean)
+}
+
+// The files a release needs before it goes public. Macs ask
+// update.electronjs.org, which keeps what it saw for 15 minutes and offers
+// each Mac the newest public release with a zip for it: v1.1.1 went public
+// with only its first build up, and Apple silicon Macs were told v1.1.0 was
+// the newest until the cache ran out. Windows and Linux take the Setup .exe
+// and the AppImage of the newest public release. The arm64 deb may be missing:
+// its build is allowed to fail.
+export const REQUIRED_ASSETS = [
+  /^latest\.yml$/,
+  /^latest-mac\.yml$/,
+  /^latest-linux\.yml$/,
+  /-mac-arm64\.zip$/,
+  /-mac-x64\.zip$/,
+  /Setup-.*\.exe$/,
+  /\.AppImage$/
+]
+
+/** The required files a release does not have yet, uploaded in full. */
+export function missingAssets (release) {
+  const names = (release?.assets || [])
+    .filter((asset) => !asset.state || asset.state === 'uploaded')
+    .map((asset) => asset.name)
+  return REQUIRED_ASSETS.filter((pattern) => !names.some((name) => pattern.test(name)))
 }
 
 /** The release made before this one, leaving drafts out. */
@@ -133,17 +163,46 @@ export async function writeReleaseNotes ({ tag, repo, gitmodules, gh, now = new 
   return body
 }
 
+/**
+ * Makes the draft the builds uploaded into public. It stays a draft, and the
+ * job fails, while a file the apps update from is missing. A release that is
+ * public already is left as it is.
+ */
+export async function publishRelease ({ tag, repo, gh, log = console }) {
+  const releases = JSON.parse(gh(['api', `repos/${repo}/releases?per_page=50`]))
+  const current = releases.find((release) => release.tag_name === tag)
+  if (!current) throw new Error(`[release-notes] There is no release for ${tag} to publish.`)
+  if (!current.draft) {
+    log.log(`[release-notes] ${tag} is public already.`)
+    return false
+  }
+  const missing = missingAssets(current)
+  if (missing.length > 0) {
+    throw new Error(`[release-notes] ${tag} stays a draft, with no file matching ${missing.join(', ')}.`)
+  }
+  gh(['api', '-X', 'PATCH', `repos/${repo}/releases/${current.id}`, '-F', 'draft=false'])
+  log.log(`[release-notes] Published ${tag}.`)
+  return true
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const tag = process.argv[2]
+  const args = process.argv.slice(2)
+  const tag = args.find((arg) => !arg.startsWith('--'))
   if (!tag) {
-    console.error('Usage: node scripts/release-notes.js <tag>')
+    console.error('Usage: node scripts/release-notes.js <tag> [--publish]')
     process.exit(1)
   }
   const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-  await writeReleaseNotes({
-    tag,
-    repo: process.env.GITHUB_REPOSITORY || 'p2plabsxyz/peersky-browser',
-    gitmodules: fs.readFileSync(path.join(root, '.gitmodules'), 'utf8'),
-    gh: (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
-  })
+  const repo = process.env.GITHUB_REPOSITORY || 'p2plabsxyz/peersky-browser'
+  const gh = (ghArgs) => execFileSync('gh', ghArgs, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+  if (args.includes('--publish')) {
+    await publishRelease({ tag, repo, gh })
+  } else {
+    await writeReleaseNotes({
+      tag,
+      repo,
+      gitmodules: fs.readFileSync(path.join(root, '.gitmodules'), 'utf8'),
+      gh
+    })
+  }
 }

@@ -130,7 +130,13 @@ jobs:
   notes:
     # Once the builds are up, the release lists the pull requests merged here
     # since the last release and the ones merged in each built-in app. It still
-    # runs when one build failed, since the others published.
+    # runs when one build failed, since the others uploaded.
+    #
+    # The builds upload into a draft ("releaseType": "draft" in package.json),
+    # and the release goes public here, once every build passed. Public with
+    # only its first build up, v1.1.1 told Apple silicon Macs that v1.1.0 was
+    # the newest. When a build failed it stays a draft: re-running the failed
+    # build runs this job again, which publishes it.
     needs: release
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
@@ -150,3 +156,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/release-notes.js "$GITHUB_REF_NAME"
+
+      - name: Publish the release
+        if: ${{ needs.release.result == 'success' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release-notes.js "$GITHUB_REF_NAME" --publish

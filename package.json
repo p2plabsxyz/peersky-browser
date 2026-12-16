@@ -334,7 +334,7 @@
         "provider": "github",
         "owner": "p2plabsxyz",
         "repo": "peersky-browser",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ]
   },
