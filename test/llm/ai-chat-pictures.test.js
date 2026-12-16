@@ -7,7 +7,7 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import { askedToMake } from '@p2plabs/peer-llm/intent'
 import { MAX_PROMPT, askedAs, pictureAsk, pictureChange } from '../../src/pages/p2p/ai-chat/picture-ask.js'
-import { PICTURES_LISTED, asksPictures, memoryContextWith, pointsBack, wantsMemory, withAppEntries } from '../../src/pages/p2p/ai-chat/memory.js'
+import { PICTURES_LISTED, asksPictures, memoryContextWith, picturesToShow, pointsBack, wantsMemory, withAppEntries } from '../../src/pages/p2p/ai-chat/memory.js'
 
 const APP = new URL('../../src/pages/p2p/ai-chat/', import.meta.url)
 const read = (name) => fs.readFileSync(new URL(name, APP), 'utf8')
@@ -237,5 +237,75 @@ describe('AI Chat: pictures made in earlier chats', function () {
     expect(page).to.include("if (asksPictures(question)) {\n      try { merged = withAppEntries(merged, await window.llmMemory.list({ appId: APP_ID, search: 'Picture: ', limit: PICTURE_LOOKBACK })); } catch {}\n    }")
     // The answer's words, as memory keeps them.
     expect(page).to.include("return 'Picture: ' + prompt;")
+  })
+})
+
+// After a restart, in a new chat, "show me the lighthouse picture again" got
+// a model's words that it was in another chat, or that it makes none.
+describe('AI Chat: a picture made before, shown again', function () {
+  const at = (minute) => `2026-12-08T10:${String(minute).padStart(2, '0')}:00.000Z`
+  const made = (sessionId, words, minute, extra = {}) => [
+    { appId: 'ai-chat', sessionId, role: 'user', content: 'draw ' + words, ts: at(minute), ...extra },
+    { appId: 'ai-chat', sessionId, role: 'assistant', content: 'Picture: ' + words, model: 'SDXS 512', ts: at(minute), ...extra }
+  ]
+  const entries = [
+    ...made('c1', 'a lighthouse at dawn', 1),
+    ...made('c2', 'a cat in the snow', 2),
+    { appId: 'ai-chat', sessionId: 'c3', role: 'assistant', content: 'The lighthouse at Alexandria was one of the wonders.', ts: at(3) },
+    ...made('c4', 'a lighthouse in a storm', 4),
+    ...made('device:abc', 'a lighthouse on a cliff', 5, { device: 'Studio' })
+  ]
+  const shown = (q, list = entries) => picturesToShow(list, q)?.map((p) => p.words)
+
+  it('picks the picture a question names, the one sharing the most words first', function () {
+    expect(shown('show me the lighthouse picture again')).to.deep.equal(['a lighthouse in a storm', 'a lighthouse at dawn'])
+    expect(shown('Show me the lighthouse at dawn picture again')).to.deep.equal(['a lighthouse at dawn', 'a lighthouse in a storm'])
+    expect(shown('can I see the cat image from before?')).to.deep.equal(['a cat in the snow'])
+    expect(shown('please open the image you generated of the cat')).to.deep.equal(['a cat in the snow'])
+    expect(picturesToShow(entries, 'show me the lighthouse picture again')[1]).to.deep.equal({ sessionId: 'c1', words: 'a lighthouse at dawn', ts: at(1) })
+  })
+
+  it('shows the newest for "that picture", and none of another device', function () {
+    expect(shown('show me that picture again')).to.deep.equal(['a lighthouse in a storm'])
+    expect(shown('show me the cliff picture again')).to.deep.equal([])
+  })
+
+  it('leaves other questions to the model', function () {
+    for (const q of [
+      'what pictures did you make for me?', 'show me the pictures you made', 'show me pictures of a lighthouse',
+      'do you remember the lighthouse image?', 'generate a lighthouse at dawn', 'show me the way to the lighthouse'
+    ]) expect(picturesToShow(entries, q), q).to.equal(null)
+    expect(shown('show me the dog picture again')).to.deep.equal([])
+    expect(shown('show me that picture again', [])).to.deep.equal([])
+  })
+
+  it('leaves an ask to change the picture to the model, as a new one', function () {
+    for (const q of [
+      'show me the lighthouse picture again but at night', 'give me the cat picture again, but make it a dog',
+      'show me the cat picture again in black and white', 'show me the lighthouse picture you made before, with a moon'
+    ]) expect(picturesToShow(entries, q), q).to.equal(null)
+    // Words that only say which picture, or where it was made, change nothing.
+    expect(shown('show me the picture of the lighthouse at dawn again')).to.deep.equal(['a lighthouse at dawn', 'a lighthouse in a storm'])
+    expect(shown('show me the cat picture you made in the other chat')).to.deep.equal(['a cat in the snow'])
+  })
+
+  it('shows it from the chat it was made in, as a copy of this chat\'s own', function () {
+    const page = read('llm-chat.js')
+    const fn = page.slice(page.indexOf('async function showPictureAgain('), page.indexOf('// An audio file of words read aloud'))
+    // Never in an incognito chat, nor with memory off.
+    expect(fn).to.include("if (!memoryEnabled || !window.llmMemory || isIncognito(sessionId)) return '';")
+    expect(fn).to.include("await window.llmMemory.list({ appId: APP_ID, search: 'Picture: ', limit: PICTURE_LOOKBACK })")
+    expect(fn).to.include('for (const made of picturesToShow(entries, question) || []) {')
+    expect(fn).to.include('try { messages = await store.chat(sessionId); } catch { return null; }')
+    expect(fn).to.include("m?.media?.kind === 'image' && same(m.media.prompt) === want")
+    expect(fn).to.include('const media = cleanMedia({ ...kept.record, id: mediaId() });')
+    expect(fn).to.include('await putMedia(media, bytes, kept.type).catch(() => {});\n    await showMedia(msgEl, media, bytes);')
+    // Not a "Picture:" answer: what was made is listed once.
+    expect(page).to.include("const PICTURE_AGAIN = 'Here it is again: ';")
+    expect(fn).to.include('return PICTURE_AGAIN + (media.prompt || made.words);')
+    // Before the model, and only when no other answer of AI Chat's own came first.
+    const run = page.slice(page.indexOf('async function runInference('))
+    expect(run).to.match(/if \(!made && !folder\) \{\n\s+const again = await untilStop\(showPictureAgain\(msgEl, question, sessionId, controller\.signal\), controller\.signal\);\n\s+if \(again\) \{\n\s+assistantContent = again;\n\s+made = true;/)
+    expect(run.indexOf('showPictureAgain(')).to.be.below(run.indexOf('askOf(question, chat)'))
   })
 })

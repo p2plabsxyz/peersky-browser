@@ -16,9 +16,12 @@ unless they are all that was chosen. With nothing to show of what was
 chosen, it shows the time. Show message text is there while PeerChat is one
 of the screens.
 
-On a monitor the display fills the screen picked. Space, Enter, the right
-arrow or a click goes to the next screen, and Esc closes it, which turns it
-off in Settings too. On a board, its BOOT button goes to the next screen.
+On a monitor the display fills the screen picked. On the monitor PeerSky is
+on (marked "where PeerSky is" in the list), it shows in a window instead, in
+a corner away from the pointer, so PeerSky and Settings stay in reach: move
+it, resize it or make it full screen. Space, Enter, the right arrow or a
+click goes to the next screen, and Esc closes it, which turns it off in
+Settings too. On a board, its BOOT button goes to the next screen.
 
 ## What it shows
 
@@ -56,6 +59,12 @@ or open a window. Its preload (`src/pages/stat-display-preload.js`) gives it
 four things: hear a screen, hear a cover, go to the next screen, close.
 Screens are drawn on a canvas, as text and pixels, never as markup, and the
 page draws at most 30 frames a second.
+
+The window fills the monitor, full screen, when none of PeerSky's windows is
+on it. On a monitor one of them is on, it is a window with a frame, twice the
+board's size where that takes at most half the screen, shown without taking
+the keyboard from the window in front. Settings lists such a monitor as
+"where PeerSky is".
 
 Windows and Linux quit PeerSky when its last window closes. The display's
 window closes with the last browser window, so it never keeps PeerSky

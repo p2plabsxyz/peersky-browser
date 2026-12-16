@@ -2,6 +2,24 @@
 
 Peersky includes a section of static apps served from the `peersky://p2p/` namespace. These apps are fully local or served via distributed protocols like IPFS, Hypercore, etc. This allows building collaborative and offline-capable tools that do not rely on centralized servers.
 
+## Contents
+
+- [🛠️ Building P2P static apps](#️-building-p2p-static-apps)
+  - [Publish to Hyper](#publish-to-hyper)
+  - [Public and private Hyperdrive uploads](#public-and-private-hyperdrive-uploads)
+  - [Publish to IPFS](#publish-to-ipfs)
+- [🤖 LLM-powered P2P apps](#-llm-powered-p2p-apps)
+- [⚡ Real-time P2P apps](#-real-time-p2p-apps)
+  - [1) Start a Holesail server](#1-start-a-holesail-server)
+  - [2) Connect a client](#2-connect-a-client)
+  - [3) Sync realtime state](#3-sync-realtime-state)
+  - [With no internet](#with-no-internet)
+- [Web3 protocol](#web3-protocol)
+- [📄 p2p-list.js](#-p2p-listjs)
+  - [Managing apps at peersky://p2p/](#managing-apps-at-peerskyp2p)
+  - [Export PDF in P2PMD and AI Chat](#export-pdf-in-p2pmd-and-ai-chat)
+- [Git Submodules for Built-in P2P Apps](#git-submodules-for-built-in-p2p-apps)
+
 ## 🛠️ Building P2P static apps
 
 <img src="./images/peersky-p2p-editor.gif" width="639" alt="A demo gif of the PeerSky P2P Editor showing HTML, CSS, and JavaScript panels, a live preview of a blue page with red ‘Spider-Man’ text, and AI code-generation controls">
@@ -105,6 +123,15 @@ The views ask the main process through `window.electronAPI.hyperdrive`. The prel
 - `list(url, { recursive })` (`hyperdrive-list`) gives every file under the folder as `{ entries: [{ path, size, mtime }], truncated, private, writable }`. `path` is the file's path in the drive, not encoded. `size` is in bytes, and `mtime` in milliseconds or `null` when the drive has none. Files only, at most 50,000, and `truncated` says there were more. At the top of a drive this computer made, the answer also has `name`, the name it was made under: an upload's or a backup's in the Hyper cache, or a private drive's in its registry. There is no `name` for any other drive, or for a public upload given no name of its own, and none is ever made up from the address. The views show it in place of the shortened key. The drive opens as a tab's read of it does: a public one after up to 30 seconds of looking for peers, a private one from the private store, a linked device's with the profile key. When it cannot list, it answers `{ code, message }`, with `code` one of `not-found`, `no-peers`, `private`, `timeout` and `unknown`.
 - `cacheEpoch()` (`hyperdrive-cache-epoch`) gives a number kept in `hyperdrive-views.json` in the profile. Reset P2P Data raises it, and the views drop the pictures and details they keep when it changes.
 - `download(url)` (`hyperdrive-download`) saves a drive's file like any other download. An `<a download>` link on a `peersky://` page to a `hyper://` file would open the file in the tab instead, since Chromium ignores `download` for another origin's file.
+
+#### Keep On This Device in PeerTunes
+
+A playlist PeerTunes imported from a `hyper://` folder, by Open URL or as a shared playlist, has Keep On This Device. It downloads the folder into the drive's own store, where whatever a tab reads stays too, so the songs play with nobody sharing them. The playlist then shows how many of its songs are here, and a screen with each one as it arrives. PeerTunes finds these as it does in PeerSky on a phone, and the preload gives them to `peersky://p2p/peertunes/` alone; the main process answers that page alone (`src/protocols/peertunes-keep-ipc.js`):
+
+- `window.peerskyKeepOffline(url)` (`peertunes-keep-folder`) starts the download of every song under the folder and answers `{ ok: true, status: 'downloading' }`, or `{ ok: false }` when the address is not a folder of a drive or the drive does not open in 15 seconds. Asked again while it downloads, the same download goes on. At most 20 folders download at once.
+- `window.peerskyKeepSongs(urls)` (`peertunes-keep-songs`) answers `{ ok: true, saved, saving, waiting }` for up to 1,000 songs: saved once every block of a song is here, saving while it arrives, waiting while nobody who has it is online. A song not all here is fetched as well. Only what is already on this computer is read for the answer. A keeper opens at most 100 separate drives in a session.
+
+Nothing is kept unless the person asks for it here, and nothing tells PeerTunes which folders are kept, so it never takes songs out of its library by itself. On the phone a folder is kept as soon as it is imported, and removing it in Settings, P2P Data takes its songs out of PeerTunes.
 
 ### Publish to IPFS
 

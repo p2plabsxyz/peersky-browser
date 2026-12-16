@@ -544,7 +544,8 @@ describe('Peer Stat Display', function () {
   describe('in the main process', function () {
     const BOARD_A = { id: '40:4C:CA:00:00:0A', path: '/dev/cu.usbmodemA' }
     const BOARD_B = { id: '40:4C:CA:00:00:0B', path: '/dev/cu.usbmodemB' }
-    const MONITOR = { id: 7, label: 'Studio Display', internal: false, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, size: { width: 1920, height: 1080 } }
+    const MONITOR = { id: 7, label: 'Studio Display', internal: false, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 25, width: 1920, height: 1055 }, size: { width: 1920, height: 1080 } }
+    const SIDE = { id: 8, label: 'Side Display', internal: false, bounds: { x: 1920, y: 0, width: 1280, height: 720 }, workArea: { x: 1920, y: 0, width: 1280, height: 720 }, size: { width: 1280, height: 720 } }
     let clock = null
     let platform = null
     let loaded = null
@@ -573,12 +574,14 @@ describe('Peer Stat Display', function () {
     const frames = (t) => t.board.writes.filter((w) => w.screen)
 
     async function loadDisplay ({ setting = {}, ai = true, boards = [], displays = [], meshStatus = null, brokenSerial = false } = {}) {
-      const state = { ai, boards, displays }
+      const state = { ai, boards, displays, pointer: { x: 0, y: 0 } }
       const ipc = { on: new Map(), handle: new Map() }
       const app = new EventEmitter()
+      const inside = ({ x, y }, b) => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height
       const screen = Object.assign(new EventEmitter(), {
         getAllDisplays: () => state.displays,
-        getDisplayMatching: () => state.displays[0]
+        getDisplayMatching: (rect) => state.displays.find((d) => inside(rect, d.bounds)) || state.displays[0],
+        getCursorScreenPoint: () => state.pointer
       })
       const sessions = []
       const session = {
@@ -596,11 +599,14 @@ describe('Peer Stat Display', function () {
       }
       const windows = []
       let nextId = 1
+      // A browser window unless it says show: false, as the display's do.
       class FakeWindow extends EventEmitter {
         constructor (options = {}) {
           super()
           this.options = options
           this.destroyed = false
+          this.minimized = false
+          this.bounds = { x: options.x ?? 0, y: options.y ?? 0, width: options.width ?? 800, height: options.height ?? 600 }
           const wc = Object.assign(new EventEmitter(), { id: nextId++, sent: [], destroyed: false })
           wc.isDestroyed = () => wc.destroyed
           wc.send = (channel, value) => wc.sent.push([channel, value])
@@ -613,10 +619,16 @@ describe('Peer Stat Display', function () {
         static getAllWindows () { return windows.filter((w) => !w.destroyed) }
         static fromWebContents (wc) { return windows.find((w) => w.webContents === wc) || null }
         isDestroyed () { return this.destroyed }
-        loadFile (file) { this.file = file; return Promise.resolve() }
+        isVisible () { return !this.destroyed && (this.options.show !== false || this.shown === true || this.shownInactive === true) }
+        isMinimized () { return this.minimized }
+        loadFile (file, options) { this.file = file; this.loadOptions = options; return Promise.resolve() }
         show () { this.shown = true }
+        showInactive () { this.shownInactive = true }
         setFullScreen (on) { this.fullScreen = on }
-        getBounds () { return { x: 0, y: 0, width: 800, height: 600 } }
+        getBounds () { return { ...this.bounds } }
+        // The frame's title bar is outside the page's size.
+        getSize () { return [this.bounds.width, this.bounds.height + (this.options.frame ? 28 : 0)] }
+        setPosition (x, y) { Object.assign(this.bounds, { x, y }) }
         destroy () {
           if (this.destroyed) return
           this.destroyed = true
@@ -907,6 +919,62 @@ describe('Peer Stat Display', function () {
         expect(t.manager.applySettingChange.called).to.equal(false)
       })
 
+      it('fills a monitor none of PeerSky\'s windows is on, full screen', async function () {
+        const t = await loadDisplay({ setting: { enabled: true, target: 'screen:8', screens: 'clock' }, displays: [MONITOR, SIDE] })
+        const browser = new t.FakeWindow({ x: 320, y: 140, width: 1280, height: 800 })
+        await t.display.applyStatDisplaySettings()
+        const win = t.windows.at(-1)
+        expect(win).to.not.equal(browser)
+        expect(win.options).to.include({ frame: false, useContentSize: false, ...SIDE.bounds })
+        expect(win.loadOptions).to.deep.equal({})
+        win.emit('ready-to-show')
+        expect(win.shown).to.equal(true)
+        expect(win.fullScreen).to.equal(true)
+        expect(win.shownInactive).to.equal(undefined)
+      })
+
+      // A Mac with one screen: full screen there hid Settings, and Esc, the
+      // only way back, turned the display off, so its screens could never be
+      // picked.
+      it('shows in a window on the monitor PeerSky is on, where Settings stays in reach', async function () {
+        const t = await loadDisplay({ setting: { enabled: true, target: 'screen:7', screens: 'all' }, displays: [MONITOR, SIDE] })
+        new t.FakeWindow({ x: 320, y: 140, width: 1280, height: 800 }) // eslint-disable-line no-new
+        // Settings was just used on the right, low down: the window goes top left.
+        t.state.pointer = { x: 1500, y: 700 }
+        t.display.setupStatDisplayIpc()
+        await t.display.applyStatDisplaySettings()
+        const win = t.windows.at(-1)
+        expect(win.options).to.include({ frame: true, useContentSize: true, width: 640, height: 344, show: false })
+        expect(win.getBounds()).to.include({ x: MONITOR.workArea.x + 16, y: MONITOR.workArea.y + 16 })
+        expect(win.loadOptions).to.deep.equal({ search: 'window' })
+        win.emit('ready-to-show')
+        expect(win.shownInactive).to.equal(true)
+        expect(win.shown).to.equal(undefined)
+        expect(win.fullScreen).to.equal(undefined)
+        // The screens picked in Settings now reach it, and it stays on.
+        const frames = () => win.webContents.sent.filter(([channel]) => channel === 'stat-display:frame').map(([, frame]) => frame)
+        await until(() => frames().length > 0, 'a screen in the window')
+        expect(frames().at(-1).screen).to.not.equal('clock')
+        t.manager.settings.statDisplay = { ...t.manager.settings.statDisplay, screens: 'clock' }
+        await t.display.applyStatDisplaySettings()
+        await until(() => frames().at(-1).screen === 'clock', 'the clock in the window')
+        expect(win.destroyed).to.equal(false)
+        expect(t.windows.filter((w) => w.options.show === false)).to.have.length(1)
+        expect(t.manager.applySettingChange.called).to.equal(false)
+      })
+
+      it('in a corner away from the pointer, once at the board\'s size on a small screen', async function () {
+        const small = { ...SIDE, id: 9, bounds: { x: 0, y: 0, width: 1024, height: 600 }, workArea: { x: 0, y: 0, width: 1024, height: 600 } }
+        const t = await loadDisplay({ setting: { enabled: true, target: 'screen:9', screens: 'clock' }, displays: [small] })
+        new t.FakeWindow({ x: 10, y: 10, width: 900, height: 500 }) // eslint-disable-line no-new
+        t.state.pointer = { x: 100, y: 100 }
+        await t.display.applyStatDisplaySettings()
+        const win = t.windows.at(-1)
+        expect(win.options).to.include({ width: 320, height: 172 })
+        // The title bar counts: the whole window stays on the screen.
+        expect(win.getBounds()).to.include({ x: 1024 - 320 - 16, y: 600 - (172 + 28) - 16 })
+      })
+
       it('on Windows and Linux, closes with the last browser window so PeerSky can quit', async function () {
         platform = Object.getOwnPropertyDescriptor(process, 'platform')
         Object.defineProperty(process, 'platform', { ...platform, value: 'linux' })
@@ -939,6 +1007,24 @@ describe('Peer Stat Display', function () {
         expect(targets[1].label).to.equal('Studio Display (1920 x 1080)')
         expect(target).to.equal('')
         expect(note).to.equal('')
+      })
+
+      it('marks the monitor PeerSky is on, where the display shows in a window', async function () {
+        const t = await loadDisplay({ setting: { enabled: true, target: 'screen:8', screens: 'clock' }, displays: [MONITOR, SIDE] })
+        new t.FakeWindow({ x: 320, y: 140, width: 1280, height: 800 }) // eslint-disable-line no-new
+        // Neither a window made small nor one not shown is where PeerSky is,
+        // nor the display's own, full screen on the other monitor.
+        new t.FakeWindow({ x: 2000, y: 100 }).minimized = true
+        new t.FakeWindow({ x: 2100, y: 100, show: false }) // eslint-disable-line no-new
+        t.display.setupStatDisplayIpc()
+        await t.display.applyStatDisplaySettings()
+        t.windows.at(-1).emit('ready-to-show')
+        expect(t.windows.at(-1).fullScreen).to.equal(true)
+        const { targets } = await t.ipc.handle.get('stat-display-targets')(settingsPage(t))
+        expect(targets.map((x) => [x.label, x.inWindow])).to.deep.equal([
+          ['Studio Display (1920 x 1080), where PeerSky is', true],
+          ['Side Display (1280 x 720)', false]
+        ])
       })
 
       it('lists no boards while the display is off, and keeps the serial module unloaded', async function () {
@@ -1000,6 +1086,14 @@ describe('Peer Stat Display', function () {
       expect(page).to.include("const shown = statDisplay.screens === 'ai' && isAiOff() ? 'clock' : statDisplay.screens")
       expect(page).to.include("byId('stat-display-screens').value = shown")
       expect(page).to.include("document.addEventListener('peersky-ai-change', showStatDisplay)")
+    })
+
+    it('says in Settings when it shows in a window, and the page keeps the pointer there', async function () {
+      const page = await readFile(path.join(SRC, 'pages', 'static', 'js', 'settings.js'), 'utf8')
+      expect(page).to.include("else if (current?.inWindow) hint.textContent = 'It shows in a window, as PeerSky is on this monitor.")
+      const display = await readFile(path.join(SRC, 'pages', 'static', 'js', 'stat-display.js'), 'utf8')
+      expect(display).to.include("if (location.search === '?window') document.documentElement.classList.add('in-window')")
+      expect(await readFile(path.join(SRC, 'pages', 'stat-display.html'), 'utf8')).to.match(/html\.in-window, html\.in-window body \{\s*cursor: default;/)
     })
   })
 

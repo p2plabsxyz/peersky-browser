@@ -1,5 +1,35 @@
 # Tabs (`peersky://settings/tabs`)
 
+## Contents
+
+- [1. Overview](#1-overview)
+- [2. Tab Bar Layout](#2-tab-bar-layout)
+- [3. Tab Lifecycle](#3-tab-lifecycle)
+  - [Creating Tabs](#creating-tabs)
+  - [Switching Tabs](#switching-tabs)
+  - [Closing Tabs](#closing-tabs)
+  - [Restoring Tabs on Restart](#restoring-tabs-on-restart)
+- [4. Tab Groups](#4-tab-groups)
+  - [Creating a Group](#creating-a-group)
+  - [Managing Groups](#managing-groups)
+  - [Persistence](#persistence)
+- [5. Split View](#5-split-view)
+  - [Initiating a Split](#initiating-a-split)
+  - [Managing Split Pairs](#managing-split-pairs)
+  - [Persistence](#persistence-1)
+- [6. Pinned Tabs](#6-pinned-tabs)
+- [7. Memory Saver](#7-memory-saver)
+  - [How It Works](#how-it-works)
+  - [Suspension](#suspension)
+  - [Waking Up](#waking-up)
+  - [Persistence Across Restarts](#persistence-across-restarts)
+  - [Exclusion List](#exclusion-list)
+  - [Settings](#settings)
+  - [Benchmark](#benchmark)
+- [8. Tab Context Menu](#8-tab-context-menu)
+- [9. Hover Card](#9-hover-card)
+- [10. File Reference](#10-file-reference)
+
 ## 1. Overview
 
 Peersky's tab system provides a full-featured browser tab experience with support for horizontal and vertical layouts, tab groups, pinning, drag-and-drop reordering, and a **Memory Saver** (tab suspension) feature that reduces RAM usage when tabs are idle.

@@ -16,11 +16,13 @@ import {
 } from './screens.js'
 
 // The Peer Stat Display, on while Settings has it on and a display is
-// picked. It shows on a monitor, in a full screen window whose page
-// (pages/stat-display.html) reaches nothing but its own two files, or on a
-// PeerSky board plugged in over USB (board.js). Both get the same screens
-// (screens.js) from here. While it is off nothing here runs: no timer, no
-// window, no listener, and the serial module is not loaded.
+// picked. It shows on a monitor, in a window whose page
+// (pages/stat-display.html) reaches nothing but its own two files: full
+// screen on a monitor of its own, a window beside PeerSky on the monitor
+// PeerSky is on. Or on a PeerSky board plugged in over USB (board.js). Both
+// get the same screens (screens.js) from here. While it is off nothing here
+// runs: no timer, no window, no listener, and the serial module is not
+// loaded.
 
 const log = createLogger('stat-display')
 
@@ -53,6 +55,11 @@ const COVER_PART_MS = 40
 const PART_WAIT_MS = 1000
 const PART_TRIES = 3
 const ACKED_PARTS_FW = 4
+// The board's screen, which the monitor's page draws scaled up, and how far
+// from the edge of the screen a window of it opens.
+const GRID_W = 320
+const GRID_H = 172
+const EDGE = 16
 
 // Where it shows while on: { mode: 'board', id, board } or
 // { mode: 'screen', id, win }. Null while off.
@@ -128,11 +135,14 @@ function ownSession () {
   return ses
 }
 
-function makePage (bounds) {
+// inWindow: a window with a frame, its size the page's, to move, resize or
+// close. Otherwise one without, the size of the monitor, for full screen.
+function makePage (bounds, inWindow) {
   const win = new BrowserWindow({
     ...bounds,
     show: false,
-    frame: false,
+    frame: inWindow,
+    useContentSize: inWindow,
     autoHideMenuBar: true,
     title: 'Peer Stat Display',
     backgroundColor: '#080a10',
@@ -150,7 +160,8 @@ function makePage (bounds) {
   win.webContents.once('destroyed', () => ourPages.delete(id))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.loadFile(PAGE).catch(() => {})
+  // In a window the page keeps the pointer, which full screen hides.
+  win.loadFile(PAGE, inWindow ? { search: 'window' } : {}).catch(() => {})
   return win
 }
 
@@ -450,13 +461,50 @@ function displayFor (id) {
   return screen.getAllDisplays().find((d) => String(d.id) === id) || null
 }
 
+// The monitors PeerSky's own windows are on, the display's left out.
+function peerSkyMonitors () {
+  const ids = new Set()
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed() || ourPages.has(win.webContents.id) || !win.isVisible() || win.isMinimized()) continue
+    ids.add(screen.getDisplayMatching(win.getBounds()).id)
+  }
+  return ids
+}
+
+// The display's window on the monitor PeerSky is on: twice the board's size
+// where that takes at most half the screen, else the board's size.
+function windowSize ({ workArea }) {
+  const scale = workArea.width >= GRID_W * 4 && workArea.height >= GRID_H * 4 ? 2 : 1
+  return { width: GRID_W * scale, height: GRID_H * scale }
+}
+
+// In the corner away from the pointer, so the window does not land on the
+// row just used in Settings.
+function placeWindow (win, display) {
+  const area = display.workArea
+  const [width, height] = win.getSize()
+  const pointer = screen.getCursorScreenPoint()
+  const x = pointer.x < area.x + area.width / 2 ? area.x + area.width - width - EDGE : area.x + EDGE
+  const y = pointer.y < area.y + area.height / 2 ? area.y + area.height - height - EDGE : area.y + EDGE
+  win.setPosition(Math.max(area.x, Math.round(x)), Math.max(area.y, Math.round(y)))
+}
+
 function openWindow (current) {
   const display = displayFor(current.id)
   if (!display) return // It opens when the monitor is back (display-added).
-  const win = makePage(display.bounds)
+  // Full screen on the monitor PeerSky is on would hide PeerSky, and Settings
+  // with it, until Esc turned the display off: there it is a window instead.
+  const inWindow = peerSkyMonitors().has(display.id)
+  const win = makePage(inWindow ? windowSize(display) : display.bounds, inWindow)
+  if (inWindow) placeWindow(win, display)
   current.win = win
   win.once('ready-to-show', () => {
     if (win.isDestroyed()) return
+    if (inWindow) {
+      // Without taking the keyboard from Settings.
+      win.showInactive()
+      return
+    }
     win.show()
     win.setFullScreen(true)
   })
@@ -521,15 +569,17 @@ function displayLabel (display, i) {
 
 /**
  * The monitors and the boards there are now, for Settings, with a note when
- * boards cannot be used. near is the window asking: its monitor is marked.
+ * boards cannot be used. A monitor PeerSky is on is marked: the display
+ * shows there in a window.
  */
-export async function listStatTargets (near = null) {
+export async function listStatTargets () {
   const s = setting()
-  const here = near && !near.isDestroyed() ? screen.getDisplayMatching(near.getBounds()).id : null
+  const here = peerSkyMonitors()
   const targets = screen.getAllDisplays().map((d, i) => ({
     value: `screen:${d.id}`,
-    label: `${displayLabel(d, i)} (${d.size.width} x ${d.size.height})${d.id === here ? ', where PeerSky is' : ''}`,
-    connected: true
+    label: `${displayLabel(d, i)} (${d.size.width} x ${d.size.height})${here.has(d.id) ? ', where PeerSky is' : ''}`,
+    connected: true,
+    inWindow: here.has(d.id)
   }))
   let note = ''
   const link = s.enabled ? await loadBoardLink() : null
@@ -616,8 +666,7 @@ export function setupStatDisplayIpc () {
   })
   ipcMain.handle('stat-display-targets', async (event) => {
     assertCaller(event, 'settings')
-    const host = event.sender?.hostWebContents || event.sender
-    return listStatTargets(host ? BrowserWindow.fromWebContents(host) : null)
+    return listStatTargets()
   })
 }
 

@@ -10,11 +10,15 @@
 
 import os from 'node:os'
 import { createNodeMesh, createHttpServer, pickProjector, projectorNeed } from '@p2plabs/peer-llm/node'
+// The SDK's llama.cpp engine is looked up by name, so an SDK that no longer
+// has it still starts, without the models' own sampling (sampling.js).
+import * as peerLlmNode from '@p2plabs/peer-llm/node'
 import { agentChat, agentModel } from '@p2plabs/peer-llm/agent'
 import { ImageModels } from './image/models.js'
 import { IMAGE_MODELS } from './image/catalog.js'
 import { findSd, sdSupport } from './image/binaries.js'
 import { planRequest } from './plan-request.js'
+import { useModelSampling } from './sampling.js'
 import { cleanWaiting } from './waiting.js'
 
 const CALLS = new Set([
@@ -248,6 +252,9 @@ async function start (cfg) {
   config = cfg
   pictures = createPictures(cfg.images)
   await pictures?.refresh().catch(() => {})
+  // Each model runs as its makers say where a request names nothing else:
+  // Qwen3.5 0.8B looped without it (sampling.js).
+  useModelSampling(peerLlmNode.LlamaEngine)
   node = await createNodeMesh({
     dir: cfg.dir,
     storage,

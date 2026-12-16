@@ -179,6 +179,30 @@ describe('PeerSky help in AI Chat: the docs', function () {
     expect(sections[1].text).to.include('# Title Slide')
     expect(sections[2].text).to.equal('See the docs (https://example.com/docs) and this.')
   })
+
+  // A long doc starts with an index of its headings (scripts/docs-index.mjs).
+  // A list of headings has no answer in it, and its words match any question.
+  it("leaves out a long doc's index, and nothing else called Contents", async function () {
+    const markdown = [
+      '# App', 'What it is.',
+      '## Contents', '- [Start](#start)', '- [Box contents](#box-contents)',
+      '## Start', 'Open it.',
+      '### Contents', 'A note has a title and words.',
+      '## Box contents', 'A cable.'
+    ].join('\n')
+    const sections = splitSections(markdown, { title: 'App' })
+    expect(sections.map((s) => s.path.join(' > '))).to.deep.equal(['App', 'App > Start', 'App > Start > Contents', 'App > Box contents'])
+
+    // AI Chat's help from the docs as they are is the same as from the docs
+    // with their indexes taken out.
+    const files = {}
+    for (const { file } of HELP_SOURCES) files[file] = readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n')
+    const indexed = Object.keys(files).filter((file) => /^## Contents\n/m.test(files[file]))
+    expect(indexed).to.include.members(['docs/LLM.md', 'docs/AI-Mesh.md', 'PRIVACY.md'])
+    for (const file of indexed) files[file] = files[file].replace(/^## Contents\n[\s\S]*?(?=^## )/m, '')
+    const shown = ({ sections }) => sections.map((s) => [s.label, s.text])
+    expect(shown(await loadHelpIndex(ROOT))).to.deep.equal(shown(await loadHelpIndex(await tempRoot(files))))
+  })
 })
 
 describe('PeerSky help in AI Chat: sizes', function () {
@@ -413,7 +437,7 @@ describe('PeerSky help in AI Chat: the help\'s steps', function () {
     expect(picks[0]).to.equal('PeerSky help > PeerChat: make a room (a group chat)')
     expect(picks.some((l) => /Tab/.test(l))).to.equal(false)
     const text = added(await withPeerskyHelp(chat('how do i create a group in peerchat?'), { root: ROOT }))
-    expect(text).to.include('click "+ New Room"')
+    expect(text).to.include('click "New Room" at the top of the chat list')
     expect(text).to.include('PeerChat: make a room (a group chat):')
     expect(await asksAboutPeersky(chat('how do i create a group in peerchat?'), { root: ROOT })).to.equal(true)
   })

@@ -563,16 +563,24 @@ describe('AI Chat: the page', function () {
   const actions = fs.readFileSync(path.join(APP, 'ai-chat/msg-actions.js'), 'utf8')
   const dictation = fs.readFileSync(path.join(APP, 'ai-chat/dictation.js'), 'utf8')
 
-  it('shows the ghost button only in a new, empty chat', function () {
-    expect(page).to.include("incognitoBtn.hidden = !!messagesEl.querySelector('.message');")
+  // The ghost went once the first question was sent, so nothing but a line
+  // of small text said the chat was not kept.
+  it('shows the ghost button in a new, empty chat and lit all through an incognito one', function () {
+    expect(page).to.include("incognitoBtn.hidden = !incognito && !!messagesEl.querySelector('.message');")
     expect(page).to.include('new MutationObserver(updateGhost).observe(messagesEl, { childList: true });')
+    const set = page.slice(page.indexOf('function setIncognito(on) {'), page.indexOf('function updatePlaceholder()'))
+    expect(set).to.include("incognitoBtn.setAttribute('aria-pressed', String(on));")
+    expect(set).to.include('updateGhost();')
     expect(html).to.match(/#incognito-btn\[hidden\][^{]*\{ display: none; \}/)
+    expect(html).to.match(/#incognito-btn\[aria-pressed="true"\],/)
+    // A reload starts from the last chat kept, never an incognito one.
+    expect(page).to.include('if (!on) store.setCurrent(currentSessionId);')
   })
 
   it('answers an ask for a picture or audio itself when no model here makes it, and sends it nowhere', function () {
     expect(page).to.include("const NO_GENERATOR = \"This model writes text. It can't make pictures or audio. Get a picture or voice model in Settings > AI / LLMs.\";")
     expect(page).to.include("const NO_VOICE = 'No voice yet. Get one in Settings > AI / LLMs, under Voice, and PeerSky reads answers aloud.';")
-    expect(page).to.include('assistantContent = await makeIt(ask, { msgEl, thinking, signal: controller.signal, sessionId, question });')
+    expect(page).to.include('assistantContent = await makeIt(ask, { msgEl, thinking, signal: controller.signal, sessionId, question, tap });')
     expect(page).to.include('if (ask.can !== true) return cannotText(ask.why) || NO_GENERATOR;\n    return makePicture(')
     expect(page).to.include("if (ask.audio === 'music') return NO_MUSIC;\n  if (ask.can !== true) return cannotText(ask.why) || NO_VOICE;")
     // No model request is built for it.

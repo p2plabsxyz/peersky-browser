@@ -1250,6 +1250,23 @@ export async function readHyperdriveFile (url, { maxBytes = 1024 * 1024 } = {}) 
 }
 
 /**
+ * A drive for PeerTunes' Keep On This Device, opened as a tab's read of it
+ * is: one of this person's own from the private store, any other from the
+ * public one, where what it downloads stays. Nothing is waited for: a
+ * download looks for peers itself.
+ * @param {string} host a drive key or name
+ */
+export async function openDriveToKeep (host) {
+  if (isSuspended) throw new Error('Hyper is unavailable while a backup is in progress')
+  await initializeHyperSDK()
+  const driveUrl = `hyper://${host}/`
+  const context = await getHyperRequestContext(driveUrl)
+  if (!context.private) return sdk.getDrive(driveUrl)
+  await initializePrivateHyperSDK()
+  return privateDeviceOnly ? privateSdk.getDrive(driveUrl) : privateKeyedFetch.openDrive(driveUrl)
+}
+
+/**
  * Every file under a folder of a drive, for the Hyperdrive app's views. The
  * drive opens as a tab's read of it does: from the public store once peers
  * were looked for, or from the private store, a linked device's private

@@ -29,6 +29,26 @@ are in [LLM.md](LLM.md). With Another server as the engine, this computer's own
 chats go to that server, and a mesh that is on still lends this computer to
 the person's other devices.
 
+## Contents
+
+- [Setting it up](#setting-it-up)
+- [Devices](#devices)
+- [How a request runs](#how-a-request-runs)
+  - [When a device fails](#when-a-device-fails)
+  - [Automatic](#automatic)
+  - [Models bigger than memory](#models-bigger-than-memory)
+- [Lending this computer](#lending-this-computer)
+- [Splitting a model](#splitting-a-model)
+- [The public mesh](#the-public-mesh)
+- [Advanced](#advanced)
+- [Security](#security)
+- [Where data lives](#where-data-lives)
+- [Logs](#logs)
+- [Command line](#command-line)
+- [The worker](#the-worker)
+- [Settings page IPC](#settings-page-ipc)
+- [Implementation](#implementation)
+
 ## Setting it up
 
 On one computer, under Connect this computer with your other devices (on

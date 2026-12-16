@@ -1396,6 +1396,13 @@ try {
       }
     })
 
+    // Keep On This Device, for PeerTunes alone, which looks for these by name
+    // as it does in PeerSky on a phone. The main process answers it alone.
+    if (pagePath === '/peertunes' || pagePath.startsWith('/peertunes/')) {
+      contextBridge.exposeInMainWorld('peerskyKeepOffline', (url) => ipcRenderer.invoke('peertunes-keep-folder', url))
+      contextBridge.exposeInMainWorld('peerskyKeepSongs', (urls) => ipcRenderer.invoke('peertunes-keep-songs', urls))
+    }
+
     console.log('Unified-preload: P2P page API exposed (pinnedP2PApps settings)')
   } else if (isInternal || isP2P) {
     // Other internal pages get minimal environment + very limited settings

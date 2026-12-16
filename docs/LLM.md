@@ -12,6 +12,39 @@ The settings are in Settings > AI / LLMs (`peersky://settings/llm`). The AI
 mesh, which pools the person's devices so they run models for each other,
 has its own page: [AI-Mesh.md](AI-Mesh.md).
 
+## Contents
+
+- [Settings](#settings)
+- [The built-in engine](#the-built-in-engine)
+- [Models](#models)
+- [The local API](#the-local-api)
+- [Another server](#another-server)
+- [Pictures and voice](#pictures-and-voice)
+- [AI Chat](#ai-chat)
+  - [Sites in answers](#sites-in-answers)
+  - [Where AI Chat keeps chats](#where-ai-chat-keeps-chats)
+- [Agents](#agents)
+  - [How agents are built](#how-agents-are-built)
+- [A folder for a chat](#a-folder-for-a-chat)
+- [Services an answer points to](#services-an-answer-points-to)
+- [Links in a question](#links-in-a-question)
+- [Web search](#web-search)
+- [Examples of LLM usage in P2P apps](#examples-of-llm-usage-in-p2p-apps)
+- [Developer API](#developer-api)
+  - [Detect support](#detect-support)
+  - [Chat completions (promise)](#chat-completions-promise)
+  - [Chat completions (streaming)](#chat-completions-streaming)
+  - [Text completion helper](#text-completion-helper)
+  - [Errors](#errors)
+- [LLM Memory API](#llm-memory-api)
+  - [`window.llmMemory`](#windowllmmemory)
+  - [Storage limits](#storage-limits)
+  - [Memory on your other devices](#memory-on-your-other-devices)
+  - [Reusable history component](#reusable-history-component)
+- [Where prompts go](#where-prompts-go)
+- [Security and permission](#security-and-permission)
+- [Implementation](#implementation)
+
 ## Settings
 
 Enable AI turns AI on or off: `window.llm`, PeerSky's AI apps and the local
@@ -648,8 +681,16 @@ audio being made, or with another AI server than PeerSky's own engine.
 Voice mode shows the same line under its Thinking, at the same times.
 
 The ghost button at the top starts a chat that is not saved, in the page or
-in LLM memory, and for which memory is not read. It shows only in a new,
-empty chat.
+in LLM memory, and for which memory is not read. It shows in a new, empty
+chat, and stays lit all through a ghost chat, so it is clear the chat is
+not kept. Clicked again it leaves for a new chat; a reload or New chat ends
+a ghost chat too, and the ghost goes off.
+
+The tab, and the window with it, is named after the chat on screen
+(`tab-title.js`): its name, or its first question or file, 48 characters at
+most, as the chat list shows it. It follows a new name, an edited first
+question and another chat opened, an agent's chat too. A new, empty chat
+and a ghost chat say "AI Chat".
 
 An answer that loops, writing the same emoji, line, sentence or paragraph
 over and over, is stopped as it streams (`repeat.js`): the first copy stays,
@@ -741,7 +782,13 @@ With voice and pictures set up (see [Pictures and voice](#pictures-and-voice)):
   did you make for me?", "show me the cat picture from before") gets from
   memory those it names, or else the newest, eight at most, with when and
   with which model, from any chat but the one it is asked in (`memory.js`
-  `asksPictures`); with none, the model is told none were made.
+  `asksPictures`); with none, the model is told none were made. An ask to
+  see one again ("show me the lighthouse picture again") shows it, after
+  a restart and in a new chat too, from the chat it was made in, with no
+  model asked (`memory.js` `picturesToShow`): the one whose words match
+  best, or the newest for "that picture". The chat it shows in keeps a
+  copy of its own, which stays when the first chat is deleted. Not in a
+  ghost chat, nor with memory off.
 
 A text model can't make pictures or audio. AI Chat asks PeerSky whether a
 message asks for one (`window._llmBridge.intent`, the AI mesh's

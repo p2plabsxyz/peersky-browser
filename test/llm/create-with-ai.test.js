@@ -103,7 +103,10 @@ describe('Local AI in P2PMD and PeerPad', function () {
       }
       // Rules 2 and 4 name the page and its code where P2PMD names the note
       // and slides (ai-mode.js says how), and a page is never a paper.
-      expect(declared(page, 'isEditRequest')).to.equal(declared(notes, 'isEditRequest').replace('INTO_NOTE', 'INTO_PAGE').replace('SLIDES_NAMED', 'PAGE_CHANGES').replace(' || PAPER_NAMED.test(text)', '').replace('to the note', 'to the page'))
+      // Giving the note a title is P2PMD's own: there the title is the
+      // first heading, which it puts in itself, and "Name the ..." asked
+      // of a page asks about its code.
+      expect(declared(page, 'isEditRequest')).to.equal(declared(notes, 'isEditRequest').replace('INTO_NOTE', 'INTO_PAGE').replace(' || NAMES_NOTE.test(text)', '').replace('SLIDES_NAMED', 'PAGE_CHANGES').replace(' || PAPER_NAMED.test(text)', '').replace('to the note', 'to the page'))
     })
 
     it('answers a question and a read, and changes the page only when asked, as P2PMD does a note', function () {
@@ -201,7 +204,7 @@ describe('Local AI in P2PMD and PeerPad', function () {
       expect(note.slice(scope.start, scope.end)).to.equal('## Plan\n\nWe stay for four nigths.')
       const plan = planEdit(note.slice(scope.start, scope.end), '## Plan\n\nWe stay for four nights.', { note, kind: scope.kind })
       const [hunk] = hunksFor(note, scope, plan.hunks)
-      expect([hunk.before, hunk.after]).to.deep.equal(['nigths.', 'nights.'])
+      expect([hunk.before, hunk.after]).to.deep.equal(['nigths', 'nights'])
       const done = applyHunk(note, hunk)
       expect(done.text).to.equal(note.replace('nigths', 'nights'))
       expect(undoHunks(done.text, [{ start: done.start, before: hunk.before, after: hunk.after, lead: hunk.lead }]).text).to.equal(note)

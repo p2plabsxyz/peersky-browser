@@ -262,7 +262,7 @@ describe('AI Chat: what a message has under it', function () {
     const page = read('index.html')
     // AI Chat's own: as drawn, after an edit, and when voice mode adds to the question.
     expect(chat).to.include("if (role === 'user') foldLong(bubble, content);")
-    expect(chat).to.include('function setQuestion(bubble, text) {\n  setBubble(bubble, text);\n  foldLong(bubble, text);\n}')
+    expect(chat).to.include('function setQuestion(bubble, text) {\n  setBubble(bubble, text);\n  foldLong(bubble, text);\n  updateTitle();\n}')
     expect(chat).to.include('setQuestion(bubble, newContent);')
     expect(chat).to.include("setQuestion(msgEl.querySelector('.msg-bubble'), text);")
     // An agent's: as drawn and after an edit.

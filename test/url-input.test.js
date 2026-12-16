@@ -2,7 +2,7 @@
 // searching.
 
 import { expect } from 'chai'
-import { isURL, looksLikeDomain, isLoopbackAddress, NAVIGABLE_SCHEMES, isSearchTemplate } from '../src/utils.js'
+import { isURL, looksLikeDomain, isLoopbackAddress, isLocalNetworkHost, handleURL, NAVIGABLE_SCHEMES, isSearchTemplate } from '../src/utils.js'
 import { readFile } from 'fs/promises'
 import { readFileSync } from 'fs'
 import vm from 'vm'
@@ -67,6 +67,58 @@ describe('telling a typed URL from a search', function () {
       expect(isLoopbackAddress('localhost:3000')).to.equal(true)
       expect(isLoopbackAddress('127.0.0.1:8080')).to.equal(true)
       expect(isLoopbackAddress('[::1]:9229')).to.equal(true)
+    })
+  })
+
+  // http://HP489EBD862B70.local. opened here and not on the phone. Typed
+  // with no scheme, a device at home went to https://, which it seldom has,
+  // and router:8080 was taken for the scheme "router".
+  describe('a device on the local network', function () {
+    it('opens over http://, however it is typed', async function () {
+      for (const [typed, url] of [
+        ['HP489EBD862B70.local.', 'http://HP489EBD862B70.local.'],
+        ['printer.local', 'http://printer.local'],
+        ['nas.local.:5000/files', 'http://nas.local.:5000/files'],
+        ['router.home', 'http://router.home'],
+        ['router:8080', 'http://router:8080'],
+        ['nas:5000/files', 'http://nas:5000/files'],
+        ['nas/', 'http://nas/'],
+        ['192.168.1.20', 'http://192.168.1.20'],
+        ['10.0.0.40:21480/a?b=1', 'http://10.0.0.40:21480/a?b=1'],
+        ['[fe80::1]', 'http://[fe80::1]'],
+        ['[fd00::5]:8080/', 'http://[fd00::5]:8080/'],
+        ['localhost:3000', 'http://localhost:3000']
+      ]) expect(await handleURL(typed), typed).to.equal(url)
+    })
+
+    it('a site on the web still opens over https://', async function () {
+      for (const [typed, url] of [
+        ['example.com', 'https://example.com'],
+        ['example.com.', 'https://example.com.'],
+        ['example.com:8080', 'https://example.com:8080'],
+        ['93.184.215.14', 'https://93.184.215.14'],
+        ['http://HP489EBD862B70.local.', 'http://HP489EBD862B70.local.']
+      ]) expect(await handleURL(typed), typed).to.equal(url)
+    })
+
+    it('a lone word, a number or a bad port is still a search', function () {
+      for (const typed of ['router', 'peersky', '3.14', 'router:99999', 'router:', 'user@nas.local']) {
+        expect(looksLikeDomain(typed), typed).to.equal(false)
+      }
+    })
+
+    it('tel:, sms: and geo: still go to the system\'s apps', function () {
+      for (const typed of ['tel:911', 'sms:12345', 'geo:37']) expect(isURL(typed), typed).to.equal(true)
+      expect(isURL('router:8080')).to.equal(false)
+    })
+
+    it('knows the hosts only a home or office network has', function () {
+      for (const host of ['192.168.1.1', '10.0.0.40', '172.20.0.4', '169.254.1.1', '127.0.0.1', '[::1]', '[fe80::1]', '[fd00::5]', 'router', 'printer.local', 'printer.local.', 'app.localhost', 'box.home.arpa']) {
+        expect(isLocalNetworkHost(host), host).to.equal(true)
+      }
+      for (const host of ['example.com', 'example.com.', '93.184.215.14', '172.32.0.1', '[2606:4700::1111]', '']) {
+        expect(isLocalNetworkHost(host), host).to.equal(false)
+      }
     })
   })
 
@@ -247,9 +299,11 @@ describe('the addresses that always worked', function () {
 
   const go = async (text) => (await import('../src/utils.js')).handleURL(text)
 
+  // One on the local network over http://, which it seldom lacks.
   it('IP addresses, with or without a port', async function () {
     expect(looksLikeDomain('192.168.1.1')).to.equal(true)
-    expect(await go('192.168.1.5:8080')).to.equal('https://192.168.1.5:8080')
+    expect(await go('192.168.1.5:8080')).to.equal('http://192.168.1.5:8080')
+    expect(await go('93.184.215.14:8443')).to.equal('https://93.184.215.14:8443')
     expect(looksLikeDomain('[2001:db8::1]:80')).to.equal(true)
     expect(looksLikeDomain('0.1.2.3')).to.equal(false)
   })

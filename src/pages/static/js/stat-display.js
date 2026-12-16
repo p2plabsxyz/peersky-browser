@@ -2,10 +2,13 @@
 // (src/stat-display/index.js) sends it a screen at a time, as JSON
 // (src/stat-display/screens.js says what each holds), and it draws them the
 // same as the USB board does, on a 320 by 172 grid scaled up to fill the
-// monitor. Space, Enter, the right arrow or a click goes to the next screen;
-// Esc closes it.
+// monitor, or its window on the monitor PeerSky is on. Space, Enter, the
+// right arrow or a click goes to the next screen; Esc closes it.
 
 /* global peerStat */
+
+// Full screen hides the pointer; a window keeps it.
+if (location.search === '?window') document.documentElement.classList.add('in-window')
 
 const W = 320
 const H = 172

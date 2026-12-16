@@ -2,9 +2,22 @@ import { expect } from 'chai'
 import fs from 'node:fs'
 import { REPEAT_NOTE, repeatCut } from '../../src/pages/p2p/ai-chat/repeat.js'
 import { RATE, SentenceFeed, downsample, levelOf, speechLang, toFloat32, toInt16 } from '../../src/pages/p2p/ai-chat/voice.js'
-import { VOICE_ANSWERS, VOICE_MAX_TOKENS, VOICE_SETUP, downloadShare, heardWords, missingForVoice, stateText, voiceDownloadPlan, voiceSetupText } from '../../src/pages/p2p/ai-chat/voice-mode.js'
+import { VOICE_ANSWERS, VOICE_MAX_TOKENS, VOICE_SETUP, downloadShare, heardWords, missingForVoice, speechSlip, stateText, voiceDownloadPlan, voiceSetupText, withoutSlips } from '../../src/pages/p2p/ai-chat/voice-mode.js'
 import { sizeText } from '../../src/pages/p2p/ai-chat/attachments.js'
 import { MAX_ITEMS, cleanMedia, fileName, overLimit, pictureCaption, seconds } from '../../src/pages/p2p/ai-chat/media.js'
+
+// Where AI Chat stops it: looked at every 24 characters as it comes
+// (llm-chat.js), never only once it is whole.
+function stopsAt (text) {
+  for (let n = 24; n < text.length + 24; n += 24) {
+    const cut = repeatCut(text.slice(0, Math.min(n, text.length)))
+    if (cut) return { ...cut, kept: text.slice(0, cut.at).trimEnd() }
+  }
+  return null
+}
+
+const numbered = (count, line) => Array.from({ length: count }, (_, i) => line(i + 1)).join('\n') + '\n'
+const devanagari = (n) => String(n).replace(/\d/g, (d) => '०१२३४५६७८९'[d])
 
 describe('AI Chat: an answer that keeps repeating itself', function () {
   it('is cut after the first copy: an emoji, a line, a sentence, a paragraph', function () {
@@ -23,6 +36,50 @@ describe('AI Chat: an answer that keeps repeating itself', function () {
     const para = 'Intro.\n\n' + 'This is a longer paragraph that the model keeps writing again and again without end. '.repeat(5)
     expect(para.slice(0, repeatCut(para).at).trimEnd()).to.equal('Intro.\n\nThis is a longer paragraph that the model keeps writing again and again without end.')
     expect(REPEAT_NOTE).to.equal('Stopped: the model kept repeating itself.')
+  })
+
+  // Qwen3.5 0.8B, asked to explain in Marathi, wrote the same line until it
+  // was stopped by hand. These are what it wrote, shortened.
+  it('in Marathi, Hindi and Japanese, as Qwen3.5 0.8B wrote them, never cut inside a word or a letter', function () {
+    const marathi = '**प्रासाद (Photosynthesis)** हे एक प्रकृतिगत प्रक्रिया आहे, ज्यामध्ये हिरव्या पौप्यांचे वातावरणामुळे तयार होणारा' + ' जेव्हा-जवळच्या'.repeat(40)
+    let cut = stopsAt(marathi)
+    expect(cut.kind).to.equal('run')
+    expect(cut.kept.endsWith('तयार होणारा जेव्हा-जवळच्या'), cut.kept).to.equal(true)
+    const hindi = 'प्रकाश संश्लेषण में पौधे' + ' (जैसे जलवायु) की जगह गैस'.repeat(30)
+    expect(stopsAt(hindi).kept).to.equal('प्रकाश संश्लेषण में पौधे (जैसे जलवायु) की जगह गैस')
+    cut = stopsAt('光合成とは、' + '植物が光を使って栄養を作ることです。'.repeat(12))
+    expect(cut.kept).to.equal('光合成とは、植物が光を使って栄養を作ることです。')
+    expect(stopsAt('Family: ' + '👨‍👩‍👧'.repeat(40)).kept).to.equal('Family: 👨‍👩‍👧')
+  })
+
+  it('the same few lines, only their number going up, in any script and as headings', function () {
+    const block = (n) => `**${devanagari(n)}. टॅक्सी (Taxi) आणि ऑनलाइन वेब:**\nमी एक व्हिडिओ किंवा फोटो काढले आहे.\n\n*   **ज्याने?** (Who are they?) - हे जेव्हा व्हिडिओत आहेत.\n*   **ज्याने?** (Where are they?) - हे व्हिडिओत आहेत.\n*   **ज्याने?** (What are they?) - हे व्हिडिओत आहेत.\n\n`
+    const intro = 'इंटरनेट म्हणजे काय:\n\n'
+    let cut = stopsAt(intro + [3, 4, 5, 6, 7, 8, 9].map(block).join(''))
+    expect(cut.kind).to.equal('block')
+    expect(cut.kept).to.equal((intro + block(3)).trimEnd())
+    const heading = (n) => `### ${n}. **تخزين البيانات في قواعد البيانات (Database)**\n*   **المنصات:** يتم استخدام قواعد بيانات مصممة خصيصاً للغة العربية.\n*   **التحقق:** يتم التحقق من صحة البيانات قبل إرسالها.\n\n`
+    cut = stopsAt('كيف يعمل الإنترنت:\n\n' + [18, 19, 20, 21, 22, 23].map(heading).join(''))
+    expect(cut.kind).to.equal('block')
+    expect(cut.kept).to.equal(('كيف يعمل الإنترنت:\n\n' + heading(18)).trimEnd())
+    const russian = 'Как это работает:\n' + numbered(9, (i) => `${i}. Ваш телефон отправляет данные на **мобильный телефон**, который подключается к сети.`)
+    expect(stopsAt(russian).kept).to.equal('Как это работает:\n1. Ваш телефон отправляет данные на **мобильный телефон**, который подключается к сети.')
+  })
+
+  it('never stops counting, times tables, steps, rounds, refrains or a song\'s chorus', function () {
+    const fine = [
+      '| Planet | Moons |\n| --- | --- |\n' + '| - | - |\n'.repeat(12),
+      '```python\nfor row in range(5):\n    print("* * * * *")\n```\n\nIt prints:\n\n```\n' + '* * * * *\n'.repeat(5) + '```',
+      numbered(12, (i) => `7 x ${i} = ${7 * i}`),
+      numbered(12, (i) => `${devanagari(7)} x ${devanagari(i)} = ${devanagari(7 * i)}`),
+      numbered(20, (i) => `${i}. ${['एक', 'दो', 'तीन', 'चार', 'पाँच', 'छह', 'सात', 'आठ', 'नौ', 'दस', 'ग्यारह', 'बारह', 'तेरह', 'चौदह', 'पंद्रह', 'सोलह', 'सत्रह', 'अठारह', 'उन्नीस', 'बीस'][i - 1]}`),
+      ['Verse 1:\nThe waves roll in at dawn,\nThe gulls call out their song,', 'Verse 2:\nThe boats go out to sea,\nThe nets are hauled with glee,', 'Verse 3:\nThe sun goes down in gold,\nThe stories still are told,']
+        .map((verse) => `${verse}\n\nChorus:\nOh the sea, the deep blue sea,\nYou call my name, you set me free,\nOh the sea, the deep blue sea,\nForever you will be with me.\n\n`).join('') + 'Oh the sea, the deep blue sea,\nYou call my name, you set me free,\n',
+      numbered(4, (i) => `Stanza ${i} speaks of something new, a different thing each time.\nAnd still the river runs to the sea.\n`),
+      numbered(8, (i) => `${i}. ${['Boil a cup of water.', 'Add the ginger and cardamom.', 'Add a spoon of tea leaves.', 'Let it boil for two minutes.', 'Pour in half a cup of milk.', 'Add sugar to taste.', 'Bring it to a boil again.', 'Strain it into a cup.'][i - 1]}`),
+      numbered(4, (i) => `**Round ${i}**\n- 15 jumping jacks to warm the whole body up\n- 10 push-ups with your back kept straight\n- 20 squats, slow on the way down\n- 30 seconds of plank, then rest for a minute\n`)
+    ]
+    for (const text of fine) expect(stopsAt(text), text.slice(0, 40)).to.equal(null)
   })
 
   it('never stops tables, lists, rules, code, short laughs or normal writing', function () {
@@ -54,6 +111,15 @@ describe('AI Chat: an answer that keeps repeating itself', function () {
     for (const text of [start + '0'.repeat(500), '```\n' + '='.repeat(120) + '\n' + 'row = [0, 0, 0, 0]\n'.repeat(60), '```\n' + ' '.repeat(2000)]) {
       expect(repeatCut(text), text.slice(0, 30)).to.equal(null)
     }
+  })
+
+  // A long number in a sentence is written out, not looped, wherever the
+  // answer is checked.
+  it('never stops a long number written out, only digits that run on', function () {
+    for (const text of ['A googol is 1' + '0'.repeat(100) + '.', '2^64 in binary is 1' + '0'.repeat(64) + '.', '1/3 to 70 places is 0.' + '3'.repeat(70) + '...']) {
+      for (let n = 1; n <= text.length; n++) expect(repeatCut(text.slice(0, n)), text.slice(0, n)).to.equal(null)
+    }
+    expect(stopsAt('The mass is 0.' + '0'.repeat(700)).kept).to.equal('The mass is 0.0')
   })
 
   it('looks only at the end, quickly, however long the answer', function () {
@@ -220,12 +286,50 @@ describe('AI Chat: voice mode', function () {
   // Its [n] were plain text in voice mode: the links were only in the chat.
   it('opens a web answer\'s sources from its [n] in voice mode, as in the chat', function () {
     const page = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
-    expect(page).to.include('tap?.end({ answer, aborted: controller.signal.aborted, sources });')
+    expect(page).to.include('tap?.end({ answer, aborted: controller.signal.aborted, sources, picture: madePicture(msgEl) });')
     const view = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/voice-mode.js', import.meta.url), 'utf8')
     expect(view).to.include("import { linkCitations } from './web.js'")
-    expect(view).to.include('end ({ answer, aborted, sources } = {}) {')
+    expect(view).to.include('end ({ answer, aborted, sources, picture } = {}) {')
     expect(view).to.include('showSaid(mine.text || answer, false, sources)')
     expect(view).to.include('if (Array.isArray(sources)) linkCitations(drawn, sources, document)')
+  })
+
+  // What speech to text wrote for a moment as he began to talk, and what
+  // the phone's own whisper.cpp wrote over clips of speech (passes over the
+  // first second or two): never what a person said.
+  it('knows a slip of speech to text from words, by rule', function () {
+    const slips = [
+      'XXXXAAAAAAAAACAXAXAXAXAXAXAX',
+      'Make an image of the image of the image of the image of the image of the',
+      'Draw a picture of a picture of a picture of a picture of a picture of',
+      'draw a picture of a cat sleeping in the sun '.repeat(5),
+      'no no no no no',
+      '画像を生成画像を生成画像を生成画像を生成'
+    ]
+    for (const text of slips) expect(speechSlip(text), text).to.equal(true)
+    // More than anyone says in the time: 25 letters a second and some.
+    expect(speechSlip('What is the weather like in Paris today and tomorrow and next week?', 1)).to.equal(true)
+    expect(speechSlip('What is the weather like in Paris today and tomorrow and next week?', 4)).to.equal(false)
+    const words = [
+      'What is the weather like in Paris today?',
+      'very very very good',
+      'What is one plus one plus one plus one?',
+      'What is 1 + 1 + 1 + 1 + 1 + 1?',
+      'What is 1000000 times 2?',
+      'Donaudampfschifffahrtsgesellschaftskapitän',
+      'Mississippi',
+      '今天天气怎么样？',
+      '是的是的是的',
+      'Расскажи мне сказку про дракона.',
+      'मुझे एक बिल्ली की तस्वीर बनाओ'
+    ]
+    for (const text of words) expect(speechSlip(text, 3), text).to.equal(false)
+    // Written down in full: words said over and over once, no letter runs.
+    expect(withoutSlips('Draw a picture of a cat sleeping in a cat sleeping in a cat sleeping in a cat sleeping in')).to.equal('Draw a picture of a cat sleeping in')
+    expect(withoutSlips('Hmmmmm, what is two plus two?')).to.equal('what is two plus two?')
+    expect(heardWords(withoutSlips('XXXXAAAAAAAAACAXAXAXAXAXAXAX'))).to.equal('')
+    expect(withoutSlips('ありがとうございますありがとうございますありがとうございますありがとうございます')).to.equal('ありがとうございます')
+    for (const text of words) expect(withoutSlips(text)).to.equal(text)
   })
 
   it('sends words, not a cough written down', function () {
