@@ -2,7 +2,8 @@
 // searching.
 
 import { expect } from 'chai'
-import { isURL, looksLikeDomain, isLoopbackAddress, isLocalNetworkHost, handleURL, NAVIGABLE_SCHEMES, isSearchTemplate } from '../src/utils.js'
+import { isURL, looksLikeDomain, isLoopbackAddress, isLocalNetworkHost, handleURL, NAVIGABLE_SCHEMES, isSearchTemplate, filePathToURL } from '../src/utils.js'
+import { createRequire } from 'module'
 import { readFile } from 'fs/promises'
 import { readFileSync } from 'fs'
 import vm from 'vm'
@@ -427,6 +428,82 @@ describe('an address entered in the address bar', function () {
     const navBox = readSource('pages/nav-box.js')
     expect(navBox).to.match(/urlInput\.addEventListener\('keypress', \(event\) => \{\s+if \(event\.key === 'Enter'\) \{[\s\S]*?this\.dispatchEvent\(new CustomEvent\('navigate'/)
     expect(renderer).to.not.match(/addEventListener\('keypress'/)
+  })
+})
+
+// A typed or pasted file path went to a search, and C:\ failed to load as the
+// scheme "c:". Only file:/// opened a file.
+describe('a file path typed in the address bar', function () {
+  // The window has require, these tests don't.
+  let had, warn
+  before(function () { had = globalThis.require; globalThis.require = createRequire(import.meta.url) })
+  after(function () { globalThis.require = had })
+  beforeEach(function () { warn = console.warn; console.warn = () => {} })
+  afterEach(function () { console.warn = warn })
+
+  // handleURL as it runs on that system.
+  async function enterOn (platform, text) {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')
+    Object.defineProperty(process, 'platform', { ...real, value: platform })
+    try { return await handleURL(text) } finally { Object.defineProperty(process, 'platform', real) }
+  }
+  const isSearch = (url) => url.startsWith('https://duckduckgo.com/?q=')
+
+  it('a / path opens the file on mac and linux', async function () {
+    for (const platform of ['darwin', 'linux']) {
+      expect(await enterOn(platform, '/Users/me/notes.txt'), platform).to.equal('file:///Users/me/notes.txt')
+    }
+  })
+
+  it('a drive path opens the file on windows', async function () {
+    expect(await enterOn('win32', 'C:\\Users\\me\\notes.txt')).to.equal('file:///C:/Users/me/notes.txt')
+    expect(await enterOn('win32', 'd:/data/a.csv')).to.equal('file:///d:/data/a.csv')
+  })
+
+  it('a drive path is a search on mac and linux, not the scheme "c:"', async function () {
+    for (const platform of ['darwin', 'linux']) {
+      for (const text of ['C:\\Users\\me\\notes.txt', 'C:/Users/me/notes.txt']) {
+        expect(isSearch(await enterOn(platform, text)), `${platform} ${text}`).to.equal(true)
+      }
+    }
+  })
+
+  it('a network path is never opened, so windows does not connect to that server', async function () {
+    for (const platform of ['win32', 'darwin']) {
+      expect(isSearch(await enterOn(platform, '\\\\server\\share\\a.txt')), platform).to.equal(true)
+    }
+  })
+
+  it('a search that starts with a slash is still a search', async function () {
+    for (const text of ['/ what does a slash mean', '/']) {
+      expect(isSearch(await enterOn('darwin', text)), text).to.equal(true)
+    }
+  })
+
+  it('keeps #, % and spaces in the name', function () {
+    expect(filePathToURL('/tmp/Invoice #12 100%.txt', { windows: false })).to.equal('file:///tmp/Invoice%20%2312%20100%25.txt')
+    expect(filePathToURL('C:\\a b\\#1.txt', { windows: true })).to.equal('file:///C:/a%20b/%231.txt')
+  })
+
+  it('leaves anything that is not a full path alone', function () {
+    for (const text of ['notes.txt', 'docs/a.md', '~/notes.txt', '//example.com/a', 'https://example.com/a', 'C:\\Users\\me', '/', '/ a', '']) {
+      expect(filePathToURL(text, { windows: false }), text).to.equal(null)
+    }
+    for (const text of ['/Users/me/notes.txt', 'C:notes.txt', '\\\\server\\share\\a.txt', 'https://example.com/a']) {
+      expect(filePathToURL(text, { windows: true }), text).to.equal(null)
+    }
+  })
+
+  it('normal addresses stay as they are', async function () {
+    for (const platform of ['darwin', 'win32']) {
+      for (const [typed, url] of [
+        ['https://example.com/a', 'https://example.com/a'],
+        ['file:///Users/me/notes.txt', 'file:///Users/me/notes.txt'],
+        ['example.com', 'https://example.com'],
+        ['localhost:3000', 'http://localhost:3000'],
+        ['hyper://abc/', 'hyper://abc/']
+      ]) expect(await enterOn(platform, typed), `${platform} ${typed}`).to.equal(url)
+    }
   })
 })
 
