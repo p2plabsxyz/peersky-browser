@@ -306,6 +306,21 @@ function ensNameToResolve (rawURL) {
   return ENS_HOST_RE.test(host) ? rawURL : null
 }
 
+// C:\ or C:/. isURL reads it as the scheme "c:", so it never loaded anywhere.
+const DRIVE_PATH_RE = /^[a-z]:[\\/]/i
+
+function isFilePath (text, windows = globalThis.process?.platform === 'win32') {
+  return windows ? DRIVE_PATH_RE.test(text) : /^\/[^/\s]/.test(text)
+}
+
+// A full file path opens the file, as in Chrome. Node writes the address so
+// #, % and spaces stay part of the name, like a file dropped on the bar.
+function filePathToURL (text, { windows = globalThis.process?.platform === 'win32' } = {}) {
+  if (!isFilePath(text, windows)) return null
+  const { pathToFileURL } = require('url')
+  return pathToFileURL(text, { windows }).href
+}
+
 async function handleURL (rawURL) {
   const ensName = ensNameToResolve(rawURL)
   if (ensName) {
@@ -322,9 +337,11 @@ async function handleURL (rawURL) {
     rawURL.startsWith(MAGNET_PREFIX)
   ) {
     return rawURL
+  } else if (isFilePath(rawURL)) {
+    return filePathToURL(rawURL)
   } else if (isLoopbackAddress(rawURL)) {
     return makeHttp(rawURL)
-  } else if (isURL(rawURL)) {
+  } else if (isURL(rawURL) && !DRIVE_PATH_RE.test(rawURL)) {
     return rawURL
   } else if (looksLikeDomain(rawURL)) {
     return isLocalNetworkHost(typedAddressHost(rawURL)) ? makeHttp(rawURL) : makeHttps(rawURL)
@@ -433,6 +450,7 @@ export {
   BITTORRENT_PREFIX,
   MAGNET_PREFIX,
   isURL,
+  filePathToURL,
   NAVIGABLE_SCHEMES,
   CONNECTION_BY_PROTOCOL,
   connectionFor,
