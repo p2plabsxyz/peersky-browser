@@ -172,10 +172,12 @@ describe('the folder channels', function () {
 
   it('show one dialog at a time, ask once for the same folder, and keep it for a path inside it', async function () {
     const { ask, env } = await load()
-    let release
-    env.choice = () => new Promise((resolve) => { release = () => resolve(0) })
+    let release, opened
+    // Wait for the dialog itself, since a slow runner can take over 10 ms to open it.
+    const dialogOpen = new Promise((resolve) => { opened = resolve })
+    env.choice = () => new Promise((resolve) => { release = () => resolve(0); opened() })
     const first = ask(AI_CHAT, 'ai-folder-allow', { chat: 'chat1', path: site, gesture: true })
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await dialogOpen
     expect((await ask(AI_CHAT, 'ai-folder-allow', { chat: 'chat2', path: site, gesture: true })).why).to.equal('busy')
     release()
     expect((await first).ok).to.equal(true)

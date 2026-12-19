@@ -309,18 +309,20 @@ function ensNameToResolve (rawURL) {
 // C:\ or C:/. isURL reads it as the scheme "c:", so it never loaded anywhere.
 const DRIVE_PATH_RE = /^[a-z]:[\\/]/i
 
+function isFilePath (text, windows = globalThis.process?.platform === 'win32') {
+  return windows ? DRIVE_PATH_RE.test(text) : /^\/[^/\s]/.test(text)
+}
+
 // A full file path opens the file, as in Chrome. Node writes the address so
 // #, % and spaces stay part of the name, like a file dropped on the bar.
 function filePathToURL (text, { windows = globalThis.process?.platform === 'win32' } = {}) {
-  const absolute = windows ? DRIVE_PATH_RE.test(text) : /^\/[^/\s]/.test(text)
-  if (!absolute) return null
+  if (!isFilePath(text, windows)) return null
   const { pathToFileURL } = require('url')
   return pathToFileURL(text, { windows }).href
 }
 
 async function handleURL (rawURL) {
   const ensName = ensNameToResolve(rawURL)
-  const fileURL = filePathToURL(rawURL)
   if (ensName) {
     // ENS names are mutable and should be resolved via IPNS.
     return `${IPNS_PREFIX}${ensName}`
@@ -335,8 +337,8 @@ async function handleURL (rawURL) {
     rawURL.startsWith(MAGNET_PREFIX)
   ) {
     return rawURL
-  } else if (fileURL) {
-    return fileURL
+  } else if (isFilePath(rawURL)) {
+    return filePathToURL(rawURL)
   } else if (isLoopbackAddress(rawURL)) {
     return makeHttp(rawURL)
   } else if (isURL(rawURL) && !DRIVE_PATH_RE.test(rawURL)) {
