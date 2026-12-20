@@ -77,11 +77,13 @@ export class DownloadsPopup {
   }
 
   handleProgress (data) {
+    // A download with no known size stays at 0%, so open on its first event only.
+    const isNew = !this.activeDownloads.has(data.id)
     this.activeDownloads.set(data.id, data)
 
     // Only the window that started the download opens the panel; the others
     // still track progress for an already-open popup.
-    if (data.isOrigin && !this.isVisible && data.percent === 0 && data.state === 'progressing') {
+    if (data.isOrigin && !this.isVisible && isNew && data.state === 'progressing') {
       const navBox = document.querySelector('nav-box')
       const dlBtn =
         navBox?.shadowRoot?.querySelector('#downloads') ||
@@ -139,7 +141,9 @@ export class DownloadsPopup {
           ? 'Cancelled'
           : isPaused
             ? 'Paused'
-            : `${this.formatBytes(dl.received)} / ${this.formatBytes(dl.total)}`
+            : dl.total
+              ? `${this.formatBytes(dl.received)} / ${this.formatBytes(dl.total)}`
+              : this.formatBytes(dl.received)
 
     if (!itemEl) {
       const emptyState = listContainer.querySelector('.extensions-empty')
