@@ -107,7 +107,9 @@ class DownloadBox extends HTMLElement {
               ? `${this.formatBytes(dl.received)} / ${this.formatBytes(dl.total)}`
               : this.formatBytes(dl.received)
 
-    const fillClass = isPaused ? 'paused' : dl.state
+    // With no known size the bar slides across instead of filling.
+    const fillClass = isPaused ? 'paused' : !dl.total && dl.state === 'progressing' ? 'unknown' : dl.state
+    const fillWidth = fillClass === 'unknown' ? 100 : dl.percent
     // With no known size there is no percent to show.
     const percentText = dl.total ? `${dl.percent}%` : ''
 
@@ -127,7 +129,7 @@ class DownloadBox extends HTMLElement {
           <span class="dl-percent">${percentText}</span>
         </div>
         <div class="dl-progress-bar">
-          <div class="dl-progress-fill ${fillClass}" style="width: ${dl.percent}%"></div>
+          <div class="dl-progress-fill ${fillClass}" style="width: ${fillWidth}%"></div>
         </div>
         <div class="dl-footer">
           <span class="dl-status-text">${statusText}</span>
@@ -159,7 +161,7 @@ class DownloadBox extends HTMLElement {
       itemEl.querySelector('.dl-percent').textContent = percentText
 
       const progressFill = itemEl.querySelector('.dl-progress-fill')
-      progressFill.style.width = `${dl.percent}%`
+      progressFill.style.width = `${fillWidth}%`
       progressFill.className = `dl-progress-fill ${fillClass}`
 
       itemEl.querySelector('.dl-status-text').textContent = statusText

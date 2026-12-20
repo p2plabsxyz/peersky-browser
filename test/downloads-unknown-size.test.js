@@ -1,6 +1,6 @@
-// A download whose server sends no size showed "x MB / 0 B", and the popup
-// opened again a moment after it was closed, because such a download stays at
-// 0% to the end (#262).
+// A download whose server sends no size showed "x MB / 0 B" over an empty bar,
+// and the popup opened again a moment after it was closed, because such a
+// download stays at 0% to the end (#262).
 
 import { expect } from 'chai'
 import { readFile } from 'fs/promises'
@@ -67,6 +67,8 @@ describe('downloads with no known size', function () {
       p.popup = { querySelector: () => ({ querySelector: () => el }) }
       p.updateSingleDownloadUI(progress({ received: 11.7 * MB }))
       expect(parts['.status-text'].textContent).to.equal('11.7 MB')
+      expect(parts['.dl-progress-fill'].className).to.equal('dl-progress-fill unknown')
+      expect(parts['.dl-progress-fill'].style.width).to.equal('100%')
     })
 
     it('still shows the total when it is known', function () {
@@ -75,6 +77,16 @@ describe('downloads with no known size', function () {
       p.popup = { querySelector: () => ({ querySelector: () => el }) }
       p.updateSingleDownloadUI(progress({ received: 1 * MB, total: 4 * MB, percent: 25 }))
       expect(parts['.status-text'].textContent).to.equal('1 MB / 4 MB')
+      expect(parts['.dl-progress-fill'].className).to.equal('dl-progress-fill progressing')
+      expect(parts['.dl-progress-fill'].style.width).to.equal('25%')
+    })
+
+    it('stops the moving bar when paused', function () {
+      const p = popup()
+      const { parts, el } = row(['.dl-progress-fill', '.status-text', '.toggle-pause', '.ctrl-buttons'])
+      p.popup = { querySelector: () => ({ querySelector: () => el }) }
+      p.updateSingleDownloadUI(progress({ received: 1 * MB, isPaused: true }))
+      expect(parts['.dl-progress-fill'].className).to.equal('dl-progress-fill paused')
     })
   })
 
@@ -102,12 +114,15 @@ describe('downloads with no known size', function () {
       const parts = show(progress({ received: 11.7 * MB }))
       expect(parts['.dl-status-text'].textContent).to.equal('11.7 MB')
       expect(parts['.dl-percent'].textContent).to.equal('')
+      expect(parts['.dl-progress-fill'].className).to.equal('dl-progress-fill unknown')
+      expect(parts['.dl-progress-fill'].style.width).to.equal('100%')
     })
 
     it('still shows the total and percent when the size is known', function () {
       const parts = show(progress({ received: 1 * MB, total: 4 * MB, percent: 25 }))
       expect(parts['.dl-status-text'].textContent).to.equal('1 MB / 4 MB')
       expect(parts['.dl-percent'].textContent).to.equal('25%')
+      expect(parts['.dl-progress-fill'].style.width).to.equal('25%')
     })
   })
 })
