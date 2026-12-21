@@ -1230,11 +1230,14 @@ describe('Settings, AI: downloads', function () {
     expect(applyDownload(running, null)).to.deep.equal(running)
   })
 
-  it('shows a file being added under its own name, until it is all read', function () {
+  it('shows a file being added under its own name, checked until it is all read', function () {
     const adding = applyDownload(new Map(), { repo: null, quant: 'Q5_K_M', received: GiB, total: 2 * GiB, file: '/Users/me/Models/Mistral-7B-Q5_K_M.gguf' })
-    expect(downloadTitle(adding.get('import'))).to.equal('Adding Mistral-7B-Q5_K_M.gguf')
-    expect(downloadTitle({ repo: null, file: 'C:\\Models\\x.gguf' })).to.equal('Adding x.gguf')
-    expect(downloadTitle({ repo: null })).to.equal('Adding a model file')
+    expect(downloadTitle(adding.get('import'))).to.equal('Mistral-7B-Q5_K_M.gguf')
+    expect(downloadText(adding.get('import'))).to.equal('Checking the file · 1.0 GB of 2.0 GB checked')
+    expect(downloadText(applyDownload(new Map(), { repo: null, received: 0, total: 0 }).get('import'))).to.equal('Checking the file')
+    expect(downloadText({ repo: null, state: 'failed' })).to.equal('The file could not be added.')
+    expect(downloadTitle({ repo: null, file: 'C:\\Models\\x.gguf' })).to.equal('x.gguf')
+    expect(downloadTitle({ repo: null })).to.equal('A model file')
     expect(downloadPercent({ received: 5, total: 0 })).to.equal(0)
     expect(downloadPercent({ received: 20, total: 10 })).to.equal(100)
     // Adding a file has no done event: the last progress is the end.
@@ -1242,6 +1245,18 @@ describe('Settings, AI: downloads', function () {
     // A download's last bytes are not the end: it is checked and named after.
     const last = applyDownload(new Map(), { repo, quant: 'Q4_0', received: GiB, total: GiB })
     expect(last.get(downloadKey(repo, 'Q4_0'))).to.include({ state: 'downloading' })
+    expect(downloadText(last.get(downloadKey(repo, 'Q4_0')))).to.equal('1.0 GB of 1.0 GB')
+  })
+
+  it('lists a file being added under Adding, apart from downloads', function () {
+    const html = readFileSync(new URL('../../src/pages/settings.html', import.meta.url), 'utf8')
+    const script = readFileSync(new URL('../../src/pages/static/js/ai-mesh-settings.js', import.meta.url), 'utf8')
+    expect(html).to.match(/<div class="setting-row aim-block" id="ai-downloads-row" hidden>\s*<div class="aim-subhead">Downloading<\/div>/)
+    expect(html).to.match(/<div class="setting-row aim-block" id="ai-adding-row" hidden>\s*<div class="aim-subhead">Adding<\/div>\s*<div id="ai-adding" class="aim-list"><\/div>/)
+    const render = script.slice(script.indexOf('function renderDownloads ()'), script.indexOf('function renderUnfinished ()'))
+    expect(render).to.include("$(entry.repo ? 'ai-downloads' : 'ai-adding').append(node)")
+    expect(render).to.include("$('ai-downloads-row').hidden = !entries.some((entry) => entry.repo)")
+    expect(render).to.include("$('ai-adding-row').hidden = !entries.some((entry) => !entry.repo)")
   })
 
   it('picks up downloads the engine has that the page has not heard of', function () {
