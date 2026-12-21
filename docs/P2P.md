@@ -8,6 +8,10 @@ Peersky includes a section of static apps served from the `peersky://p2p/` names
   - [Publish to Hyper](#publish-to-hyper)
   - [Public and private Hyperdrive uploads](#public-and-private-hyperdrive-uploads)
   - [Publish to IPFS](#publish-to-ipfs)
+- [Dynamic pages](#dynamic-pages)
+  - [Service workers](#service-workers)
+  - [Writing files](#writing-files)
+  - [Old versions](#old-versions)
 - [🤖 LLM-powered P2P apps](#-llm-powered-p2p-apps)
 - [⚡ Real-time P2P apps](#-real-time-p2p-apps)
   - [1) Start a Holesail server](#1-start-a-holesail-server)
@@ -161,6 +165,60 @@ async function publishToIPFS(files) {
 > Writes from a website, a Hyper or IPFS site, or a local file need the user's consent. The first `PUT`, `POST` or `DELETE` to `hyper://`, `ipfs://` or `ipns://` from a site shows a **P2P publishing** prompt, and the answer is remembered for that site in site settings. Built-in `peersky://` apps write without a prompt. An app added under `peersky://myapps/` asks like any site, each added app on its own. Writes from service workers are refused, since they cannot show one.
 
 Check our p2p apps in `/pages/p2p/`: https://github.com/p2plabsxyz/peersky-browser/tree/main/src/pages/p2p
+
+## Dynamic pages
+
+A `hyper://` site is a folder of files, but it doesn't have to stay static. Its pages can run a service worker, write files back to the drive and read older versions of it.
+
+### Service workers
+
+PeerSky for desktop runs service workers on `hyper://` pages. Each drive is its own origin, `hyper://<key>`, so a worker only controls pages of its own drive. One at `/sw.js` covers the whole drive, old versions under `$/version/` too. PeerSky on the phone doesn't run them, so a site should still work without its worker.
+
+In a worker:
+
+- `fetch()` reads the drive but can't write to it: a `PUT`, `POST` or `DELETE` gets `403`. Write from the page.
+- IndexedDB works. The Cache API refuses `hyper://` requests.
+
+This worker gives every address under `/notes/` the site's one page, so `hyper://<key>/notes/today` opens though the drive has no such file:
+
+```js
+// In the page
+navigator.serviceWorker.register('/sw.js')
+```
+
+```js
+// sw.js
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url)
+  if (event.request.mode === 'navigate' && url.pathname.startsWith('/notes/')) {
+    event.respondWith(fetch('/index.html'))
+  }
+})
+```
+
+As on the web, the first visit installs the worker, and it answers from the next page load.
+
+### Writing files
+
+A `PUT` replaces the whole file. There is no append and no partial write, so to change part of a file, read it, change it and `PUT` all of it back. The answer is `201`, with the drive's new version in `ETag`. The first write from a site asks the person, as the note above says. Visitors can't write to your drive: their `PUT` gets `403`.
+
+```js
+async function addLine (url, line) {
+  const res = await fetch(url)
+  const text = res.ok ? await res.text() : ''
+  const saved = await fetch(url, { method: 'PUT', body: text + line + '\n' })
+  return saved.headers.get('ETag')
+}
+```
+
+### Old versions
+
+Every write makes a new version of the drive, and the old ones stay readable:
+
+- `hyper://<key>/$/version/<n>/<path>` is a file as it was at version `n`, or a `404` if it didn't exist yet.
+- `hyper://<key>/$/version/<n>/` opens the whole site as it was then. Its relative links load that version's files, and links from the root, like `/style.css`, load today's.
+- A `GET` has the drive's current version in its `ETag`, so a page can link to exactly what it shows.
+- Old versions can't change: a `PUT` or `DELETE` under `$/version/` gets `405`.
 
 ## 🤖 LLM-powered P2P apps
 
