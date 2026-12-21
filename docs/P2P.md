@@ -77,7 +77,7 @@ Private drives made before private uploads were encrypted (registry entries with
 
 #### Private files from your other devices
 
-A profile's private uploads also show up on the person's other devices, and theirs here, with no link to send. The devices that hold this profile's private drive key, which Link Device carries to the phone, meet on the private store's swarm under a topic made from that key, prove on each connection that they hold it, and only then say whether they are a phone or a desktop and which private drives they write (`src/protocols/device-sync*.js`, the same protocol as PeerSky Mobile's `backend/hyper/device-sync*.mjs`, with a shared test vector).
+A profile's private uploads also show up on the person's other devices, and theirs here, with no link to send. The devices that hold this profile's private drive key, which Link Device carries between them, meet on the private store's swarm under a topic made from that key, prove on each connection that they hold it, and only then say whether they are a phone or a desktop and which private drives they write (`src/protocols/device-sync*.js`, the same protocol as PeerSky Mobile's `backend/hyper/device-sync*.mjs`, with a shared test vector).
 
 On the local network with hyperdht-mdns 2, a connection's key is made up for that network and says nothing about which device is on the other end. Each device first proves its own network key inside the channel with `identityGate`, and only to a device that holds the same private key; that proven key is the one the list of devices goes by. A sync channel the other device opens before this side's proof is done is held until it is, as protomux would otherwise refuse it.
 

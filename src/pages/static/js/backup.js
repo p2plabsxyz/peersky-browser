@@ -801,10 +801,10 @@ $('ld-confirm-apply').addEventListener('click', async () => {
       return
     }
     const list = listPhoneSync(res.added || {})
-    sync.done = {
-      title: 'Added to this computer',
-      text: list ? `Added ${list} from your phone.` : 'Everything the phone sent was already here.'
-    }
+    const added = list ? `Added ${list} from your phone.` : 'Everything the phone sent was already here.'
+    sync.done = res.linked
+      ? { title: 'Your phone is linked', text: `${added} This computer can open your phone's private files, and the phone can open the ones added here.` }
+      : { title: 'Added to this computer', text: res.keyKept ? `${added} This computer already uses its own key for private files, so the phone is not linked. To link them, send from this computer to the phone.` : added }
     showDone()
     loadDevices().catch(() => {})
   } catch (error) {

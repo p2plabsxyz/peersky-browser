@@ -478,7 +478,9 @@ class BackupManager {
           privateDrives: applied.privateDrivesAdded,
           chatRooms: chat?.added || 0,
           notes: notes?.added || 0
-        }
+        },
+        linked: applied.linked,
+        keyKept: applied.keyKept
       }
     }
 

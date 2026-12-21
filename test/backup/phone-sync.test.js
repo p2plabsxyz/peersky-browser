@@ -225,11 +225,11 @@ describe('phone-sync', function () {
     // A new desktop: no key at all.
     const fresh = await makeTempDir('peersky-phone-sync-adopt-')
     const first = await applyPhoneSync(fresh, { tabs: [], bookmarks: [], privateDrives: [phoneDrive], sharedKey: shared })
-    expect(first.keyAdopted).to.equal(true)
+    expect(first).to.deep.include({ keyAdopted: true, linked: true, keyKept: false })
     expect((await getPrivateDriveKey(fresh)).toString('hex')).to.equal(shared)
     expect((await getPrivateDriveKeyFor(fresh, phoneDrive.driveId)).toString('hex')).to.equal(phoneDrive.key)
-    // The same send again changes nothing.
-    expect((await applyPhoneSync(fresh, { tabs: [], bookmarks: [], privateDrives: [phoneDrive], sharedKey: shared })).keyAdopted).to.equal(false)
+    // The same send again changes nothing, and the two are still linked.
+    expect(await applyPhoneSync(fresh, { tabs: [], bookmarks: [], privateDrives: [phoneDrive], sharedKey: shared })).to.deep.include({ keyAdopted: false, linked: true, keyKept: false })
 
     // From a phone that sends no shared key, as before 1.0: its drive's key.
     const older = await makeTempDir('peersky-phone-sync-adopt-older-')
@@ -258,7 +258,7 @@ describe('phone-sync', function () {
     const own = await getOrCreatePrivateDriveKey(made)
     await rememberPrivateHyperdrive(made, { name: 'mine', url: `hyper://${z32.encode(Buffer.from('f'.repeat(64), 'hex'))}/`, timestamp: 1, encrypted: true })
     const kept = await applyPhoneSync(made, { tabs: [], bookmarks: [], privateDrives: [phoneDrive], sharedKey: 'c'.repeat(64) })
-    expect(kept.keyAdopted).to.equal(false)
+    expect(kept).to.deep.include({ keyAdopted: false, linked: false, keyKept: true })
     expect((await getPrivateDriveKey(made)).equals(own)).to.equal(true)
 
     // A device met under it.
@@ -326,7 +326,7 @@ describe('phone-sync', function () {
 
     const first = await applyPhoneSync(userData, sync, { now: 1750000000000 })
     const hostname = z32.encode(Buffer.from(driveId, 'hex'))
-    expect(first).to.deep.equal({ bookmarksAdded: 1, privateHostnames: [hostname], privateDrivesAdded: 1, keyAdopted: false })
+    expect(first).to.deep.equal({ bookmarksAdded: 1, privateHostnames: [hostname], privateDrivesAdded: 1, keyAdopted: false, linked: false, keyKept: false })
 
     const bookmarks = JSON.parse(await readFile(path.join(userData, 'bookmarks.json'), 'utf8'))
     expect(bookmarks.map((bookmark) => bookmark.url)).to.deep.equal(['https://a.example/', 'https://b.example/'])
