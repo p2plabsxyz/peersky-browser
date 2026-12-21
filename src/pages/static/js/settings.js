@@ -2245,22 +2245,17 @@ function initializeLLMSettings () {
         return
       }
 
-      // Check if the model exists using the configured Ollama URL
+      // Ollama lists its models at its root, also when the URL names its
+      // OpenAI API (/v1). Other servers have no list here: nothing to resume.
       const baseURLInput = document.getElementById('ollama-url')
-      let baseURL = baseURLInput?.value?.trim() || 'http://127.0.0.1:11434'
-
-      // Normalize trailing slash
-      if (baseURL.endsWith('/')) {
-        baseURL = baseURL.slice(0, -1)
-      }
-
+      const baseURL = (baseURLInput?.value?.trim() || 'http://127.0.0.1:11434').replace(/\/+$/, '').replace(/\/v1$/i, '')
       const tagsURL = `${baseURL}/api/tags`
 
       const response = await fetch(tagsURL)
       if (response.ok) {
         const data = await response.json()
-        const models = data.models || []
-        const modelExists = models.some(m => m.name === modelName)
+        if (!Array.isArray(data?.models)) return
+        const modelExists = data.models.some(m => m?.name === modelName)
 
         if (!modelExists) {
           // Model doesn't exist locally, auto-resume download

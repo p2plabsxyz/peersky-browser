@@ -10,6 +10,7 @@ import { smallModel, withToday } from '@p2plabs/peer-llm/web'
 import { modelName, modelNames } from '@p2plabs/peer-llm/model-name'
 import { isOwnPeerskyPage, isPeerskyAppPage, isPeerskyPage } from '../backup/ipc-caller.js'
 import { onPageLeave } from './page-leave.js'
+import { isLocalOllama, isOpenRouterURL, isServerURL, serverURLs } from './server-url.js'
 
 let isInitialized = false
 let initializedModel = null // Track which model we initialized with
@@ -362,8 +363,7 @@ async function builtinChat (args, own = false) {
 }
 
 function isUsingLocalOllama (settings) {
-  const baseURL = settings.llm?.baseURL || ''
-  return settings.llm?.apiKey === 'ollama' && (baseURL.includes('127.0.0.1') || baseURL.includes('localhost'))
+  return settings.llm?.apiKey === 'ollama' && isLocalOllama(settings.llm?.baseURL)
 }
 
 function isLikelyOllamaMissing (error) {
@@ -371,27 +371,13 @@ function isLikelyOllamaMissing (error) {
   return message.includes('ECONNREFUSED') || message.includes('ENOTFOUND') || message.includes('fetch failed')
 }
 
-function isOpenRouterURL (url = '') {
-  return url.includes('openrouter.ai')
+function chatURL (baseURL) {
+  return `${serverURLs(baseURL).api}/chat/completions`
 }
 
-function constructChatURL (baseURLRaw) {
-  let url = baseURLRaw || ''
-
-  // Default to local Ollama if nothing configured
-  if (!url) {
-    url = 'http://127.0.0.1:11434'
-  }
-
-  if (isOpenRouterURL(url)) {
-    const normalized = url.endsWith('/') ? url.slice(0, -1) : url
-    const base = normalized.includes('/api/v1') ? normalized : `${normalized}/api/v1`
-    return `${base}/chat/completions`
-  }
-
-  // Ollama-style endpoints expect /v1/ prefix
-  const baseURL = url.endsWith('/') ? url : url + '/'
-  return baseURL + 'v1/chat/completions'
+// 'ollama' is the API key field's word for no key.
+function authHeaders (apiKey) {
+  return apiKey && apiKey !== 'ollama' ? { Authorization: `Bearer ${apiKey}` } : {}
 }
 
 async function maybeShowOllamaNotInstalledDialog (error) {
@@ -533,8 +519,8 @@ ipcMain.handle('llm-model-info', async (event, args) => {
   let vision = false
   if (isOllama) {
     try {
-      const rawBase = (settings.llm.baseURL || 'http://127.0.0.1:11434').replace(/\/+$/, '')
-      const res = await fetch(`${rawBase}/api/show`, {
+      const { root } = serverURLs(settings.llm.baseURL)
+      const res = await fetch(`${root}/api/show`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, name: model }) // name is the older spelling
@@ -583,6 +569,9 @@ ipcMain.handle('llm-update-settings', async (event, newSettings) => {
     }
     // Shared only what LLM Memory keeps: with memory off, sharing is off too.
     newSettings.meshMemory = newSettings.meshMemory === true && newSettings.memoryEnabled === true
+    if (newSettings.enabled && newSettings.provider !== 'builtin' && !isServerURL(newSettings.baseURL)) {
+      return { success: false, error: 'The server URL must start with http:// or https://' }
+    }
     currentSettings.llm = newSettings
     await settingsManager.saveSettings()
 
@@ -614,12 +603,6 @@ ipcMain.handle('llm-update-settings', async (event, newSettings) => {
       const modelExists = await hasModel()
 
       if (!modelExists) {
-        // Check if using OpenRouter - no download needed
-        if (newSettings.apiKey !== 'ollama' && isOpenRouterURL(newSettings.baseURL)) {
-          console.log('Using OpenRouter API, no model download needed')
-          return { success: true }
-        }
-
         // Model not found locally, auto-download for Ollama
         console.log(`Model ${newSettings.model} not found locally, starting download...`)
 
@@ -1239,25 +1222,21 @@ export async function init () {
   initializedModel = currentModel // Remember which model we initialized with
 }
 
+// The models the server has: Ollama's own list, or the OpenAI API's for
+// llama-server and the other servers of it. OpenRouter's is every model it
+// offers, so none is listed.
 async function listModels () {
   try {
     const settings = settingsManager.settings || {}
-
-    // OpenRouter doesn't have a list models endpoint we can use
-    if (settings.llm.apiKey !== 'ollama' && isOpenRouterURL(settings.llm.baseURL)) {
-      return []
-    }
-
-    const rawBase = settings.llm.baseURL || 'http://127.0.0.1:11434/'
-    const baseURL = rawBase.replace(/\/+$/, '')
-    const response = await fetch(`${baseURL}/api/tags`)
-
+    if (isOpenRouterURL(settings.llm.baseURL)) return []
+    const ollama = await ollamaModels(settings)
+    if (ollama) return ollama
+    const response = await fetch(`${serverURLs(settings.llm.baseURL).api}/models`, { headers: authHeaders(settings.llm.apiKey) })
     if (!response.ok) {
       throw new Error(`Failed to list models: ${response.statusText}`)
     }
-
     const data = await response.json()
-    return data.models || []
+    return Array.isArray(data?.data) ? data.data.filter((m) => typeof m?.id === 'string' && m.id).map((m) => ({ name: m.id })) : []
   } catch (error) {
     console.error('Error listing models:', error)
     await maybeShowOllamaNotInstalledDialog(error)
@@ -1265,10 +1244,19 @@ async function listModels () {
   }
 }
 
+// What an Ollama server has, or null from another server: llama-server and
+// the other servers of the OpenAI API have no /api/tags, and answer with the
+// model they serve. Throws when the server cannot be reached.
+async function ollamaModels (settings) {
+  const response = await fetch(`${serverURLs(settings.llm?.baseURL).root}/api/tags`)
+  if (!response.ok) return null
+  const data = await response.json().catch(() => null)
+  return Array.isArray(data?.models) ? data.models.filter((m) => typeof m?.name === 'string') : null
+}
+
 async function pullModel (progressCallback) {
   const settings = settingsManager.settings || {}
-  const rawBase = settings.llm.baseURL || 'http://127.0.0.1:11434/'
-  const baseURL = rawBase.replace(/\/+$/, '')
+  const baseURL = serverURLs(settings.llm.baseURL).root
 
   const modelName = settings.llm.model || 'qwen2.5-coder:3b'
 
@@ -1351,29 +1339,18 @@ async function pullModel (progressCallback) {
   }
 }
 
+// Whether the model is there: Ollama lists what it has, and a save pulls the
+// rest. Another server serves the models it was started with: nothing to pull.
 async function hasModel () {
   try {
     const settings = settingsManager.settings || {}
-
-    // If using OpenRouter, assume model exists (cloud-based)
-    if (settings.llm.apiKey !== 'ollama' && isOpenRouterURL(settings.llm.baseURL)) {
-      return true
-    }
-
-    const models = await listModels()
+    if (isOpenRouterURL(settings.llm.baseURL)) return true
+    const models = await ollamaModels(settings)
+    if (!models) return true
     const modelName = settings.llm.model || 'qwen2.5-coder:3b'
-    // Check if model exists - Ollama models have a 'name' field
-    const found = models.find((model) => {
-      return model.name === modelName || model.name.startsWith(modelName + ':')
-    })
-
-    if (found) {
-      console.log(`Checking for model ${modelName}: found`)
-      return true
-    } else {
-      console.log(`Checking for model ${modelName}: not found`)
-      return false
-    }
+    const found = models.some((model) => model.name === modelName || model.name.startsWith(modelName + ':'))
+    console.log(`Checking for model ${modelName}: ${found ? 'found' : 'not found'}`)
+    return found
   } catch (error) {
     console.error('Error checking for model:', error)
     await maybeShowOllamaNotInstalledDialog(error)
@@ -1396,24 +1373,17 @@ export async function chat ({
   const settings = settingsManager.settings || {}
 
   // Get settings first
-  const baseURLRaw = settings.llm.baseURL || 'http://127.0.0.1:11434/'
   const apiKey = settings.llm.apiKey || 'ollama'
   const model = settings.llm.model || 'qwen2.5-coder:3b'
-  const isOpenRouter = isOpenRouterURL(baseURLRaw)
 
-  // Only check if model is installed for Ollama (not OpenRouter)
-  if (!isOpenRouter && !(await hasModel())) {
+  if (!(await hasModel())) {
     throw new Error(`Model '${model}' is not installed. Please select it in Settings > AI / LLMs to download it.`)
   }
 
-  // Construct the full URL for chat completions
-  // OpenRouter: https://openrouter.ai/api/v1/chat/completions
-  // Ollama: http://127.0.0.1:11434/v1/chat/completions
-  const chatURL = constructChatURL(baseURLRaw)
-
-  // Simple request body - let Ollama use its defaults
-  console.log('Making chat request to URL:', chatURL)
-  const { choices } = await post(chatURL, {
+  // Simple request body - let the server use its defaults
+  const url = chatURL(settings.llm.baseURL)
+  console.log('Making chat request to URL:', url)
+  const { choices } = await post(url, {
     messages,
     model,
     temperature: temperature ?? DEFAULT_TEMPERATURE,
@@ -1455,22 +1425,16 @@ export async function * chatStream ({
   const settings = settingsManager.settings || {}
 
   // Get settings first
-  const baseURLRaw = settings.llm.baseURL || 'http://127.0.0.1:11434/'
   const apiKey = settings.llm.apiKey || 'ollama'
   const model = settings.llm.model || 'qwen2.5-coder:3b'
-  const isOpenRouter = isOpenRouterURL(baseURLRaw)
 
-  // Only check if model is installed for Ollama (not OpenRouter)
-  if (!isOpenRouter && !(await hasModel())) {
+  if (!(await hasModel())) {
     throw new Error(`Model '${model}' is not installed. Please select it in Settings > AI / LLMs to download it.`)
   }
 
-  // Construct the full URL for chat completions
-  const chatURL = constructChatURL(baseURLRaw)
-
   try {
-    // Simple streaming request - let Ollama use its defaults
-    for await (const { choices } of stream(chatURL, {
+    // Simple streaming request - let the server use its defaults
+    for await (const { choices } of stream(chatURL(settings.llm.baseURL), {
       messages,
       model,
       temperature: temperature ?? DEFAULT_TEMPERATURE,
@@ -1518,12 +1482,8 @@ async function * stream (url, data = {}, errorMessage = 'Request failed', apiKey
   if (!data.stream) data.stream = true
 
   const headers = {
-    'Content-Type': 'application/json; charset=utf8'
-  }
-
-  // Add authorization header for OpenRouter or other authenticated APIs
-  if (apiKey && apiKey !== 'ollama') {
-    headers.Authorization = `Bearer ${apiKey}`
+    'Content-Type': 'application/json; charset=utf8',
+    ...authHeaders(apiKey)
   }
 
   try {
@@ -1584,12 +1544,8 @@ async function * stream (url, data = {}, errorMessage = 'Request failed', apiKey
 
 async function post (url, data, errorMessage = 'Request failed', parseBody = true, apiKey = 'ollama') {
   const headers = {
-    'Content-Type': 'application/json; charset=utf8'
-  }
-
-  // Add authorization header for OpenRouter or other authenticated APIs
-  if (apiKey && apiKey !== 'ollama') {
-    headers.Authorization = `Bearer ${apiKey}`
+    'Content-Type': 'application/json; charset=utf8',
+    ...authHeaders(apiKey)
   }
 
   const response = await undiciFetch(url, {

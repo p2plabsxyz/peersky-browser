@@ -284,9 +284,28 @@ The rest, with the errors it answers, is in the peer-llm repository's
 Another server sends every request to the server in Server URL, Ollama on
 `http://127.0.0.1:11434/` by default with the model `qwen2.5-coder:3b`.
 Saving a model Ollama does not have pulls it, with its progress on the
-page. If PeerSky cannot reach Ollama it shows a dialog once, with a link to
-the Ollama installer (https://ollama.com/download); changing the Server URL
-or API Key lets it show again.
+page. If PeerSky cannot reach Ollama on this computer, at its own port
+11434, it shows a dialog once, with a link to the Ollama installer
+(https://ollama.com/download); changing the Server URL or API Key lets it
+show again.
+
+Any other server of the OpenAI API works too, such as llama.cpp's
+llama-server, given with its `/v1` or without: `http://127.0.0.1:8080` and
+`http://127.0.0.1:8080/v1` are the same server. Chats go to
+`/v1/chat/completions`, and the server's models are listed from
+`/v1/models` when it has no Ollama list (`/api/tags`). Nothing is pulled
+from such a server: it serves the model it was started with, whatever
+Model Name says. `src/llm/server-url.js` says where each part answers.
+
+```sh
+llama-server -m Qwen3.5-0.8B-Q4_0.gguf --port 8080
+```
+
+The API key goes with the chats and the model list, as
+`Authorization: Bearer`, unless it is `ollama`, which stands for none. The
+Server URL must start with `http://` or `https://`, and only the Settings
+page changes it: a page using `window.llm` reaches the server PeerSky is
+set to, never one the page names.
 
 Some people want a faster or larger hosted model while they build. With an
 OpenRouter key, the settings look like this:
