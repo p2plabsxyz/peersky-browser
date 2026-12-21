@@ -135,7 +135,7 @@ export class DownloadsPopup {
     const isPaused = dl.isPaused || dl.state === 'interrupted'
     // With no known size the bar slides across instead of filling.
     const fillClass = isPaused ? 'paused' : !dl.total && dl.state === 'progressing' ? 'unknown' : dl.state
-    const fillWidth = fillClass === 'unknown' ? 100 : dl.percent
+    const fillWidth = fillClass === 'unknown' || dl.state === 'completed' ? 100 : dl.percent
     const statusText =
       dl.state === 'completed'
         ? 'Completed'

@@ -109,7 +109,7 @@ class DownloadBox extends HTMLElement {
 
     // With no known size the bar slides across instead of filling.
     const fillClass = isPaused ? 'paused' : !dl.total && dl.state === 'progressing' ? 'unknown' : dl.state
-    const fillWidth = fillClass === 'unknown' ? 100 : dl.percent
+    const fillWidth = fillClass === 'unknown' || dl.state === 'completed' ? 100 : dl.percent
     // With no known size there is no percent to show.
     const percentText = dl.total ? `${dl.percent}%` : ''
 

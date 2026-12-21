@@ -88,6 +88,16 @@ describe('downloads with no known size', function () {
       p.updateSingleDownloadUI(progress({ received: 1 * MB, isPaused: true }))
       expect(parts['.dl-progress-fill'].className).to.equal('dl-progress-fill paused')
     })
+
+    it('fills the bar when it finishes', function () {
+      const p = popup()
+      const { parts, el } = row(['.dl-progress-fill', '.status-text', '.toggle-pause', '.ctrl-buttons'])
+      p.popup = { querySelector: () => ({ querySelector: () => el }) }
+      p.updateSingleDownloadUI(progress({ received: 11.7 * MB, state: 'completed' }))
+      expect(parts['.status-text'].textContent).to.equal('Completed')
+      expect(parts['.dl-progress-fill'].className).to.equal('dl-progress-fill completed')
+      expect(parts['.dl-progress-fill'].style.width).to.equal('100%')
+    })
   })
 
   describe('the downloads page', function () {
@@ -123,6 +133,13 @@ describe('downloads with no known size', function () {
       expect(parts['.dl-status-text'].textContent).to.equal('1 MB / 4 MB')
       expect(parts['.dl-percent'].textContent).to.equal('25%')
       expect(parts['.dl-progress-fill'].style.width).to.equal('25%')
+    })
+
+    it('fills the bar when it finishes', function () {
+      const parts = show(progress({ received: 11.7 * MB, state: 'completed' }))
+      expect(parts['.dl-status-text'].textContent).to.equal('Done')
+      expect(parts['.dl-progress-fill'].className).to.equal('dl-progress-fill completed')
+      expect(parts['.dl-progress-fill'].style.width).to.equal('100%')
     })
   })
 })
