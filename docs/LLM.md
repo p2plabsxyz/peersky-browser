@@ -883,6 +883,7 @@ blocks of their own (`site.js`). AI Chat shows it under the answer
 - Open in new window: PeerSky serves the site's files read-only at
   `http://<random>.localhost:<port>/`, on 127.0.0.1 alone, GET and HEAD
   only, a server per site (IPC `ai-chat-site-open`, AI Chat only, AI on).
+  The window opens at the site's first page, whatever the model named it.
   The random name keeps the site from the local API and Ollama, which let
   pages at `localhost` and `127.0.0.1` in, and from `window.llm`, which
   PeerSky offers `localhost`. It loads its own files and nothing from other
@@ -894,7 +895,9 @@ blocks of their own (`site.js`). AI Chat shows it under the answer
 - Publish: to Hyper with a title, as PeerPad asks for one, into a folder
   named by it in the drive `ai-chat-sites`, or to IPFS, through PeerPad's
   `share.js`, the same PUT to the hyper:// and ipfs:// handlers PeerPad and
-  the Hyperdrive app use. Nothing is published without a click.
+  the Hyperdrive app use. The link is the folder, which opens its
+  `index.html`, or the first page when it has another name (`siteLink`).
+  Nothing is published without a click.
 
 A site is at most 20 files and 512 KB, with plain paths inside it of a few
 kinds of text. It is read from the answer each time, so a chat kept and
