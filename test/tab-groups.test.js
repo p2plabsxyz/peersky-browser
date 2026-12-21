@@ -201,7 +201,7 @@ describe('a tab group colour', function () {
   })
 
   it('can be any colour from the group editor', function () {
-    const dialog = tabBar.slice(tabBar.indexOf('  showGroupEditDialog (groupId) {'), tabBar.indexOf('  // Show context menu for a group header'))
+    const dialog = tabBar.slice(tabBar.indexOf('  showGroupEditDialog (groupId'), tabBar.indexOf('  // Show context menu for a group header'))
     expect(dialog).to.contain('<input type="color" aria-label="Custom color">')
     expect(dialog).to.match(/picker\.addEventListener\('input', \(\) => \{\s+useOwnColor\(picker\.value\.toLowerCase\(\)\)\s+pick\(custom\)/)
   })
@@ -232,5 +232,17 @@ describe('the groups a tab can be added to', function () {
   it('include every stored window when it is not known which are open, and survive nothing stored', function () {
     expect(run(stored, [], null)).to.deep.equal(['b:Work:#abcdef', 'a:Copy:#000000', `c:Gone:${colors.THEME_COLORS[0]}`])
     expect(run(null, [], ['w1'])).to.deep.equal([])
+  })
+})
+
+describe('the group editor', function () {
+  it('treats only a group just made as new, so Cancel never deletes an unnamed one', function () {
+    const dialog = tabBar.slice(tabBar.indexOf('  showGroupEditDialog (groupId'), tabBar.indexOf('  // Show context menu for a group header'))
+    expect(dialog).to.contain('showGroupEditDialog (groupId, isNewGroup = false) {')
+    expect(dialog).to.not.contain('!group.name')
+    const calls = [...tabBar.matchAll(/this\.showGroupEditDialog\(([^)]*)\)/g)].map(m => m[1])
+    expect(calls.filter(args => args.endsWith(', true'))).to.deep.equal(['groupId, true'])
+    const create = tabBar.slice(tabBar.indexOf('  createTabGroup (tabIds'), tabBar.indexOf('    return groupId', tabBar.indexOf('  createTabGroup (tabIds')))
+    expect(create).to.contain('this.showGroupEditDialog(groupId, true)')
   })
 })

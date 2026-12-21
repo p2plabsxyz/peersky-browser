@@ -3082,7 +3082,7 @@ class TabBar extends HTMLElement {
 
     // Show the edit dialog immediately if requested
     if (showEditDialog) {
-      setTimeout(() => this.showGroupEditDialog(groupId), 50)
+      setTimeout(() => this.showGroupEditDialog(groupId, true), 50)
     }
 
     return groupId
@@ -3625,7 +3625,7 @@ class TabBar extends HTMLElement {
   }
 
   // Show dialog to edit group name and color
-  showGroupEditDialog (groupId) {
+  showGroupEditDialog (groupId, isNewGroup = false) {
     const group = this.tabGroups.get(groupId)
     if (!group) return
 
@@ -3650,8 +3650,6 @@ class TabBar extends HTMLElement {
       document.body.appendChild(dialog)
     }
 
-    // Set title based on whether this is a new or existing group
-    const isNewGroup = !group.name
     const dialogTitle = isNewGroup ? 'Create new tab group' : 'Edit group'
     const { THEME_COLORS, isOwnColor, toHex } = globalThis.TabGroupColors
     const ownColor = isOwnColor(group.color) ? group.color : ''
