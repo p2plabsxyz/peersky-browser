@@ -651,6 +651,15 @@ export function setupExtensionIpcHandlers (extensionManager) {
     // them, or, hidden, it would keep the app open on Windows and Linux.
     const historyClients = new Set()
 
+    // The address bar of a browser window, never a tab's page.
+    const fromBrowserWindow = (event) => {
+      try {
+        return event.sender.getType() === 'window' && event.sender.getURL().startsWith('file:')
+      } catch {
+        return false
+      }
+    }
+
     // Only the history that comes with PeerSky: what is typed in the address
     // bar goes to this page.
     const historyExtension = () => Array.from(extensionManager.loadedExtensions.values()).find(ext =>
@@ -727,6 +736,7 @@ export function setupExtensionIpcHandlers (extensionManager) {
     }
 
     ipcMain.handle('history-search', async (event, query) => {
+      if (!fromBrowserWindow(event)) return { success: false, error: 'Forbidden', results: [] }
       try {
         const now = Date.now()
         const recent = (historySearchAttempts.get(event.sender.id) || []).filter(t => now - t < HISTORY_SEARCH_RATE_WINDOW_MS)
@@ -757,6 +767,7 @@ export function setupExtensionIpcHandlers (extensionManager) {
     // The address bar was focused: open the page and read any new visits now,
     // so the first letter typed is answered from memory.
     ipcMain.handle('history-search-warm', async (event) => {
+      if (!fromBrowserWindow(event)) return
       try {
         await lookUpHistory(event.sender, '', { check: true })
       } catch (error) {
