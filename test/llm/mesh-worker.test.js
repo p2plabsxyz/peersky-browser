@@ -401,6 +401,19 @@ describe('the AI mesh worker', function () {
     ])
   })
 
+  it('says a model larger than a separate GPU runs here partly in RAM, when the RAM beside it holds the rest', async function () {
+    const w = await startWorker()
+    await w.start(config(w.dir, { name: 'Gaming PC' }))
+    const { value } = await w.call('modelFiles', 'unsloth/Qwen3-30B-GGUF')
+    // 12 GB on the GPU and 20 GB of RAM: the 14 GB one runs here, the 60 GB
+    // one fits neither here nor in the mesh.
+    expect(value.quants.map((q) => [q.quant, q.fit])).to.deep.equal([
+      ['Q4_K_M', 'good'],
+      ['Q8_0', 'ram'],
+      ['F16', 'too-big']
+    ])
+  })
+
   it('offers a model here the file that lets it read pictures, once, and downloads only that', async function () {
     const w = await startWorker()
     await w.start(config(w.dir))

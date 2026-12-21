@@ -153,6 +153,7 @@ const FITS = {
   good: 'Runs well here',
   ok: 'Runs here',
   tight: 'Tight fit here',
+  ram: 'Runs here, partly in RAM',
   local: 'Fits this computer',
   mesh: 'Needs your mesh',
   'too-big': 'Too big'

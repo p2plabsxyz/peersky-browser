@@ -1653,6 +1653,7 @@ html[data-theme="light"] .archive-hash {
 }
 
 .aim-fit-tight,
+.aim-fit-ram,
 .aim-fit-mesh {
   --fit: #f97316;
 }

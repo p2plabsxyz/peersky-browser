@@ -65,7 +65,14 @@ function stopped (signal) {
 
 // The SDK's llama.cpp engine, by the name the worker knows it by.
 export class LlamaEngine extends EventEmitter {
+  constructor (options = {}) {
+    super()
+    this.options = options
+  }
+
   async capabilities () {
+    // A PC with a separate 12 GB GPU and 20 GB of RAM free beside it.
+    if (this.options.name === 'Gaming PC') return { platform: 'test', memory: { total: 32 * GiB, usable: 12 * GiB, unified: false, ram: 20 * GiB } }
     return { platform: 'test', memory: { total: 16 * GiB, usable: 12 * GiB } }
   }
 }
@@ -380,7 +387,7 @@ export async function createNodeMesh ({ dir, storage, log, ...options }) {
   // An open mesh keeps the process alive, as the SDK's sockets and llama.cpp
   // processes do, until it is closed.
   const open = setInterval(() => {}, 60_000)
-  const engine = new LlamaEngine()
+  const engine = new LlamaEngine(options)
   const hf = {
     async search (query, opts) {
       note('search', query, opts)

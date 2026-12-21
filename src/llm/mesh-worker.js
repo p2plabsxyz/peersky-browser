@@ -296,12 +296,14 @@ async function status () {
 
 // How a model that needs `need` bytes runs, against what this device and
 // the mesh can hold: good with room to spare, ok, tight (it fits, with
-// little left for other apps), mesh (only split across devices) or too-big.
-function fitOf (need, local, mesh) {
+// little left for other apps), ram (the rest in the RAM beside a separate
+// GPU), mesh (only split across devices) or too-big.
+function fitOf (need, local, mesh, ram = 0) {
   const here = local || 0
   if (need <= here * 0.65) return 'good'
   if (need <= here * 0.9) return 'ok'
   if (need <= here) return 'tight'
+  if (need <= here + ram) return 'ram'
   if (need <= (mesh || 0)) return 'mesh'
   return 'too-big'
 }
@@ -370,6 +372,8 @@ async function call (method, args = []) {
       // which Memory to lend can cap.
       const caps = await node.engine.capabilities().catch(() => null)
       const local = caps?.memory?.usable ?? mesh.budget()
+      // Beside a separate GPU, llama.cpp runs what it cannot hold from RAM.
+      const ram = caps?.memory?.unified === false ? caps.memory.ram || 0 : 0
       let pooled = local
       for (const peer of mesh.peers()) if (peer.scope === 'private' && peer.roles?.stage) pooled += peer.memory?.budget || 0
       // The vision projector a download brings along: the model reads
@@ -379,7 +383,7 @@ async function call (method, args = []) {
       return {
         ...files,
         projector: projector ? { bytes: projector.bytes } : null,
-        quants: files.quants.map((q) => ({ ...q, fit: fitOf(fileNeed(q.bytes) + extra, local, pooled) }))
+        quants: files.quants.map((q) => ({ ...q, fit: fitOf(fileNeed(q.bytes) + extra, local, pooled, ram) }))
       }
     }
     case 'recommended': {

@@ -340,11 +340,12 @@ describe('Settings, AI: words and numbers', function () {
     expect(fitLabel('good')).to.equal('Runs well here')
     expect(fitLabel('ok')).to.equal('Runs here')
     expect(fitLabel('tight')).to.equal('Tight fit here')
+    expect(fitLabel('ram')).to.equal('Runs here, partly in RAM')
     expect(fitLabel('local')).to.equal('Fits this computer')
     expect(fitLabel('mesh')).to.equal('Needs your mesh')
     expect(fitLabel('too-big')).to.equal('Too big')
     const css = read('theme/settings.css')
-    for (const [fit, color] of [['good', '#22c55e'], ['ok', '#eab308'], ['tight', '#f97316'], ['mesh', '#f97316'], ['too-big', '#ef4444']]) {
+    for (const [fit, color] of [['good', '#22c55e'], ['ok', '#eab308'], ['tight', '#f97316'], ['ram', '#f97316'], ['mesh', '#f97316'], ['too-big', '#ef4444']]) {
       expect(css, fit).to.match(new RegExp(`\\.aim-fit-${fit}[^{]*\\{\\s*--fit: ${color};`))
     }
     expect(fitLabel(undefined)).to.equal('')
