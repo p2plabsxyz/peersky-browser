@@ -14,6 +14,7 @@ import {
   isPublicHttpUrl, isPublicAddress, webSearch, askedForPlace, placeFits, nominatimRequest, parseNominatim, mapTiles, duckDuckGoMapsUrl, mapsSearch,
   oneAtATime, inTurns, TILES_AT_ONCE, faviconUrl, imageDataUrl, OSM_ATTRIBUTION, OSM_COPYRIGHT_URL, MAX_ICON_BYTES, linksIn, readLink, withPages, MAX_LINKS
 } from '@p2plabs/peer-llm/web'
+import { needsMoreThanPages, questionOf, withLinkedPages, withPageTitles, withSourceStyle } from './web-answer.js'
 
 export const MAX_PAGE_BYTES = 1536 * 1024
 export const MAX_REDIRECTS = 3
@@ -377,15 +378,22 @@ function shownStep (step) {
 // With strict, a reply that names a place is then searched (webNeed).
 // search: false answers without searching, as when no search would help.
 // pages: the text of the links in the question, which AI Chat read first
-// (readLinks): the answer is from them, with no search, and they are its
-// sources. unread: the links that could not be read, for the model to say so.
+// (readLinks): the answer is from them, and they are its sources. A question
+// they can't answer alone is searched for too, by their titles. unread: the
+// links that could not be read, for the model to say so.
 // small: the model that answers is a small one (the SDK's smallModel),
 // which knows too little to say no search would help.
 export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText, signal, date, maxChars, strict = false, files = false, about = '', search = true, small = false, listen = null, pages = null, unread = [] }) {
-  if (Array.isArray(pages) && pages.length) {
-    const sources = pages.map((p) => ({ n: p.n, title: p.title || p.url, url: p.url }))
-    yield { search: { ...shownStep({ step: 'done', queries: [], sources }), searched: false, read: true, reason: null } }
-    yield * answer(withPages(messages, pages, { date, maxChars, unread }))
+  const linked = Array.isArray(pages) ? pages : []
+  const shownPages = (first) => linked.map((p, i) => ({ n: first + i, title: p.title || p.url, url: p.url }))
+  const fromPages = function * () {
+    yield { search: { ...shownStep({ step: 'done', queries: [], sources: shownPages(1) }), searched: false, read: true, reason: null } }
+  }
+  const room = Number.isFinite(maxChars) && maxChars > 0 ? Math.floor(maxChars) : 0
+  const more = linked.length > 0 && search !== false && !files && needsMoreThanPages(questionOf(messages), { date })
+  if (linked.length && !more) {
+    yield * fromPages()
+    yield * answer(withSourceStyle(withPages(messages, linked, { date, maxChars, unread })))
     return
   }
   if (search === false) {
@@ -393,6 +401,41 @@ export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText
     yield * answer(messages)
     return
   }
+  // The pages keep a part of the room, the results the rest.
+  const pageRoom = more ? Math.floor((room || MAX_SOURCE_CHARS) * 0.4) : 0
+  const result = yield * searching({
+    messages: more ? withPageTitles(messages, linked) : messages,
+    chatOnce,
+    fetchText,
+    signal,
+    date,
+    maxChars: room ? room - pageRoom : more ? MAX_SOURCE_CHARS - pageRoom : 0,
+    strict: more ? false : strict,
+    files,
+    about,
+    small,
+    listen
+  })
+  if (more) {
+    if (!result.sources.length) {
+      yield * fromPages()
+      yield * answer(withSourceStyle(withPages(messages, linked, { date, maxChars, unread })))
+      return
+    }
+    const sources = [...result.sources, ...shownPages(result.sources.length + 1)]
+    yield { search: { ...shownStep({ step: 'done', queries: result.queries, sources }), searched: true, read: true, reason: null } }
+    yield * answer(withSourceStyle(withLinkedPages(result.messages, linked, { first: result.sources.length + 1, maxChars: pageRoom, unread })))
+    return
+  }
+  // stale: not searched, though the answer may be out of date without the
+  // web, for AI Chat to say so.
+  yield { search: { ...shownStep({ step: 'done', queries: result.queries, sources: result.sources }), searched: result.searched, reason: result.reason || null, ...(result.stale === true ? { stale: true } : {}) } }
+  yield * answer(result.searched ? withSourceStyle(result.messages) : result.messages)
+}
+
+// The SDK's webSearch, its steps yielded as they come. Resolves with what it
+// found.
+async function * searching ({ messages, chatOnce, fetchText, signal, date, maxChars, strict, files, about, small, listen }) {
   const queue = []
   let wake = null
   let done = false
@@ -408,7 +451,7 @@ export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText
     queue.push(value)
     poke()
   })
-  const room = Number.isFinite(maxChars) && maxChars > 0 ? { maxChars: Math.floor(maxChars) } : {}
+  const room = maxChars > 0 ? { maxChars } : {}
   const run = webSearch({ messages, chat: chatOnce, fetchText, signal, date, strict: strict === true, files: files === true, small: small === true, about: typeof about === 'string' ? about.slice(0, 400) : '', ...room, onStep: (step) => { queue.push({ search: shownStep(step) }); poke() } })
     .then((r) => { result = r }, (err) => { failure = err })
     .finally(() => { done = true; poke() })
@@ -422,10 +465,7 @@ export async function * searchAndAnswer ({ messages, chatOnce, answer, fetchText
   }
   await run
   if (failure) throw failure
-  // stale: not searched, though the answer may be out of date without the
-  // web, for AI Chat to say so.
-  yield { search: { ...shownStep({ step: 'done', queries: result.queries, sources: result.sources }), searched: result.searched, reason: result.reason || null, ...(result.stale === true ? { stale: true } : {}) } }
-  yield * answer(result.messages)
+  return result
 }
 
 // --- Links in a question ---

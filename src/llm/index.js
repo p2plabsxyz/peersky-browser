@@ -874,7 +874,8 @@ ipcMain.handle('llm-search-stream', async (event, args) => {
   if (!isAiChat(event)) return Promise.reject(new Error(NOT_ALLOWED))
   if (!(await mayUseLLM(event))) return Promise.reject(new Error(NOT_ALLOWED))
   // The pages of the links in the question, which AI Chat read first
-  // (llm-read-links): answered from them, with no search and no docs.
+  // (llm-read-links): answered from them with no docs, and searched too
+  // only for what they cannot say (search.js searchAndAnswer).
   const linked = args?.pages ? (await webSearchFor()).cleanPages(args.pages, args.unread) : { pages: [], unread: [] }
   if (args && typeof args === 'object') {
     const { pages, unread, ...rest } = args

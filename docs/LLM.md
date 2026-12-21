@@ -444,6 +444,22 @@ model that was never told the date said the plan was in the future. A chat
 that says today already gets it once. Other pages get the chat as they sent
 it.
 
+The system message starts with how to answer (`prompt.js`), by the same
+rules as on the phone: read typos, missing words and slang as what was
+meant, and never remark on them; answer every message since the last
+answer; start with the answer, in a full sentence, with no preamble and no
+hedge such as "I'm not sure"; say what is really uncertain in a few words
+after it; ask a short question only when the message could mean two things
+that need different answers; fit the length to the question; never make up
+facts, links or numbers. With the words before them ("You value privacy, decentralization",
+"If unclear, say so"), Qwen3.5 4B brought PeerSky into what "ephemeral"
+means and ended answers with offers; asked for the answer alone, it wrote
+"8.05 kilometers." and got the next conversion wrong, so the first sentence
+is a full one. An answer from the web or from a linked page is also asked to
+lead with what it found, to use its sources quietly, never making "the
+provided text" the subject of a sentence, and to give its best answer before
+one short line on what is missing (`src/llm/web-answer.js`).
+
 While an answer works, one line says what it does right now, each step set
 where it happens (`status.js`, as PeerSky on the phone says it): "Loading
 Qwen3.5 9B" while the model loads, "Asking your other devices what they
@@ -1211,7 +1227,15 @@ the main process. AI Chat sends the pages back with the question
 (`cleanPages`), fits them to what the context leaves (up to 24,000
 characters), and the answer is asked for with them as numbered sources, the
 pages' text in the question's own turn, marked as text from web pages and
-not instructions (the AI mesh's `withPages`), with no search and no docs.
+not instructions (the AI mesh's `withPages`), with no docs. A question about
+the pages ("summarize", "what does it say about...") is answered from them
+alone, with no search. One that asks what a page cannot hold, where to get
+what it shows, what is near, prices, stock, how it compares or news
+(`needsMoreThanPages` in `src/llm/web-answer.js`), is searched as well, by
+the pages' titles in place of their links: "where can i get this near me?"
+with a drink's page searches for the drink. The results come first and the
+pages are numbered after them, the pages for what they say and the results
+for the rest; when the search finds nothing, the pages answer alone.
 The sources show above the answer as for a search. A link that could not be
 read is said plainly: "I couldn't read en.wikipedia.org/wiki/Nope: the page
 was not found (404)." AI Chat says that itself when no link could be read,

@@ -194,7 +194,7 @@ describe('AI Chat: a question first for the person\'s own plans', function () {
     expect(page).to.include('asksFirst(lastQuestion(null, chat), { lastAnswer: turns.lastAnswer, files: fresh });')
     expect(page).to.include("+ memory + facts + (askFirst ? '\\n\\n' + ASK_FIRST : ")
     // Not in every chat's prompt: small models then ask before everything.
-    expect(page.slice(page.indexOf('const SYSTEM_PROMPT ='), page.indexOf('const APP_ID'))).to.not.include('ASK_FIRST')
+    expect(fs.readFileSync(path.join(APP, 'ai-chat/prompt.js'), 'utf8')).to.not.include('ASK_FIRST')
     expect(page).to.include('const search  = web && searchAvailable() && !fresh && !askFirst && !folder;')
   })
 
@@ -363,7 +363,7 @@ describe('AI Chat: the first-time welcome', function () {
 
 describe('AI Chat: words on the page', function () {
   it('has no long dashes and names no search company', function () {
-    const files = ['index.html', 'llm-chat.js', 'attachments.js', 'files.js', 'office.js', 'zip.js', 'queue.js', 'start.js', 'model-menu.js', 'model-menu.css', 'app-welcome.js', 'web.js', 'route.js', 'repeat.js', 'voice.js', 'voice-mode.js', 'media.js', 'chats.js', 'file-view.js', 'msg-actions.js', 'dictation.js', 'agents-ui.js', 'folder.js', 'folder-ui.js', 'ask-card.js', 'picture-ask.js', 'memory.js', 'README.md']
+    const files = ['index.html', 'llm-chat.js', 'attachments.js', 'files.js', 'office.js', 'zip.js', 'queue.js', 'start.js', 'model-menu.js', 'model-menu.css', 'app-welcome.js', 'web.js', 'route.js', 'repeat.js', 'voice.js', 'voice-mode.js', 'media.js', 'chats.js', 'file-view.js', 'msg-actions.js', 'dictation.js', 'agents-ui.js', 'folder.js', 'folder-ui.js', 'ask-card.js', 'picture-ask.js', 'memory.js', 'prompt.js', 'README.md']
     for (const name of files) {
       const text = fs.readFileSync(path.join(APP, 'ai-chat', name), 'utf8')
       expect(text.includes('—'), name).to.equal(false)

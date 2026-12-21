@@ -5,6 +5,7 @@
 import { expect } from 'chai'
 import { EventEmitter } from 'events'
 import esmock from 'esmock'
+import { SOURCE_STYLE, needsMoreThanPages, withLinkedPages, withPageTitles, withSourceStyle, withoutLinks } from '../../src/llm/web-answer.js'
 
 const PUBLIC = { address: '93.184.215.14', family: 4 }
 
@@ -996,5 +997,120 @@ describe('AI Chat links: reading the pages a question links to', function () {
     expect(user).to.match(/^Text of the linked page:\n\n\[1\] A\nhttps:\/\/example\.com\/a\nPeers talk directly\./)
     expect(user.endsWith('Message: summarize https://example.com/a')).to.equal(true)
     expect(asked[0][0].role).to.equal('system')
+    // The answer leads with what the page says, never with "the provided text".
+    expect(asked[0][0].content.endsWith(SOURCE_STYLE)).to.equal(true)
+  })
+
+  // "where can i get ghis near me? <a drink's page>": the page names the
+  // drink, not the shops. The web is searched for it by the page's title,
+  // and the answer has both, the page numbered after the results.
+  it('searches the web too for what the pages cannot say, by their titles', async function () {
+    const { searchAndAnswer } = await load()
+    const ddg = '<div class="result results_links web-result "><h2 class="result__title"><a rel="nofollow" class="result__a" href="https://shop.example.com/stores">Find Fizzy Mate in a store</a></h2><a class="result__snippet" href="https://shop.example.com/stores">Sold at Corner Market.</a></div>'
+    const searched = []
+    const fetchText = async (url, opts) => {
+      if (url.includes('duckduckgo')) {
+        searched.push(decodeURIComponent(String(opts?.body || '').replace(/\+/g, ' ')))
+        return { status: 200, url, type: 'text/html', text: ddg }
+      }
+      return { status: 200, url, type: 'text/plain', text: 'Fizzy Mate is sold at Corner Market on Main Street.' }
+    }
+    const asked = []
+    const queries = []
+    const answer = async function * (messages) { asked.push(messages); yield { content: 'At Corner Market [1].' } }
+    const pages = [{ n: 1, url: 'https://drink.example.com/products/fizzy-mate', title: 'Fizzy Mate Lime', text: 'A sparkling yerba mate drink. 12 cans for $39.' }]
+    const values = []
+    for await (const v of searchAndAnswer({
+      messages: [{ role: 'system', content: 'rules' }, { role: 'user', content: 'where can i get ghis near me? https://drink.example.com/products/fizzy-mate' }],
+      chatOnce: async (messages) => { queries.push(messages.at(-1).content); return 'Fizzy Mate Lime store' },
+      answer,
+      fetchText,
+      pages,
+      unread: [],
+      maxChars: 6000,
+      date: new Date('2026-12-20')
+    })) values.push(v)
+    // The query step saw the page's title, not its link.
+    expect(queries[0]).to.include('where can i get ghis near me? (Fizzy Mate Lime)')
+    expect(queries[0]).to.not.include('https://drink.example.com')
+    expect(searched.join('\n')).to.include('Fizzy Mate Lime store')
+    const done = values.find((v) => v.search?.step === 'done').search
+    expect(done).to.deep.include({ searched: true, read: true, reason: null })
+    expect(done.sources).to.deep.equal([
+      { n: 1, title: 'Find Fizzy Mate in a store', url: 'https://shop.example.com/stores' },
+      { n: 2, title: 'Fizzy Mate Lime', url: 'https://drink.example.com/products/fizzy-mate' }
+    ])
+    expect(values.at(-1)).to.deep.equal({ content: 'At Corner Market [1].' })
+    const [system, user] = [asked[0][0].content, asked[0].at(-1).content]
+    expect(user).to.match(/^Text of the linked page:\n\n\[2\] Fizzy Mate Lime\nhttps:\/\/drink\.example\.com\/products\/fizzy-mate\nA sparkling yerba mate drink\./)
+    expect(user).to.include('Web search results:\n\n[1] Find Fizzy Mate in a store')
+    // What the pages say stays out of the system message.
+    expect(system).to.not.include('sparkling')
+    expect(system).to.not.include('Corner Market')
+    expect(system).to.include('numbered after the results: what they mean by "this" or "it"')
+    expect(system.endsWith(SOURCE_STYLE)).to.equal(true)
+  })
+
+  it('answers from the pages alone when the search finds nothing, or the question is about them', async function () {
+    const { searchAndAnswer } = await load()
+    const pages = [{ n: 1, url: 'https://drink.example.com/p', title: 'Fizzy Mate Lime', text: 'A sparkling yerba mate drink.' }]
+    const run = async (content, fetchText) => {
+      const values = []
+      const asked = []
+      for await (const v of searchAndAnswer({ messages: [{ role: 'user', content }], chatOnce: async () => 'fizzy mate', answer: async function * (m) { asked.push(m); yield { content: 'ok' } }, fetchText, pages, unread: [], maxChars: 6000 })) values.push(v)
+      return { done: values.find((v) => v.search?.step === 'done').search, user: asked[0].at(-1).content }
+    }
+    const empty = async (url) => ({ status: 200, url, type: 'text/html', text: '' })
+    const none = await run('where can I buy this? https://drink.example.com/p', empty)
+    expect(none.done).to.deep.equal({ step: 'done', queries: [], sources: [{ n: 1, title: 'Fizzy Mate Lime', url: 'https://drink.example.com/p' }], searched: false, read: true, reason: null })
+    expect(none.user).to.match(/^Text of the linked page:/)
+    const about = await run('summarize this https://drink.example.com/p', () => { throw new Error('no search expected') })
+    expect(about.done.read).to.equal(true)
+    expect(about.done.searched).to.equal(false)
+  })
+})
+
+describe('AI Chat links: when the pages are not enough', function () {
+  it('searches for where to get it, what is near, prices, stock and comparisons', function () {
+    for (const q of [
+      'where can i get ghis near me? https://drink.example.com/p',
+      'where can I buy this https://shop.example.com/x',
+      'is there a cheaper one? https://shop.example.com/x',
+      'any alternatives to this https://example.com/app',
+      'how does this compare to the old model https://example.com/x',
+      'is this in stock anywhere https://example.com/x',
+      'what does this cost elsewhere https://example.com/x',
+      'is this place open now https://example.com/cafe'
+    ]) expect(needsMoreThanPages(q), q).to.equal(true)
+  })
+
+  it('answers a question about the pages themselves from them', function () {
+    for (const q of [
+      'summarize https://example.com/a',
+      'what is this page about https://example.com/a',
+      'translate this to French https://example.com/a',
+      'explain the main idea of https://example.com/a',
+      'https://example.com/a',
+      'build an app that tracks these addresses https://example.com/donate'
+    ]) expect(needsMoreThanPages(q), q).to.equal(false)
+  })
+
+  it('names the links of a question by their pages, for the search', function () {
+    const chat = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello!' }, { role: 'user', content: 'where to buy ghis https://example.com/p?x=1 and www.example.org/q' }]
+    expect(withPageTitles(chat, [{ title: 'Fizzy Mate' }, { title: 'Corner Market' }]).at(-1).content).to.equal('where to buy ghis and (Fizzy Mate; Corner Market)')
+    expect(withPageTitles(chat, []).at(-1).content).to.equal('where to buy ghis and')
+    expect(withPageTitles(chat, [{ title: 'x' }]).slice(0, 2)).to.deep.equal(chat.slice(0, 2))
+    expect(withoutLinks('see https://a.example.com/x github.com/a/b and www.b.example')).to.equal('see and')
+  })
+
+  it('says to lead with the answer and use sources quietly, after the search\'s own rules', function () {
+    expect(SOURCE_STYLE).to.match(/^Lead with what you found/)
+    expect(SOURCE_STYLE).to.include('never make the results, the page or "the provided text" the subject of a sentence')
+    expect(SOURCE_STYLE).to.include('ask for their city or area in one short line at the end')
+    expect(withSourceStyle([{ role: 'system', content: 'a' }, { role: 'user', content: 'q' }])).to.deep.equal([{ role: 'system', content: 'a\n\n' + SOURCE_STYLE }, { role: 'user', content: 'q' }])
+    expect(withSourceStyle([{ role: 'user', content: 'q' }])[0]).to.deep.equal({ role: 'system', content: SOURCE_STYLE })
+    const pages = withLinkedPages([{ role: 'user', content: [{ type: 'text', text: 'q' }] }], [{ url: 'https://example.com/a', title: 'A', text: 'x' }], { first: 4, unread: [{ url: 'https://example.com/b', why: 'not-found' }] })
+    expect(pages[1].content[0].text).to.match(/^Text of the linked page:\n\n\[4\] A\nhttps:\/\/example\.com\/a\nx\n\nCould not be read:\nhttps:\/\/example\.com\/b \(the page was not found\)\n\n$/)
+    expect(pages[0].content).to.include('Some links could not be read')
   })
 })
