@@ -297,6 +297,8 @@ function createFallbackAPI (ipc) {
       clearP2PCache: () => ipc.invoke('settings-clear-p2p-cache'),
       deletePrivateUploads: () => ipc.invoke('settings-delete-private-uploads'),
       deleteUpload: (url) => ipc.invoke('settings-delete-upload', url),
+      getKeptFolders: () => ipc.invoke('settings-kept-folders'),
+      removeKeptFolder: (folder) => ipc.invoke('settings-remove-kept-folder', folder),
       uploadWallpaper: (filePath) => ipc.invoke('settings-upload-wallpaper', filePath),
       getArchiveData: () => ipc.invoke('settings-get-archive-data'),
       exportArchive: (jsonContent) => ipc.invoke('settings-export-archive', jsonContent),
@@ -556,7 +558,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   clearP2PCacheBtn?.addEventListener('click', async () => {
     const sure = await askFirst({
       title: 'Clear downloaded P2P cache?',
-      text: 'This removes Hyper and IPFS data downloaded from other peers. Your own drives and uploads, PeerChat rooms and message history are kept.',
+      text: 'This removes Hyper and IPFS data downloaded from other peers. Your own drives and uploads, folders kept offline, PeerChat rooms and message history are kept.',
       yes: 'Clear'
     })
     if (!sure) return
@@ -1300,6 +1302,7 @@ function updateSectionUI (sectionName) {
   if (sectionName === 'p2p-data') {
     loadArchiveData()
     loadP2PStorage()
+    loadKeptFolders()
 
     // Attach export button handler
     const exportBtn = document.getElementById('export-archive-btn')
@@ -1394,7 +1397,62 @@ async function runP2PDataAction (button, busyText, action, failure) {
     button.disabled = false
     button.textContent = label
     loadP2PStorage()
+    loadKeptFolders()
   }
+}
+
+// The hyper:// folders kept on this computer, with their size and a Remove.
+const KEPT_FOLDER_STATUS = { available: 'Available offline', downloading: 'Downloading for offline use', waiting: 'Waiting for its drive' }
+let keptFoldersRequest = 0
+let keptFoldersTimer = null
+async function loadKeptFolders () {
+  const list = document.getElementById('kept-folders')
+  if (!list || !settingsAPI?.settings?.getKeptFolders) return
+  const request = ++keptFoldersRequest
+  clearTimeout(keptFoldersTimer)
+  let folders
+  try {
+    folders = (await settingsAPI.settings.getKeptFolders())?.folders || []
+  } catch (error) {
+    console.error('Failed to read offline folders:', error)
+    folders = null
+  }
+  if (request !== keptFoldersRequest) return
+  const make = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text })
+  if (!folders?.length) {
+    list.replaceChildren(make('li', 'p2p-storage-about', folders ? 'No folders are kept offline.' : 'Unable to read offline folders.'))
+    return
+  }
+  // Read again while one downloads, so its size and status follow it.
+  if (folders.some((folder) => folder.status === 'downloading') && document.getElementById('p2p-data-section')?.classList.contains('active')) {
+    keptFoldersTimer = setTimeout(loadKeptFolders, 3000)
+  }
+  list.replaceChildren(...folders.map((folder) => {
+    const row = make('li', 'p2p-storage-part kept-folder')
+    const text = make('div', 'kept-folder-text')
+    text.append(make('div', 'p2p-storage-name', folder.name || folder.url))
+    const size = Number.isFinite(folder.byteLength) ? formatStorageSize(folder.byteLength) : ''
+    text.append(make('div', 'p2p-storage-about', [KEPT_FOLDER_STATUS[folder.status], size].filter(Boolean).join(' - ')))
+    text.append(make('div', 'p2p-storage-about archive-hash', folder.url))
+    const remove = make('button', 'btn btn-secondary', 'Remove')
+    remove.type = 'button'
+    remove.setAttribute('aria-label', `Remove ${folder.name || 'this folder'}`)
+    remove.addEventListener('click', async () => {
+      const sure = await askFirst({
+        title: 'Remove offline copy?',
+        text: `${folder.name || 'This folder'} stays available from peers, but its downloaded files are removed from this computer, and any songs PeerTunes took from it leave PeerTunes.`,
+        yes: 'Remove'
+      })
+      if (!sure) return
+      await runP2PDataAction(remove, 'Removing...', async () => {
+        const result = await settingsAPI.settings.removeKeptFolder({ driveKey: folder.driveKey, path: folder.path })
+        if (!result?.ok) throw new Error(result?.error || 'Unknown error')
+        showSettingsSavedMessage('Offline copy removed')
+      }, 'Unable to update the offline folder')
+    })
+    row.append(text, remove)
+    return row
+  }))
 }
 
 function formatStorageSize (bytes) {

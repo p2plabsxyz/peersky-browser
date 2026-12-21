@@ -1020,6 +1020,17 @@ html[data-peersky-ai="off"] #stat-display-section .stat-ai {
   flex: 1;
   margin: 0;
 }
+.kept-folder {
+  align-items: center;
+}
+.kept-folder-text {
+  min-width: 0;
+}
+.kept-folder-text .archive-hash {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* The lists of what was published, in the same section */
 .archive-filter-bar {

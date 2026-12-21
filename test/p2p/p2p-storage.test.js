@@ -35,6 +35,7 @@ function makeProfile (profile) {
   write(path.join(profile, 'peersky-chat-rooms.json'), 900)
   write(path.join(profile, 'privateHyperdrives.json'), 300)
   write(path.join(profile, 'private-drive-key.json'), 100)
+  write(path.join(profile, 'kept-folders.json'), 100)
   // The browser's own data, which is not P2P data.
   write(path.join(profile, 'Cache', 'Cache_Data', 'data_1'), 512 * 1024)
   write(path.join(profile, 'settings.json'), 400)
@@ -313,6 +314,8 @@ describe('Reset P2P data, and the space read after it', function () {
     expect(existsSync(path.join(profile, 'hyper', 'db'))).to.equal(false)
     expect(existsSync(path.join(profile, 'ipfs', 'blocks'))).to.equal(false)
     expect(existsSync(path.join(profile, 'peersky-chat-rooms.json'))).to.equal(false)
+    // The folders kept offline went with the public store that held them.
+    expect(existsSync(path.join(profile, 'kept-folders.json'))).to.equal(false)
 
     const after = await handlers.get('settings-get-p2p-storage')(fromSettings)
     expect(after.parts.hyper).to.be.below(64 * 1024)
@@ -380,8 +383,8 @@ describe('Reset P2P data, and the space read after it', function () {
     expect(main.indexOf("['p2p app registry', p2pAppRegistry.init()]")).to.be.greaterThan(reset)
   })
 
-  it('clears the cache and deletes uploads for Settings alone', async function () {
-    const channels = ['settings-clear-p2p-cache', 'settings-delete-private-uploads', 'settings-delete-upload']
+  it('clears the cache, deletes uploads and lists offline folders for Settings alone', async function () {
+    const channels = ['settings-clear-p2p-cache', 'settings-delete-private-uploads', 'settings-delete-upload', 'settings-kept-folders', 'settings-remove-kept-folder']
     for (const channel of channels) {
       for (const url of ['peersky://p2p/hyperdrive/', 'peersky://home/', 'hyper://settings/', 'https://example.com/', undefined]) {
         let error = null

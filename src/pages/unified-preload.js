@@ -847,6 +847,8 @@ function createSettingsAPI (pageContext) {
       clearP2PCache: () => ipcRenderer.invoke('settings-clear-p2p-cache'),
       deletePrivateUploads: () => ipcRenderer.invoke('settings-delete-private-uploads'),
       deleteUpload: (url) => ipcRenderer.invoke('settings-delete-upload', url),
+      getKeptFolders: () => ipcRenderer.invoke('settings-kept-folders'),
+      removeKeptFolder: (folder) => ipcRenderer.invoke('settings-remove-kept-folder', folder),
       uploadWallpaper: (fileData) => {
         if (!fileData || !fileData.name || !fileData.content) {
           throw new Error('File data must include name and content')
@@ -1407,6 +1409,7 @@ try {
     // as it does in PeerSky on a phone. The main process answers it alone.
     if (pagePath === '/peertunes' || pagePath.startsWith('/peertunes/')) {
       contextBridge.exposeInMainWorld('peerskyKeepOffline', (url) => ipcRenderer.invoke('peertunes-keep-folder', url))
+      contextBridge.exposeInMainWorld('peerskyKeptFolders', (urls) => ipcRenderer.invoke('peertunes-kept-folders', urls))
       contextBridge.exposeInMainWorld('peerskyKeepSongs', (urls) => ipcRenderer.invoke('peertunes-keep-songs', urls))
     }
 

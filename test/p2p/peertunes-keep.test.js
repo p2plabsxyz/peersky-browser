@@ -65,30 +65,6 @@ describe('PeerTunes Keep On This Device', function () {
       streams = null
     }
 
-    it('keeps every song of the folder imported, and nothing beside it', async function () {
-      const opened = []
-      const keeper = createPeerTunesKeeper({ openDrive: async (host) => { opened.push(host); return reader } })
-      const folder = `hyper://${key}/just%20again/`
-      expect(await keeper.keepFolder(folder)).to.deep.equal({ ok: true, status: 'downloading' })
-      // Asked again while it downloads: the one download goes on.
-      expect(await keeper.keepFolder(folder)).to.deep.equal({ ok: true, status: 'downloading' })
-      expect(opened).to.deep.equal([key])
-      await until(() => keeper.downloading === 0)
-
-      disconnect()
-      await until(() => reader.core.peers.length === 0)
-      expect(await reader.has('/just again/01 Tone.mp3')).to.equal(true)
-      expect(await reader.has('/just again/disc 2/02 Tone.mp3')).to.equal(true)
-      const songs = [
-        `hyper://${key}/just%20again/01%20Tone.mp3`,
-        `hyper://${key}/just%20again/disc%202/02%20Tone.mp3`,
-        `hyper://${key}/other/03%20Tone.mp3`
-      ]
-      // With the sharer gone, the kept songs are here and the other one waits.
-      expect(await keeper.keepSongs(songs)).to.deep.equal({ ok: true, saved: songs.slice(0, 2), saving: [], waiting: songs.slice(2) })
-      expect(await (await reader.get('/just again/01 Tone.mp3')).equals(SONG)).to.equal(true)
-    })
-
     it('fetches the songs of a kept playlist one by one until each is all here', async function () {
       const keeper = createPeerTunesKeeper({ openDrive: async () => reader })
       const song = `hyper://${key}/other/03%20Tone.mp3`
@@ -132,26 +108,24 @@ describe('PeerTunes Keep On This Device', function () {
   })
 
   describe('what it takes', function () {
-    it('keeps a folder of a hyper:// drive and nothing else', async function () {
+    it('asks about songs of a hyper:// drive and nothing else', async function () {
       const opened = []
       const keeper = createPeerTunesKeeper({ openDrive: async (host) => { opened.push(host); return null } })
-      for (const url of [
-        'https://example.com/music/',
-        'hyper://localhost/music/',
-        'hyper://abc/a%2Fb/',
-        'hyper://abc/bad%E0%A4%A/',
-        `hyper://abc/${'a'.repeat(5000)}/`,
+      const none = { ok: true, saved: [], saving: [], waiting: [] }
+      expect(await keeper.keepSongs([
+        'https://example.com/music/a.mp3',
+        'hyper://localhost/music/a.mp3',
+        'hyper://abc/a%2Fb.mp3',
+        'hyper://abc/bad%E0%A4%A.mp3',
+        `hyper://abc/${'a'.repeat(5000)}.mp3`,
         undefined,
-        { url: 'hyper://abc/' }
-      ]) {
-        expect(await keeper.keepFolder(url), String(url).slice(0, 40)).to.deep.equal({ ok: false })
-      }
+        { url: 'hyper://abc/a.mp3' }
+      ])).to.deep.equal(none)
       expect(opened).to.deep.equal([])
-      // A drive that cannot be opened is not kept.
-      expect(await keeper.keepFolder('hyper://abc/music/')).to.deep.equal({ ok: false })
+      // A drive that cannot be opened has no song in any list.
+      expect(await keeper.keepSongs(['hyper://abc/music/a.mp3'])).to.deep.equal(none)
       const broken = createPeerTunesKeeper({ openDrive: () => { throw new Error('no such drive') } })
-      expect(await broken.keepFolder('hyper://abc/music/')).to.deep.equal({ ok: false })
-      expect(await broken.keepSongs(['hyper://abc/music/a.mp3'])).to.deep.equal({ ok: true, saved: [], saving: [], waiting: [] })
+      expect(await broken.keepSongs(['hyper://abc/music/a.mp3'])).to.deep.equal(none)
     })
 
     it('asks about songs alone, as many as a call may and from as many drives', async function () {
@@ -181,14 +155,17 @@ describe('PeerTunes Keep On This Device', function () {
       handlers = new Map()
       asked = []
       const { setupPeerTunesKeepIpc } = await esmock.strict('../../src/protocols/peertunes-keep-ipc.js', {
-        '../../src/protocols/hyper-handler.js': { openDriveToKeep: async () => null }
+        '../../src/protocols/hyper-handler.js': { openDriveToKeep: async () => null, keptFolders: {} }
       }, {
         electron: { ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) } }
       })
       setupPeerTunesKeepIpc({
         keeper: {
-          keepFolder: async (url) => { asked.push(['folder', url]); return { ok: true, status: 'downloading' } },
           keepSongs: async (urls) => { asked.push(['songs', urls]); return { ok: true, saved: [], saving: [], waiting: [] } }
+        },
+        folders: {
+          keep: async (url) => { asked.push(['folder', url]); return { ok: true, status: 'downloading' } },
+          state: async (urls) => { asked.push(['state', urls]); return { ok: true, kept: urls, removed: [] } }
         }
       })
     })
@@ -198,25 +175,27 @@ describe('PeerTunes Keep On This Device', function () {
     it('answers PeerTunes alone', async function () {
       const folder = 'hyper://abc/music/'
       expect(await handlers.get('peertunes-keep-folder')(from('peersky://p2p/peertunes/'), folder)).to.deep.equal({ ok: true, status: 'downloading' })
+      expect(await handlers.get('peertunes-kept-folders')(from('peersky://p2p/peertunes/'), [folder])).to.deep.equal({ ok: true, kept: [folder], removed: [] })
       expect(await handlers.get('peertunes-keep-songs')(from('peersky://p2p/peertunes/index.html'), [`${folder}a.mp3`])).to.have.property('ok', true)
       for (const page of ['peersky://p2p/hyperdrive/', 'peersky://p2p/peertunesx/', 'https://example.com/peertunes/', 'hyper://abc/peertunes/', undefined]) {
-        for (const channel of ['peertunes-keep-folder', 'peertunes-keep-songs']) {
+        for (const channel of ['peertunes-keep-folder', 'peertunes-kept-folders', 'peertunes-keep-songs']) {
           let error = null
           await Promise.resolve().then(() => handlers.get(channel)(from(page), folder)).catch((caught) => { error = caught })
           expect(error?.message, `${channel} from ${page}`).to.equal('Forbidden')
         }
       }
-      expect(asked).to.deep.equal([['folder', folder], ['songs', [`${folder}a.mp3`]]])
+      expect(asked).to.deep.equal([['folder', folder], ['state', [folder]], ['songs', [`${folder}a.mp3`]]])
     })
 
     it('is given to PeerTunes alone, and set up as PeerSky starts', async function () {
       const preload = await readFile(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
       const p2p = preload.slice(preload.indexOf('} else if (isP2PPage) {'), preload.indexOf('} else if (isInternal || isP2P) {'))
-      expect(p2p).to.match(/if \(pagePath === '\/peertunes' \|\| pagePath\.startsWith\('\/peertunes\/'\)\) \{\n\s+contextBridge\.exposeInMainWorld\('peerskyKeepOffline', \(url\) => ipcRenderer\.invoke\('peertunes-keep-folder', url\)\)\n\s+contextBridge\.exposeInMainWorld\('peerskyKeepSongs', \(urls\) => ipcRenderer\.invoke\('peertunes-keep-songs', urls\)\)\n\s+\}/)
+      expect(p2p).to.match(/if \(pagePath === '\/peertunes' \|\| pagePath\.startsWith\('\/peertunes\/'\)\) \{\n\s+contextBridge\.exposeInMainWorld\('peerskyKeepOffline', \(url\) => ipcRenderer\.invoke\('peertunes-keep-folder', url\)\)\n\s+contextBridge\.exposeInMainWorld\('peerskyKeptFolders', \(urls\) => ipcRenderer\.invoke\('peertunes-kept-folders', urls\)\)\n\s+contextBridge\.exposeInMainWorld\('peerskyKeepSongs', \(urls\) => ipcRenderer\.invoke\('peertunes-keep-songs', urls\)\)\n\s+\}/)
       expect(preload.split('peertunes-keep-').length - 1).to.equal(2)
-      // No host on this computer answers which folders it keeps, so PeerTunes
-      // never forgets a playlist by itself here.
-      expect(preload).to.not.include('peerskyKeptFolders')
+      // Which folders are kept here, for PeerTunes alone: it adds a hyper://
+      // folder it imports to them, as on a phone.
+      expect(preload.split('peerskyKeptFolders').length - 1).to.equal(1)
+      expect(preload.split('peertunes-kept-folders').length - 1).to.equal(1)
       const main = await readFile(new URL('../../src/main.js', import.meta.url), 'utf8')
       expect(main).to.match(/\n {2}setupPeerTunesKeepIpc\(\)\n/)
     })

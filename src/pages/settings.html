@@ -982,7 +982,7 @@
           <div class="setting-row tall-row">
             <div class="setting-label">
               <div style="font-weight: 500;">Clear P2P cache</div>
-              <div class="p2p-storage-about">Frees the space of data downloaded from other people. Your own files and PeerChat stay.</div>
+              <div class="p2p-storage-about">Frees the space of data downloaded from other people. Your own files, folders kept offline and PeerChat stay.</div>
             </div>
             <div class="setting-control">
               <button type="button" id="clear-p2p-cache" class="btn btn-secondary">Clear</button>
@@ -1005,6 +1005,21 @@
             <div class="setting-control">
               <button type="button" id="reset-p2p" class="btn btn-warning">Reset P2P Data</button>
             </div>
+          </div>
+        </section>
+
+        <!-- hyper:// folders PeerTunes added, kept here as the phone keeps them -->
+        <section class="settings-section p2p-storage">
+          <div class="setting-row">
+            <div class="setting-label">
+              <div style="font-weight: 500;">Offline Hyper folders</div>
+              <div class="p2p-storage-about">Folders from other people's drives that PeerTunes keeps on this computer, so they play without a connection.</div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <ul id="kept-folders" class="p2p-storage-parts" aria-live="polite">
+              <li class="p2p-storage-about">No folders are kept offline.</li>
+            </ul>
           </div>
         </section>
 

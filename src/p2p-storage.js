@@ -28,7 +28,8 @@ export const P2P_STORAGE_PARTS = [
       'peersky-network-keys.json',
       'device-sync.json',
       'bt-state.json',
-      'peersky-ports.json'
+      'peersky-ports.json',
+      'kept-folders.json'
     ]
   }
 ]

@@ -38,6 +38,7 @@ import { deviceSyncSnapshot, startDesktopDeviceSync } from './desktop-device-syn
 import { listOwnPrivateDrives, listOwnPrivateFiles } from './own-private-files.js'
 import { driveFolderOf, hasViewer, hyperFileUrl, knownDriveName, listDriveFiles, listError, listFailure, viewerRedirect } from './hyperdrive-views.js'
 import { clearDownloadedCores, deleteDrivePath, reclaimStoreSpace } from './hyper-space.js'
+import { createKeptFolders } from './kept-folders.js'
 
 import { _suspendHyper, _hyperPublishFile, _hyperFetchToFile } from '../backup/hyper-backup.js'
 import { noteTook } from '../backup/link-progress.js'
@@ -310,6 +311,7 @@ export async function warmupHyper () {
   if (isSuspended) return
   if (!savedSdkOptions && sdk == null) return
   await initializeHyperSDK()
+  keptFolders.resumeAll().catch(() => {})
   // A profile with private files meets its other devices as soon as it is up,
   // so a phone's new private files arrive without anything being opened here.
   // A key locked with safe storage that will not open (sealed-file.js) is
@@ -719,6 +721,7 @@ export async function resumeHyper ({ privateStore = true } = {}) {
   log.info('Re-initializing Hyper SDK after backup...')
   await initializeHyperSDK()
   if (privateStore) await initializePrivateHyperSDK()
+  keptFolders.resumeAll().catch(() => {})
 }
 
 // Publish a file into a fresh writable Hyperdrive and return its shareable
@@ -1356,21 +1359,28 @@ function reclaimSpaceOf (store) {
   return null
 }
 
-/**
- * Settings, P2P data, Clear P2P cache: what the public store holds of other
- * people's drives goes, with both stores closed, as a backup closes them.
- * Drives this computer writes and PeerChat's logs stay.
- * @returns {Promise<{ removed: number, kept: number, failed: number }>}
- */
+/** Folders of other people's drives that PeerTunes keeps on this computer. */
+export const keptFolders = createKeptFolders({
+  userDataDir: () => app.getPath('userData'),
+  openDrive: openDriveToKeep,
+  reclaim: (drive) => reclaimSpaceOf(drive?.corestore),
+  logger: log
+})
+
+// Clear P2P cache: other people's drives leave the public store. Drives this
+// computer writes, PeerChat's logs and kept folders stay.
 export async function clearHyperCache () {
   if (isSuspended) throw new Error('Hyper is busy, try again in a moment')
+  const keep = await keptFolders.coreKeys().catch(() => new Set())
+  await keptFolders.clearOutside().catch(() => 0)
+  keptFolders.stop()
   const storage = hyperStoragePath()
   const privateStore = privateSdk != null
   await suspendHyper()
   try {
     const store = new Corestore(storage)
     try {
-      const result = await clearDownloadedCores(store)
+      const result = await clearDownloadedCores(store, { keep })
       await reclaimStoreSpace(store, storage, { logger: log })
       return result
     } finally {
