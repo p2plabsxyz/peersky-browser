@@ -900,61 +900,74 @@ body.extension-side-panel-open .webview-container {
   color: var(--peersky-nav-button-active);
 }
 
-.tab-context-menu {
+/* A tab's menu, a group's menu and the list of groups beside a tab's menu. */
+.tab-context-menu,
+.tab-context-submenu {
   -webkit-app-region: no-drag;
+  box-sizing: border-box;
+  min-width: 220px;
+  padding: 5px;
   background: var(--settings-card-bg);
   border: 1px solid var(--settings-border);
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  padding: 4px 0;
-  min-width: 180px;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16);
   font-size: 13px;
+  line-height: 1.2;
+  user-select: none;
   z-index: 10000;
+  animation: menuIn 0.08s ease-out;
 }
 
 .context-menu-item {
   display: flex;
   align-items: center;
-  padding: 8px 12px;
-  cursor: pointer;
+  gap: 10px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
   color: var(--browser-theme-text-color);
-  transition: background-color 0.1s ease;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.context-menu-item:hover {
-  background-color: var(--browser-theme-primary-highlight);
-  color: var(--browser-theme-background);
+.context-menu-item:hover,
+.context-menu-item.open {
+  background-color: color-mix(in srgb, var(--browser-theme-primary-highlight) 22%, transparent);
 }
 
 .context-menu-item .menu-icon {
-  margin-right: 8px;
+  flex-shrink: 0;
   width: 16px;
-  font-size: 12px;
+  height: 16px;
   /* Use theme-aware icon color */
   filter: var(--context-menu-icon-filter);
 }
 
-.context-menu-item:hover .menu-icon {
-  /* Use theme-aware hover icon color */
-  filter: var(--context-menu-icon-hover-filter);
+.context-menu-item .menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.context-menu-item[data-action="duplicate"] .menu-icon {
-  font-size: 11px;
-}
-
-.context-menu-item[data-action="move-to-new-window"] .menu-icon {
-  font-size: 11px;
-}
-
-.context-menu-item[data-action="new-tab-right"] .menu-icon {
-  font-size: 11px;
+.context-menu-item .submenu-arrow {
+  width: 12px;
+  height: 12px;
+  margin-right: -2px;
+  opacity: 0.6;
+  filter: var(--context-menu-icon-filter);
 }
 
 .context-menu-separator {
   height: 1px;
-  background: var(--peersky-nav-border-color);
-  margin: 4px 0;
+  margin: 5px 6px;
+  background: var(--settings-border);
+  opacity: 0.6;
+}
+
+@keyframes menuIn {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: none; }
 }
 
 .tab.pinned {
@@ -1187,22 +1200,11 @@ body.extension-side-panel-open .webview-container {
   animation: fadeIn 0.2s ease-out;
 }
 
-/* Submenu styling */
 .tab-context-submenu {
   position: fixed;
-  background: var(--browser-theme-background);
-  border: 1px solid var(--peersky-nav-border-color);
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  padding: 4px 0;
   min-width: 180px;
-  font-size: 13px;
+  max-width: 280px;
   z-index: 10001;
-}
-
-.has-submenu .submenu-arrow {
-  margin-left: auto;
-  padding-left: 8px;
 }
 
 @keyframes fadeIn {

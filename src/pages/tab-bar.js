@@ -2397,14 +2397,13 @@ class TabBar extends HTMLElement {
   // Show context menu for a tab
   showTabContextMenu (event, tabId) {
     // Remove existing context menu if any
-    const existingMenu = document.querySelector('.tab-context-menu')
-    if (existingMenu) {
-      existingMenu.remove()
-    }
+    this.closeTabMenu?.()
+    document.querySelector('.tab-context-menu')?.remove()
     this.closeAddToGroupSubmenu()
 
     const menu = document.createElement('div')
     menu.className = 'tab-context-menu'
+    menu.setAttribute('role', 'menu')
     menu.style.position = 'fixed'
     menu.style.left = `${event.clientX}px`
     menu.style.top = `${event.clientY}px`
@@ -2414,121 +2413,65 @@ class TabBar extends HTMLElement {
     const isPinned = this.pinnedTabs.has(tabId)
     const isMuted = webview?.isAudioMuted() || false
     const isSplit = this.getSplitForTab(tabId) || (this.pendingSplit.isActive && this.pendingSplit.leftTabId === tabId)
+    const isGrouped = this.tabGroupAssignments.has(tabId)
+    const groups = this.getAllTabGroups()
 
     const iconPath = 'peersky://static/assets/svg'
-
-    menu.innerHTML = `
-      <div class="context-menu-item" data-action="reload">
-        <img class="menu-icon" src="${iconPath}/reload.svg" />
-        Reload page
-      </div>
-      <div class="context-menu-item" data-action="duplicate">
-        <img class="menu-icon" src="${iconPath}/copy.svg" />
-        Duplicate tab
-      </div>
-      ${isSplit
-? `
-        <div class="context-menu-item" data-action="separate-split">
-          <img class="menu-icon" src="${iconPath}/layout-split.svg" />
-          Separate split view
-        </div>
-        `
-: `
-        <div class="context-menu-item" data-action="split-view">
-          <img class="menu-icon" src="${iconPath}/layout-split.svg" />
-          Split view
-        </div>
-      `}
-      <div class="context-menu-item" data-action="mute">
-        <img class="menu-icon" src="${iconPath}/${isMuted ? 'volume-up.svg' : 'volume-mute.svg'}" />
-        ${isMuted ? 'Unmute site' : 'Mute site'}
-      </div>
-      <div class="context-menu-item" data-action="new-tab-right">
-        <img class="menu-icon" src="${iconPath}/tab-right.svg" />
-        New tab to the right
-      </div>
-      <div class="context-menu-item" data-action="move-to-new-window">
-        <img class="menu-icon" src="${iconPath}/arrow-bar-right.svg" />
-        Move to new window
-      </div>
-      <div class="context-menu-separator"></div>
-      <div class="context-menu-item" data-action="pin">
-        <img class="menu-icon" src="${iconPath}/pin-angle.svg" />
-        ${isPinned ? 'Unpin tab' : 'Pin tab'}
-      </div>
-      <div class="context-menu-separator"></div>
-      <div class="context-menu-item" data-action="close-others">
-        <img class="menu-icon" src="${iconPath}/close.svg" />
-        Close other tabs
-      </div>
-      <div class="context-menu-item" data-action="close">
-        <img class="menu-icon" src="${iconPath}/close.svg" />
-        Close tab
-      </div>
-    `
-
-    const tabGroupId = this.tabGroupAssignments.get(tabId)
-    const isGrouped = !!tabGroupId
-
-    // Get all groups from all windows to check if any exist
-    const allGroups = this.getAllTabGroups()
-    const hasAnyGroups = allGroups.size > 0
-
-    // Add group-related menu items before the last separator
-    const groupMenuItems = `
-      <div class="context-menu-separator"></div>
-      ${isGrouped
-? `
-        <div class="context-menu-item" data-action="remove-from-group">
-          <img class="menu-icon" src="${iconPath}/folder-minus.svg" />
-          Remove from group
-        </div>
-      `
-: `
-        <div class="context-menu-item" data-action="add-to-new-group">
-          <img class="menu-icon" src="${iconPath}/folder.svg" />
-          Add to new group
-        </div>
-      `}
-      ${hasAnyGroups && !isGrouped
-? `
-        <div class="context-menu-item has-submenu" data-action="add-to-existing-group">
-          <img class="menu-icon" src="${iconPath}/folder.svg" />
-          Add to group
-          <span class="submenu-arrow">▸</span>
-        </div>
-      `
-: ''}
-    `
-
-    // Insert group menu items before pin option
-    const menuHtml = menu.innerHTML
-    const pinIndex = menuHtml.indexOf('<div class="context-menu-item" data-action="pin">')
-    if (pinIndex !== -1) {
-      menu.innerHTML =
-        menuHtml.substring(0, pinIndex) +
-        groupMenuItems +
-        menuHtml.substring(pinIndex)
-    }
+    const item = (action, icon, label, submenu = false) => `
+      <div class="context-menu-item${submenu ? ' has-submenu' : ''}" data-action="${action}" role="menuitem">
+        <img class="menu-icon" src="${iconPath}/${icon}" alt="">
+        <span class="menu-label">${label}</span>
+        ${submenu ? `<img class="submenu-arrow" src="${iconPath}/chevron-right.svg" alt="">` : ''}
+      </div>`
+    const sections = [
+      [
+        item('reload', 'reload.svg', 'Reload page'),
+        item('duplicate', 'copy.svg', 'Duplicate tab'),
+        isSplit ? item('separate-split', 'layout-split.svg', 'Separate split view') : item('split-view', 'layout-split.svg', 'Split view'),
+        item('mute', isMuted ? 'volume-up.svg' : 'volume-mute.svg', isMuted ? 'Unmute site' : 'Mute site')
+      ],
+      [
+        item('new-tab-right', 'tab-right.svg', 'New tab to the right'),
+        item('move-to-new-window', 'arrow-bar-right.svg', 'Move to new window')
+      ],
+      [
+        isGrouped ? item('remove-from-group', 'folder-minus.svg', 'Remove from group') : item('add-to-new-group', 'folder.svg', 'Add to new group'),
+        groups.size > 0 && !isGrouped ? item('add-to-existing-group', 'folder.svg', 'Add to group', true) : '',
+        item('pin', 'pin-angle.svg', isPinned ? 'Unpin tab' : 'Pin tab')
+      ],
+      [
+        item('close-others', 'close.svg', 'Close other tabs'),
+        item('close', 'close.svg', 'Close tab')
+      ]
+    ]
+    menu.innerHTML = sections.map(section => section.join('')).join('<div class="context-menu-separator" role="separator"></div>')
 
     const cleanup = () => {
-      if (menu.parentNode) menu.remove()
+      if (this.closeTabMenu === cleanup) this.closeTabMenu = null
+      // Only the list of groups this menu opened, never the next menu's.
+      if (menu.querySelector('.context-menu-item.open')) this.closeAddToGroupSubmenu()
+      menu.remove()
       document.removeEventListener('click', closeMenuOnClickOutside)
       window.removeEventListener('blur', cleanup)
     }
+    this.closeTabMenu = cleanup
 
-    // Add event listeners to menu items
     menu.addEventListener('click', (e) => {
-      const action = e.target.closest('.context-menu-item')?.dataset.action
-      if (action) {
-        this.handleTabContextMenuAction(action, tabId)
-        cleanup()
+      const entry = e.target.closest('.context-menu-item')
+      const action = entry?.dataset.action
+      if (!action) return
+      // Its groups open beside it, and the menu stays.
+      if (action === 'add-to-existing-group') {
+        this.showAddToGroupSubmenu(this.tabsToActOn(tabId), entry, groups, cleanup)
+        return
       }
+      this.handleTabContextMenuAction(action, tabId)
+      cleanup()
     })
 
     // Close menu when clicking outside
     const closeMenuOnClickOutside = (e) => {
-      if (!menu.contains(e.target)) {
+      if (!menu.contains(e.target) && !e.target.closest?.('.tab-context-submenu')) {
         cleanup()
       }
     }
@@ -2632,10 +2575,6 @@ class TabBar extends HTMLElement {
         // Out past the group they left, so the group stays together.
         this.normalizeGroupLayout()
         this.saveTabsState()
-        break
-
-      case 'add-to-existing-group':
-        this.showAddToGroupSubmenu(this.tabsToActOn(tabId))
         break
     }
   }
@@ -3805,10 +3744,8 @@ class TabBar extends HTMLElement {
     if (!group) return
 
     // Remove existing context menu if any
-    const existingMenu = document.querySelector('.tab-context-menu')
-    if (existingMenu) {
-      existingMenu.remove()
-    }
+    this.closeTabMenu?.()
+    document.querySelector('.tab-context-menu')?.remove()
     this.closeAddToGroupSubmenu()
 
     const menu = document.createElement('div')
@@ -3916,47 +3853,33 @@ class TabBar extends HTMLElement {
     document.querySelectorAll('.tab-context-submenu').forEach(el => el.remove())
   }
 
-  // Show submenu to select which group to add the tabs to
-  showAddToGroupSubmenu (tabIds) {
+  // The groups to add the tabs to, beside the menu item that opens them.
+  showAddToGroupSubmenu (tabIds, anchor, groups, closeMenu) {
     this.closeAddToGroupSubmenu()
 
     const submenu = document.createElement('div')
     submenu.className = 'tab-context-submenu'
-
-    // Get all groups from all windows
-    const allGroups = this.getAllTabGroups()
-
-    let submenuHtml = ''
-
-    if (allGroups.size > 0) {
-      for (const [groupId, group] of allGroups) {
-        submenuHtml += `
-          <div class="context-menu-item" data-group-id="${escapeHtml(groupId)}">
-            <span class="menu-icon" style="background-color: ${escapeHtml(group.color)}; width: 10px; height: 10px; border-radius: 50%;"></span>
-            ${escapeHtml(group.name || 'Unnamed group')}
-          </div>
-        `
-      }
-    } else {
-      submenuHtml = '<div class="context-menu-item disabled">No groups available</div>'
-    }
-
-    submenu.innerHTML = submenuHtml
-
-    // Position submenu next to the "Add to group" menu item
-    const menuItem = document.querySelector('.context-menu-item[data-action="add-to-existing-group"]')
-    if (menuItem) {
-      const rect = menuItem.getBoundingClientRect()
-      submenu.style.position = 'fixed'
-      submenu.style.left = `${rect.right}px`
-      submenu.style.top = `${rect.top}px`
-      submenu.style.zIndex = '10001'
+    submenu.setAttribute('role', 'menu')
+    for (const group of groups.values()) {
+      const entry = document.createElement('div')
+      entry.className = 'context-menu-item'
+      entry.setAttribute('role', 'menuitem')
+      entry.dataset.groupId = group.id
+      const dot = document.createElement('span')
+      dot.className = 'menu-icon'
+      Object.assign(dot.style, { backgroundColor: group.color, width: '10px', height: '10px', borderRadius: '50%' })
+      const name = document.createElement('span')
+      name.className = 'menu-label'
+      name.textContent = group.name || 'Unnamed group'
+      entry.append(dot, name)
+      submenu.appendChild(entry)
     }
 
     // It closed only when a group was picked, so after any other click,
     // such as Add to new group from the tab's menu, it stayed on screen.
     const close = () => {
       submenu.remove()
+      anchor.classList.remove('open')
       document.removeEventListener('pointerdown', closeOnPointerOutside, true)
       document.removeEventListener('keydown', closeOnEscape, true)
       window.removeEventListener('blur', close)
@@ -3976,22 +3899,21 @@ class TabBar extends HTMLElement {
 
     submenu.addEventListener('click', (e) => {
       const groupId = e.target.closest('.context-menu-item')?.dataset.groupId
-      if (groupId && !e.target.closest('.context-menu-item').classList.contains('disabled')) {
-        this.addTabsToGroupAcrossWindows(tabIds, groupId)
-        document.querySelector('.tab-context-menu')?.remove()
-        close()
-      }
+      if (!groupId) return
+      this.addTabsToGroupAcrossWindows(tabIds, groupId)
+      close()
+      closeMenu()
     })
 
-    // Ensure submenu doesn't go off screen
+    anchor.classList.add('open')
     document.body.appendChild(submenu)
-    const submenuRect = submenu.getBoundingClientRect()
-    if (submenuRect.right > window.innerWidth) {
-      submenu.style.left = `${window.innerWidth - submenuRect.width - 10}px`
-    }
-    if (submenuRect.bottom > window.innerHeight) {
-      submenu.style.top = `${window.innerHeight - submenuRect.height - 10}px`
-    }
+    // Beside the menu, on the side with room for it.
+    const row = anchor.getBoundingClientRect()
+    const menu = anchor.closest('.tab-context-menu')?.getBoundingClientRect() || row
+    const size = submenu.getBoundingClientRect()
+    const right = menu.right + 4
+    submenu.style.left = `${right + size.width <= window.innerWidth ? right : Math.max(0, menu.left - 4 - size.width)}px`
+    submenu.style.top = `${Math.max(0, Math.min(row.top - 5, window.innerHeight - size.height - 10))}px`
   }
 
   // Add tabs to a group that might be in another window

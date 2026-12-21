@@ -118,8 +118,45 @@ describe('a tab menu with several tabs picked', function () {
     const actions = between(tabBar, '  handleTabContextMenuAction (action, tabId) {', '  // Duplicate a tab')
     expect(actions).to.contain('this.createTabGroup(this.tabsToActOn(tabId), {}, true)')
     expect(actions).to.contain('for (const id of this.tabsToActOn(tabId)) this.removeTabFromGroup(id)')
-    expect(actions).to.contain('this.showAddToGroupSubmenu(this.tabsToActOn(tabId))')
+    const menu = between(tabBar, '  showTabContextMenu (event, tabId) {', '  tabsToActOn (tabId) {')
+    expect(menu).to.contain('this.showAddToGroupSubmenu(this.tabsToActOn(tabId), entry, groups, cleanup)')
     const add = between(tabBar, '  addTabsToGroupAcrossWindows (tabIds, groupId) {', '  animateTabReorder () {')
     expect(add.match(/for \(const tabId of tabIds\) this\.addTabToGroup\(tabId, groupId\)/g)).to.have.length(2)
+  })
+})
+
+// The tab menu: two lines between Move to new window and the group items,
+// lines that could not be seen, and a list of groups left floating on its own.
+describe('the tab menu', function () {
+  const menu = between(tabBar, '  showTabContextMenu (event, tabId) {', '  tabsToActOn (tabId) {')
+
+  it('keeps every action, in the same order, with one line between sections', function () {
+    const order = ['reload', 'duplicate', 'split-view', 'mute', 'new-tab-right', 'move-to-new-window', 'add-to-new-group', 'add-to-existing-group', 'pin', 'close-others', 'close']
+    const at = order.map(action => menu.indexOf(`item('${action}'`))
+    expect(at.every(index => index > -1), JSON.stringify(at)).to.equal(true)
+    expect([...at].sort((a, b) => a - b)).to.deep.equal(at)
+    expect(menu).to.contain(".join('<div class=\"context-menu-separator\" role=\"separator\"></div>')")
+    expect(menu).to.not.contain('substring(')
+  })
+
+  it('leaves the menu open beside the list of groups, until a group is picked', function () {
+    expect(menu).to.match(/if \(action === 'add-to-existing-group'\) \{\s+this\.showAddToGroupSubmenu\(.*\)\s+return\s+\}/)
+    expect(menu).to.contain("if (!menu.contains(e.target) && !e.target.closest?.('.tab-context-submenu')) {")
+  })
+
+  // Right-clicked twice, the first menu still listened for clicks, and its
+  // closing took away the list of groups the second one had just opened.
+  it('closes the menu before it with its listeners, and only ever its own list of groups', function () {
+    expect(menu.indexOf('this.closeTabMenu?.()')).to.be.below(menu.indexOf("menu.className = 'tab-context-menu'"))
+    expect(menu).to.contain("if (menu.querySelector('.context-menu-item.open')) this.closeAddToGroupSubmenu()")
+    expect(menu).to.contain('this.closeTabMenu = cleanup')
+  })
+
+  it('draws its lines and highlights in every theme', async function () {
+    const css = await read('src/pages/theme/index.css')
+    const rules = css.slice(css.indexOf('.tab-context-menu,\n.tab-context-submenu {'), css.indexOf('@keyframes menuIn'))
+    expect(rules).to.not.contain('--peersky-nav-border-color')
+    expect(rules).to.match(/\.context-menu-separator \{[^}]*background: var\(--settings-border\)/)
+    expect(rules).to.match(/\.context-menu-item:hover,\n\.context-menu-item\.open \{/)
   })
 })

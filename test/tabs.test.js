@@ -756,7 +756,7 @@ describe('a link opened in a new tab', function () {
 
 describe('the tab and group menus', function () {
   it('says Close other tabs for closing every tab but this one', function () {
-    expect(tabBar).to.match(/data-action="close-others">\s*<img[^>]*>\s*Close other tabs\s*</)
+    expect(tabBar).to.contain("item('close-others', 'close.svg', 'Close other tabs')")
     expect(tabBar).to.not.contain('Close all tabs\n')
   })
 
