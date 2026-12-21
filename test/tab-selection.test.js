@@ -118,7 +118,7 @@ describe('a tab menu with several tabs picked', function () {
     const actions = between(tabBar, '  handleTabContextMenuAction (action, tabId) {', '  // Duplicate a tab')
     expect(actions).to.contain('this.createTabGroup(this.tabsToActOn(tabId), {}, true)')
     expect(actions).to.contain('for (const id of this.tabsToActOn(tabId)) this.removeTabFromGroup(id)')
-    const menu = between(tabBar, '  showTabContextMenu (event, tabId) {', '  tabsToActOn (tabId) {')
+    const menu = between(tabBar, '  async showTabContextMenu (event, tabId) {', '  tabsToActOn (tabId) {')
     expect(menu).to.contain('this.showAddToGroupSubmenu(this.tabsToActOn(tabId), entry, groups, cleanup)')
     const add = between(tabBar, '  addTabsToGroupAcrossWindows (tabIds, groupId) {', '  animateTabReorder () {')
     expect(add.match(/for \(const tabId of tabIds\) this\.addTabToGroup\(tabId, groupId\)/g)).to.have.length(2)
@@ -128,7 +128,7 @@ describe('a tab menu with several tabs picked', function () {
 // The tab menu: two lines between Move to new window and the group items,
 // lines that could not be seen, and a list of groups left floating on its own.
 describe('the tab menu', function () {
-  const menu = between(tabBar, '  showTabContextMenu (event, tabId) {', '  tabsToActOn (tabId) {')
+  const menu = between(tabBar, '  async showTabContextMenu (event, tabId) {', '  tabsToActOn (tabId) {')
 
   it('keeps every action, in the same order, with one line between sections', function () {
     const order = ['reload', 'duplicate', 'split-view', 'mute', 'new-tab-right', 'move-to-new-window', 'add-to-new-group', 'add-to-existing-group', 'pin', 'close-others', 'close']

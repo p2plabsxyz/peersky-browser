@@ -265,6 +265,26 @@
   --pagination-icon-filter-hover: brightness(0) saturate(100%) invert(10%) sepia(80%) saturate(1500%) hue-rotate(260deg) brightness(60%);
 }
 
+/* How light a tab group's own colour may be, so it stands out from each
+   theme's tab strip (tab-group-colors.js). */
+:root {
+  --tab-group-min-l: 0.62;
+  --tab-group-max-l: 1;
+}
+
+[data-theme="light"],
+[data-theme="cyan"],
+[data-theme="green"],
+[data-theme="yellow"] {
+  --tab-group-min-l: 0;
+  --tab-group-max-l: 0.62;
+}
+
+[data-theme="violet"] {
+  --tab-group-min-l: 0;
+  --tab-group-max-l: 0.48;
+}
+
 /* Disable transitions temporarily during page load */
 .transition-disabled,
 .transition-disabled * {

@@ -177,6 +177,10 @@ class WindowManager {
       return null
     })
 
+    // The windows open now, so a tab's menu offers the groups in them only: a
+    // window that closed leaves its tabs stored in the page.
+    ipcMain.handle('open-window-ids', () => this.all.filter((peersky) => !peersky.window.isDestroyed()).map((peersky) => peersky.windowId))
+
     // closeSource: the tab was the sender's last, so the sender goes away.
     // The target is focused once it has, or the closing steals focus back.
     ipcMain.on('move-tab-to-window', (event, { targetId, closeSource, ...tab }) => {

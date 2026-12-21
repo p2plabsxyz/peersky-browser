@@ -1158,6 +1158,32 @@ body.extension-side-panel-open .webview-container {
   box-shadow: 0 0 0 2px var(--peersky-nav-button-active);
 }
 
+/* Any colour: a rainbow until one is picked, then that colour in a ring. */
+.color-option.custom-color {
+  position: relative;
+  background: conic-gradient(#f43f5e, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #f43f5e);
+}
+
+.color-option.custom-color::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--group-color, transparent);
+  pointer-events: none;
+}
+
+.color-option.custom-color input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
 .dialog-buttons {
   display: flex;
   justify-content: flex-end;
@@ -1205,6 +1231,16 @@ body.extension-side-panel-open .webview-container {
   min-width: 180px;
   max-width: 280px;
   z-index: 10001;
+}
+
+.group-color-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: var(--group-color);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--browser-theme-text-color) 18%, transparent);
 }
 
 @keyframes fadeIn {

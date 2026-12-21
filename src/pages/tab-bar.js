@@ -141,6 +141,17 @@ function iconStyle (address) {
   return href ? `url("${href.replace(/["\\]/g, '\\$&')}")` : null
 }
 
+// A group's colour as kept, from whatever was stored or sent: one of the
+// theme's shades or #rrggbb (tab-group-colors.js), else the first shade.
+function groupColorOf (value) {
+  const colors = globalThis.TabGroupColors
+  return colors?.groupColor(value) || colors?.THEME_COLORS[0] || 'var(--browser-theme-primary-highlight)'
+}
+
+function paintGroupColor (element, color) {
+  element.style.setProperty('--group-color', globalThis.TabGroupColors?.shownColor(color) || groupColorOf(color))
+}
+
 // Tabs closed in this window, the last one last, for Cmd+Shift+T. Chrome keeps
 // 25. Only in this window's memory, so a private window's are never written
 // down, and each window reopens its own. Both tab layouts share it. The
@@ -212,14 +223,6 @@ class TabBar extends HTMLElement {
     this.selectedTabIds = new Set() // Tabs picked with Cmd or Ctrl to move together
     this.tabGroups = new Map() // Store tab groups
     this.tabGroupAssignments = new Map() // Track tab group assignments
-    // const rootStyle = getComputedStyle(document.documentElement);
-    this.groupColors = [
-      'var(--browser-theme-primary-highlight)',
-      'var(--browser-theme-secondary-highlight)',
-      'var(--peersky-nav-button-active)',
-      'var(--peersky-nav-button-hover)',
-      'var(--peersky-nav-button-inactive)'
-    ]
     this.memorySaverEnabled = false
     this.memorySaverExclusions = []
     this._hideHoverCard = null // Hides the tab card on its way or showing
@@ -684,24 +687,18 @@ class TabBar extends HTMLElement {
     }
   }
 
-  // Get all tab groups from all windows
-  getAllTabGroups () {
-    const allTabsData = this.loadAllPersistedTabs()
+  // This window's groups as they are now, then those stored by the other
+  // windows, only those in openWindowIds when given: a window that closed
+  // leaves its tabs stored, with groups no window has.
+  getAllTabGroups (openWindowIds = null) {
     const allGroups = new Map()
-
-    Object.entries(allTabsData).forEach(([windowId, windowData]) => {
-      if (windowData.tabGroups && Array.isArray(windowData.tabGroups)) {
-        windowData.tabGroups.forEach(group => {
-        // Add window info to group
-          allGroups.set(group.id, {
-            ...group,
-            windowId,
-            windowName: windowId === 'main' ? 'Main Window' : `Window ${windowId}`
-          })
-        })
+    for (const group of this.tabGroups.values()) allGroups.set(group.id, { ...group, windowId: this.windowId })
+    for (const [windowId, windowData] of Object.entries(this.loadAllPersistedTabs() || {})) {
+      if (windowId === this.windowId || (openWindowIds && !openWindowIds.includes(windowId))) continue
+      for (const group of Array.isArray(windowData?.tabGroups) ? windowData.tabGroups : []) {
+        if (group?.id && !allGroups.has(group.id)) allGroups.set(group.id, { ...group, color: groupColorOf(group.color), windowId })
       }
-    })
-
+    }
     return allGroups
   }
 
@@ -879,7 +876,7 @@ class TabBar extends HTMLElement {
         this.tabGroups.set(groupData.id, {
           id: groupData.id,
           name: groupData.name,
-          color: groupData.color,
+          color: groupColorOf(groupData.color),
           expanded: groupData.expanded
         })
       })
@@ -911,9 +908,7 @@ class TabBar extends HTMLElement {
         const group = this.tabGroups.get(tabData.groupId)
         if (tabElement && group) {
           tabElement.dataset.groupId = tabData.groupId
-          if (group.expanded) {
-            tabElement.style.setProperty('--group-color', group.color)
-          }
+          paintGroupColor(tabElement, group.color)
         }
       }
     })
@@ -2395,7 +2390,11 @@ class TabBar extends HTMLElement {
   }
 
   // Show context menu for a tab
-  showTabContextMenu (event, tabId) {
+  async showTabContextMenu (event, tabId) {
+    const opening = (this.tabMenuOpening = (this.tabMenuOpening || 0) + 1)
+    const openWindows = await require('electron').ipcRenderer.invoke('open-window-ids').catch(() => null)
+    if (opening !== this.tabMenuOpening) return
+
     // Remove existing context menu if any
     this.closeTabMenu?.()
     document.querySelector('.tab-context-menu')?.remove()
@@ -2414,7 +2413,7 @@ class TabBar extends HTMLElement {
     const isMuted = webview?.isAudioMuted() || false
     const isSplit = this.getSplitForTab(tabId) || (this.pendingSplit.isActive && this.pendingSplit.leftTabId === tabId)
     const isGrouped = this.tabGroupAssignments.has(tabId)
-    const groups = this.getAllTabGroups()
+    const groups = this.getAllTabGroups(openWindows)
 
     const iconPath = 'peersky://static/assets/svg'
     const item = (action, icon, label, submenu = false) => `
@@ -3058,13 +3057,13 @@ class TabBar extends HTMLElement {
   // Create a new tab group with the given tabs
   createTabGroup (tabIds, options = {}, showEditDialog = false) {
     const groupId = `group-${Date.now()}`
-    const colorIndex = Math.floor(Math.random() * this.groupColors.length)
+    const used = [...this.tabGroups.values()].map(group => group.color)
 
     // Create the group metadata
     this.tabGroups.set(groupId, {
       id: groupId,
       name: String(options.name || '').slice(0, 24),
-      color: options.color || this.groupColors[colorIndex],
+      color: groupColorOf(options.color || globalThis.TabGroupColors?.nextColor(used)),
       expanded: options.expanded !== undefined ? options.expanded : true
     })
 
@@ -3104,9 +3103,7 @@ class TabBar extends HTMLElement {
     if (tabElement) {
       tabElement.dataset.groupId = groupId
       const group = this.tabGroups.get(groupId)
-      if (group) {
-        tabElement.style.setProperty('--group-color', group.color)
-      }
+      if (group) paintGroupColor(tabElement, group.color)
     }
   }
 
@@ -3207,28 +3204,17 @@ class TabBar extends HTMLElement {
     if (!group) return
 
     if (properties.name !== undefined) group.name = String(properties.name).slice(0, 24)
-    if (properties.color !== undefined) group.color = properties.color
+    if (properties.color !== undefined) group.color = groupColorOf(properties.color)
     if (properties.expanded !== undefined) group.expanded = properties.expanded
 
     // Update local UI
     this.renderGroupHeader(groupId)
     this.updateGroupedTabsUI()
-
-    // Update all tab borders for this group
-    if (properties.color !== undefined) {
-      for (const [tabId, gId] of this.tabGroupAssignments.entries()) {
-        if (gId === groupId) {
-          const tabElement = document.getElementById(tabId)
-          if (tabElement && group.expanded) {
-            tabElement.style.setProperty('--group-color', properties.color)
-          }
-        }
-      }
-    }
+    if (properties.color !== undefined) this.paintGroup(groupId)
 
     // Broadcast changes to all other windows
     const { ipcRenderer } = require('electron')
-    ipcRenderer.send('update-group-properties', groupId, properties)
+    ipcRenderer.send('update-group-properties', groupId, properties.color === undefined ? properties : { ...properties, color: group.color })
 
     // Save state
     this.saveTabsState()
@@ -3375,33 +3361,22 @@ class TabBar extends HTMLElement {
     if (!group) {
       group = {
         id: groupId,
-        name: properties.name || '',
-        color: properties.color || this.groupColors[0],
+        name: String(properties.name || '').slice(0, 24),
+        color: groupColorOf(properties.color),
         expanded: properties.expanded !== undefined ? properties.expanded : true
       }
       this.tabGroups.set(groupId, group)
     } else {
       // Update existing group
       if (properties.name !== undefined) group.name = String(properties.name).slice(0, 24)
-      if (properties.color !== undefined) group.color = properties.color
+      if (properties.color !== undefined) group.color = groupColorOf(properties.color)
       if (properties.expanded !== undefined) group.expanded = properties.expanded
     }
 
     // Update UI
     this.renderGroupHeader(groupId)
     this.updateGroupedTabsUI()
-
-    // Update tab borders for this group
-    if (properties.color !== undefined) {
-      for (const [tabId, gId] of this.tabGroupAssignments.entries()) {
-        if (gId === groupId) {
-          const tabElement = document.getElementById(tabId)
-          if (tabElement && group.expanded) {
-            tabElement.style.setProperty('--group-color', properties.color)
-          }
-        }
-      }
-    }
+    if (properties.color !== undefined) this.paintGroup(groupId)
 
     // Save state
     this.saveTabsState()
@@ -3438,8 +3413,7 @@ class TabBar extends HTMLElement {
       this.tabContainer.insertBefore(header, firstTabElement)
     }
 
-    // Update header style
-    header.style.setProperty('--group-color', group.color)
+    paintGroupColor(header, group.color)
 
     // Only recreate content if header is new
     if (!headerExists) {
@@ -3616,6 +3590,19 @@ class TabBar extends HTMLElement {
     this.tabs.sort((a, b) => rank(a.id) - rank(b.id))
   }
 
+  // A group's colour on its header and all its tabs. Tabs in a closed group
+  // keep it too: they lost it, and came back grey when the group was opened.
+  paintGroup (groupId) {
+    const group = this.tabGroups.get(groupId)
+    if (!group) return
+    const header = document.getElementById(`group-header-${groupId}`)
+    if (header) paintGroupColor(header, group.color)
+    for (const [tabId, gId] of this.tabGroupAssignments) {
+      const tabElement = gId === groupId && document.getElementById(tabId)
+      if (tabElement) paintGroupColor(tabElement, group.color)
+    }
+  }
+
   refreshGroupStyles () {
     // First, ensure all tabs in groups have the correct styling
     for (const [tabId, groupId] of this.tabGroupAssignments.entries()) {
@@ -3624,11 +3611,7 @@ class TabBar extends HTMLElement {
 
       if (tabElement && group) {
         tabElement.dataset.groupId = groupId
-        if (group.expanded) {
-          tabElement.style.setProperty('--group-color', group.color)
-        } else {
-          tabElement.style.removeProperty('--group-color')
-        }
+        paintGroupColor(tabElement, group.color)
       }
     }
 
@@ -3670,6 +3653,8 @@ class TabBar extends HTMLElement {
     // Set title based on whether this is a new or existing group
     const isNewGroup = !group.name
     const dialogTitle = isNewGroup ? 'Create new tab group' : 'Edit group'
+    const { THEME_COLORS, isOwnColor, toHex } = globalThis.TabGroupColors
+    const ownColor = isOwnColor(group.color) ? group.color : ''
 
     // Populate dialog
     dialog.innerHTML = `
@@ -3679,10 +3664,13 @@ class TabBar extends HTMLElement {
       </div>
       <div class="dialog-row">
         <div class="color-options">
-          ${this.groupColors.map(color =>
+          ${THEME_COLORS.map(color =>
             `<div class="color-option ${color === group.color ? 'selected' : ''}" 
                   style="background-color: ${color}" data-color="${color}"></div>`
           ).join('')}
+          <label class="color-option custom-color${ownColor ? ' selected' : ''}" title="Custom color">
+            <input type="color" aria-label="Custom color">
+          </label>
         </div>
       </div>
       <div class="dialog-buttons">
@@ -3698,12 +3686,29 @@ class TabBar extends HTMLElement {
     dialog.style.transform = 'translate(-50%, -50%)'
     dialog.style.zIndex = '10001'
 
-    // Add event listeners
-    dialog.querySelectorAll('.color-option').forEach(option => {
-      option.addEventListener('click', (e) => {
-        dialog.querySelectorAll('.color-option').forEach(o => o.classList.remove('selected'))
-        e.target.classList.add('selected')
-      })
+    const pick = (option) => {
+      dialog.querySelectorAll('.color-option').forEach(o => o.classList.toggle('selected', o === option))
+    }
+    dialog.querySelectorAll('.color-option:not(.custom-color)').forEach(option => {
+      option.addEventListener('click', () => pick(option))
+    })
+
+    // Any colour, from the system's colour picker. It opens at the colour
+    // the group has now.
+    const custom = dialog.querySelector('.custom-color')
+    const picker = custom.querySelector('input')
+    const useOwnColor = (color) => {
+      custom.dataset.color = color
+      paintGroupColor(custom, color)
+    }
+    if (ownColor) useOwnColor(ownColor)
+    picker.value = ownColor || toHex(getComputedStyle(dialog.querySelector('.color-option.selected') || dialog.querySelector('.color-option')).backgroundColor) || '#3b82f6'
+    picker.addEventListener('input', () => {
+      useOwnColor(picker.value.toLowerCase())
+      pick(custom)
+    })
+    custom.addEventListener('click', () => {
+      if (custom.dataset.color) pick(custom)
     })
 
     document.getElementById('group-edit-cancel').addEventListener('click', () => {
@@ -3865,9 +3870,11 @@ class TabBar extends HTMLElement {
       entry.className = 'context-menu-item'
       entry.setAttribute('role', 'menuitem')
       entry.dataset.groupId = group.id
+      // Its own dot: a menu icon is tinted to the theme, which made every
+      // group's dot the same colour.
       const dot = document.createElement('span')
-      dot.className = 'menu-icon'
-      Object.assign(dot.style, { backgroundColor: group.color, width: '10px', height: '10px', borderRadius: '50%' })
+      dot.className = 'group-color-dot'
+      paintGroupColor(dot, group.color)
       const name = document.createElement('span')
       name.className = 'menu-label'
       name.textContent = group.name || 'Unnamed group'
@@ -3942,7 +3949,7 @@ class TabBar extends HTMLElement {
     this.tabGroups.set(groupId, {
       id: groupId,
       name: targetGroup.name,
-      color: targetGroup.color,
+      color: groupColorOf(targetGroup.color),
       expanded: targetGroup.expanded !== undefined ? targetGroup.expanded : true
     })
 
