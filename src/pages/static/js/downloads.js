@@ -103,9 +103,15 @@ class DownloadBox extends HTMLElement {
           ? 'Cancelled'
           : isPaused
             ? 'Paused'
-            : `${this.formatBytes(dl.received)} / ${this.formatBytes(dl.total)}`
+            : dl.total
+              ? `${this.formatBytes(dl.received)} / ${this.formatBytes(dl.total)}`
+              : this.formatBytes(dl.received)
 
-    const fillClass = isPaused ? 'paused' : dl.state
+    // With no known size the bar slides across instead of filling.
+    const fillClass = isPaused ? 'paused' : !dl.total && dl.state === 'progressing' ? 'unknown' : dl.state
+    const fillWidth = fillClass === 'unknown' || dl.state === 'completed' ? 100 : dl.percent
+    // With no known size there is no percent to show.
+    const percentText = dl.total ? `${dl.percent}%` : ''
 
     if (!itemEl) {
       if (activeContainer.innerHTML.trim() === '') {
@@ -120,10 +126,10 @@ class DownloadBox extends HTMLElement {
       itemEl.innerHTML = `
         <div class="dl-header">
           <span class="dl-filename" title="${safeName}">${safeName}</span>
-          <span class="dl-percent">${dl.percent}%</span>
+          <span class="dl-percent">${percentText}</span>
         </div>
         <div class="dl-progress-bar">
-          <div class="dl-progress-fill ${fillClass}" style="width: ${dl.percent}%"></div>
+          <div class="dl-progress-fill ${fillClass}" style="width: ${fillWidth}%"></div>
         </div>
         <div class="dl-footer">
           <span class="dl-status-text">${statusText}</span>
@@ -152,10 +158,10 @@ class DownloadBox extends HTMLElement {
 
       listEl.prepend(itemEl)
     } else {
-      itemEl.querySelector('.dl-percent').textContent = `${dl.percent}%`
+      itemEl.querySelector('.dl-percent').textContent = percentText
 
       const progressFill = itemEl.querySelector('.dl-progress-fill')
-      progressFill.style.width = `${dl.percent}%`
+      progressFill.style.width = `${fillWidth}%`
       progressFill.className = `dl-progress-fill ${fillClass}`
 
       itemEl.querySelector('.dl-status-text').textContent = statusText

@@ -77,11 +77,13 @@ export class DownloadsPopup {
   }
 
   handleProgress (data) {
+    // A download with no known size stays at 0%, so open on its first event only.
+    const isNew = !this.activeDownloads.has(data.id)
     this.activeDownloads.set(data.id, data)
 
     // Only the window that started the download opens the panel; the others
     // still track progress for an already-open popup.
-    if (data.isOrigin && !this.isVisible && data.percent === 0 && data.state === 'progressing') {
+    if (data.isOrigin && !this.isVisible && isNew && data.state === 'progressing') {
       const navBox = document.querySelector('nav-box')
       const dlBtn =
         navBox?.shadowRoot?.querySelector('#downloads') ||
@@ -131,7 +133,9 @@ export class DownloadsPopup {
     )
 
     const isPaused = dl.isPaused || dl.state === 'interrupted'
-    const fillClass = isPaused ? 'paused' : dl.state
+    // With no known size the bar slides across instead of filling.
+    const fillClass = isPaused ? 'paused' : !dl.total && dl.state === 'progressing' ? 'unknown' : dl.state
+    const fillWidth = fillClass === 'unknown' || dl.state === 'completed' ? 100 : dl.percent
     const statusText =
       dl.state === 'completed'
         ? 'Completed'
@@ -139,7 +143,9 @@ export class DownloadsPopup {
           ? 'Cancelled'
           : isPaused
             ? 'Paused'
-            : `${this.formatBytes(dl.received)} / ${this.formatBytes(dl.total)}`
+            : dl.total
+              ? `${this.formatBytes(dl.received)} / ${this.formatBytes(dl.total)}`
+              : this.formatBytes(dl.received)
 
     if (!itemEl) {
       const emptyState = listContainer.querySelector('.extensions-empty')
@@ -156,7 +162,7 @@ export class DownloadsPopup {
         <div class="download-details" title="${this.escapeHtmlAttribute(dl.filename)}">
           <div class="extension-name">${this.escapeHtml(dl.filename)}</div>
           <div class="dl-progress-bar">
-            <div class="dl-progress-fill ${fillClass}" style="width: ${dl.percent}%"></div>
+            <div class="dl-progress-fill ${fillClass}" style="width: ${fillWidth}%"></div>
           </div>
           <div class="dl-status">
             <span class="status-text">${statusText}</span>
@@ -174,7 +180,7 @@ export class DownloadsPopup {
       const fileIcon = itemEl.querySelector('.file-svg')
       if (fileIcon) { this.loadSVG(fileIcon, 'peersky://static/assets/svg/download.svg') }
     } else {
-      itemEl.querySelector('.dl-progress-fill').style.width = `${dl.percent}%`
+      itemEl.querySelector('.dl-progress-fill').style.width = `${fillWidth}%`
       itemEl.querySelector('.dl-progress-fill').className =
         `dl-progress-fill ${fillClass}`
       itemEl.querySelector('.status-text').textContent = statusText
@@ -426,6 +432,9 @@ export class DownloadsPopup {
       .dl-progress-fill.completed { background: #10b981; }
       .dl-progress-fill.interrupted { background: #ef4444; }
       .dl-progress-fill.paused { background: #f59e0b; }
+      .dl-progress-fill.unknown { background: linear-gradient(90deg, transparent, #3b82f6, transparent) 0 0 / 40% 100% no-repeat; animation: dl-unknown 1.2s linear infinite; }
+      @keyframes dl-unknown { from { background-position: -67% 0; } to { background-position: 167% 0; } }
+      @media (prefers-reduced-motion: reduce) { .dl-progress-fill.unknown { animation: none; background: #3b82f6; opacity: 0.4; } }
       .dl-status { font-size: 11px; opacity: 0.6; display: flex; justify-content: space-between; }
     `
     document.head.appendChild(style)

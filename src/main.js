@@ -708,7 +708,8 @@ app.whenReady().then(async () => {
           const downloadInfo = {
             id: downloadId,
             filename: item.getFilename(),
-            size: item.getTotalBytes(),
+            // With no known size the total stays 0, so keep what arrived.
+            size: item.getTotalBytes() || item.getReceivedBytes(),
             timestamp: Date.now(),
             savePath: item.getSavePath(),
             url: item.getURL()

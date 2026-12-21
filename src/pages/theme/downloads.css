@@ -172,6 +172,25 @@ h1 {
   background: #f59e0b;
 }
 
+/* The size is unknown, so a light slides across the bar instead. */
+.dl-progress-fill.unknown {
+  background: linear-gradient(90deg, transparent, #3b82f6, transparent) 0 0 / 40% 100% no-repeat;
+  animation: dl-unknown 1.2s linear infinite;
+}
+
+@keyframes dl-unknown {
+  from { background-position: -67% 0; }
+  to { background-position: 167% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-progress-fill.unknown {
+    animation: none;
+    background: #3b82f6;
+    opacity: 0.4;
+  }
+}
+
 .dl-footer {
   display: flex;
   justify-content: space-between;

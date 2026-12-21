@@ -48,7 +48,7 @@ npm run test:about          # peersky://about, the About links and the docs' ind
 npm run test:presence       # PeerChat presence (~1s)
 npm run test:badges         # Counts on the home bar's apps, and tabs on screen (~1s)
 npm run test:settings       # Settings every window hears, the default tab layout, P2P data lists (~1s)
-npm run test:browsing       # Pages in tabs: sign-in and page dialogs, popups, Leave site?, error and text pages, keys, mouse buttons, history suggestions, user agent, DevTools dock, media notes, Linux keyring (~1s)
+npm run test:browsing       # Pages in tabs: sign-in and page dialogs, popups, Leave site?, error and text pages, keys, mouse buttons, history suggestions, user agent, DevTools dock, downloads of unknown size, media notes, Linux keyring (~1s)
 npm run test:integration    # Real app restarts (~1 min)
 npm run coverage            # Coverage report
 ```
