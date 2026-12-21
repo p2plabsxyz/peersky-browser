@@ -220,14 +220,16 @@ is confirmed (`src/backup/phone-sync.js`):
 - the phone's private drive is added to the private drives as
   `Private files from your phone`, read-only here,
 - a desktop whose private key nothing uses yet (no private drive of its own,
-  no device met under it) takes the key the phone's devices share
+  no device met under it, no phone sent this identity) takes the key the
+  phone's devices share
   (`sharedKey`: the one a desktop sent the phone, or on a phone no desktop has
   linked, the phone's own; from a phone before 1.0 its drive's key) and the
   phone's profile id, and starts the private sync again under it, so it meets
   the person's other devices, lists them under My devices and opens their
   private drives. The phone, which looks for its devices under that key, is
-  then linked too. Before 1.0 it made a key of its own here and stayed alone;
-  sending from the phone again puts that right,
+  then linked too, and this desktop records it as the phone that holds this
+  identity, the same as after a send from here. Before 1.0 it made a key of
+  its own here and stayed alone; sending from the phone again puts that right,
 - PeerChat takes the phone's name, bio and picture, with this desktop's
   label after the name, and joins the phone's rooms,
 - P2PMD adds the phone's recent notes to its own, and takes the phone's name
@@ -268,7 +270,8 @@ Identity transfer creates an independent copy of the identity, and there is no
 cryptographic revocation: removing a phone could not take back keys already
 copied to it. What this desktop does keep is a guard against the accidental
 second phone (`src/backup/mobile-pairing.js`): an identity goes to one phone
-at a time, and Move to a new phone, on the phone in My devices, releases it.
+at a time, the one this desktop sent it to or the one whose send linked it,
+and Move to a new phone, on the phone in My devices, releases it.
 
 ## PeerChat on several devices
 

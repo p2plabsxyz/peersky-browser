@@ -21,6 +21,7 @@ import { PRIVATE_DRIVE_OWNERSHIP_FILE, isOwnedPrivateDrive } from '../../src/pro
 import { getOrCreatePrivateDriveKey, getPrivateDriveKey, getPrivateDriveKeyFor, rememberPrivateDriveKeyFor } from '../../src/backup/private-drive-key.js'
 import { recordDeviceHello } from '../../src/protocols/device-sync-state.js'
 import { buildPrivateDriveKeyExport } from '../../src/backup/private-drive-export.js'
+import { readPairedMobile, setPairedMobile } from '../../src/backup/mobile-pairing.js'
 
 async function makeTempDir (prefix) {
   return mkdtemp(path.join(os.tmpdir(), prefix))
@@ -267,6 +268,41 @@ describe('phone-sync', function () {
     recordDeviceHello(met, { id: '1'.repeat(64), type: 'phone' })
     expect((await applyPhoneSync(met, { tabs: [], bookmarks: [], privateDrives: [phoneDrive], sharedKey: 'c'.repeat(64) })).keyAdopted).to.equal(false)
     expect((await getPrivateDriveKey(met)).equals(metKey)).to.equal(true)
+  })
+
+  it('records the phone a send links, and keeps a key a phone holds', async function () {
+    const phoneDrive = { driveId: 'a'.repeat(64), key: 'b'.repeat(64) }
+    const shared = 'c'.repeat(64)
+    const phoneKey = 'd'.repeat(64)
+    const otherPhone = 'e'.repeat(64)
+
+    // Linked by the phone's send: that phone holds this identity now.
+    const linked = await makeTempDir('peersky-phone-sync-pair-')
+    await applyPhoneSync(linked, { tabs: [], bookmarks: [], privateDrives: [phoneDrive], sharedKey: shared }, { phoneKey })
+    expect((await readPairedMobile(linked)).encryptionPublicKey).to.equal(phoneKey)
+    // Another phone's send before the first comes online takes neither the
+    // key nor the phone's place.
+    const second = await applyPhoneSync(linked, { tabs: [], bookmarks: [], privateDrives: [], sharedKey: 'f'.repeat(64) }, { phoneKey: otherPhone })
+    expect(second).to.deep.include({ keyAdopted: false, linked: false, keyKept: true })
+    expect((await getPrivateDriveKey(linked)).toString('hex')).to.equal(shared)
+    expect((await readPairedMobile(linked)).encryptionPublicKey).to.equal(phoneKey)
+
+    // Sent from here to a phone that has not come online yet: the key it took stays.
+    const sent = await makeTempDir('peersky-phone-sync-pair-sent-')
+    const own = await getOrCreatePrivateDriveKey(sent)
+    await setPairedMobile(sent, phoneKey)
+    expect(await applyPhoneSync(sent, { tabs: [], bookmarks: [], privateDrives: [], sharedKey: shared }, { phoneKey: otherPhone })).to.deep.include({ keyAdopted: false, linked: false, keyKept: true })
+    expect((await getPrivateDriveKey(sent)).equals(own)).to.equal(true)
+    // That phone sending back links them, and it stays the one recorded.
+    expect(await applyPhoneSync(sent, { tabs: [], bookmarks: [], privateDrives: [], sharedKey: own.toString('hex') }, { phoneKey })).to.deep.include({ linked: true })
+    expect((await readPairedMobile(sent)).encryptionPublicKey).to.equal(phoneKey)
+
+    // A send that does not link records no phone.
+    const used = await makeTempDir('peersky-phone-sync-pair-used-')
+    await getOrCreatePrivateDriveKey(used)
+    await rememberPrivateHyperdrive(used, { name: 'mine', url: `hyper://${z32.encode(Buffer.from('f'.repeat(64), 'hex'))}/`, timestamp: 1, encrypted: true })
+    expect((await applyPhoneSync(used, { tabs: [], bookmarks: [], privateDrives: [], sharedKey: shared }, { phoneKey })).linked).to.equal(false)
+    expect(await readPairedMobile(used)).to.equal(null)
   })
 
   it('never touches a private drive this desktop made, whatever a phone lists', async function () {
