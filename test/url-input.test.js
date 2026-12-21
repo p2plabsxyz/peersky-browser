@@ -187,6 +187,20 @@ describe('the address bar suggestions', function () {
     expect(search.indexOf('this._autocompleteSelectedIndex = -1')).to.be.below(search.indexOf("navBoxIPC.invoke('history-search', query)"))
   })
 
+  // Where the address bar starts left of the open vertical tabs, as on Linux,
+  // the tabs hid the start of each suggestion (issue 264).
+  it('shows over the vertical tabs and the find bar, and under menus', function () {
+    const css = readSource('pages/theme/index.css')
+    const zIndex = (text, selector) => {
+      const start = text.indexOf(`${selector} {`)
+      return start === -1 ? NaN : Number(/z-index: (\d+)/.exec(text.slice(start, text.indexOf('}', start)))?.[1])
+    }
+    const shown = zIndex(css, '.header-container:has(.url-autocomplete-dropdown.visible)')
+    expect(shown).to.be.above(zIndex(readSource('pages/theme/vertical-tabs.css'), '.tabbar.vertical-tabs'))
+    expect(shown).to.be.above(zIndex(css, '\nfind-menu'))
+    expect(shown).to.be.below(zIndex(css, '.tab-context-menu,\n.tab-context-submenu'))
+  })
+
   it('opens a suggestion on Enter only while the address bar still shows it', function () {
     const keys = navBox.slice(navBox.indexOf('_handleAutocompleteKeydown (e)'), navBox.indexOf('_renderAutocompleteResults ()'))
     expect(keys).to.contain("if (selected && this.querySelector('#url')?.value === selected.url) {")

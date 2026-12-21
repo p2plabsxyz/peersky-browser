@@ -613,6 +613,12 @@ body.onboarding-active .webview-container {
   -webkit-app-region: drag;
 }
 
+/* Its suggestions go over the vertical tabs and the find bar, which hid the
+   start of each one where the address bar starts left of the open tabs. */
+.header-container:has(.url-autocomplete-dropdown.visible) {
+  z-index: 1002;
+}
+
 .titlebar {
   display: flex;
   height: 38px;
