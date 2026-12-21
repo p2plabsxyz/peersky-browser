@@ -36,6 +36,7 @@ import { toHyperFetchUrl } from './hyper-fetch-url.js'
 import { deviceSyncSnapshot, startDesktopDeviceSync } from './desktop-device-sync.js'
 import { listOwnPrivateDrives, listOwnPrivateFiles } from './own-private-files.js'
 import { driveFolderOf, hasViewer, hyperFileUrl, knownDriveName, listDriveFiles, listError, listFailure, viewerRedirect } from './hyperdrive-views.js'
+import { deleteDrivePath, reclaimStoreSpace } from './hyper-space.js'
 
 import { _suspendHyper, _hyperPublishFile, _hyperFetchToFile } from '../backup/hyper-backup.js'
 import { noteTook } from '../backup/link-progress.js'
@@ -548,6 +549,7 @@ async function ensurePrivateDeviceSync () {
       trustHostname: trustPrivateDriveHostname,
       // A phone that took a Link Device send from here says so.
       onTook: (mark, device) => noteTook(mark, device),
+      onPruned: () => { if (privateSdk === startedOn) reclaimSpaceOf(startedOn.corestore) },
       logger: log
     }).then((sync) => {
       if (privateSdk !== startedOn) {
@@ -1333,5 +1335,97 @@ async function listDriveFolder (url, recursive, retried) {
       throw listError('private', PRIVATE_DRIVE_ERROR)
     }
     throw error
+  }
+}
+
+function hyperStoragePath () {
+  return savedSdkOptions?.storage || path.join(app.getPath('userData'), 'hyper')
+}
+
+function privateStoragePath () {
+  return getPrivateSDKOptions(savedSdkOptions || { storage: hyperStoragePath() }, privateDeviceOnly).storage
+}
+
+// The space of what a store's drives deleted, given back in the background.
+function reclaimSpaceOf (store) {
+  const storage = store?.storage
+  if (!storage) return null
+  if (storage === sdk?.corestore?.storage) return reclaimStoreSpace(sdk.corestore, hyperStoragePath(), { logger: log })
+  if (storage === privateSdk?.corestore?.storage) return reclaimStoreSpace(privateSdk.corestore, privateStoragePath(), { logger: log })
+  return null
+}
+
+function openOwnPrivateDrive (url) {
+  return privateDeviceOnly ? privateSdk.getDrive(url) : privateKeyedFetch.openDrive(url)
+}
+
+// A drive, or a file or folder in it, from its address: the drive's own
+// address, its key in hex and the path.
+function uploadTarget (url) {
+  const target = typeof url === 'string' ? driveFolderOf(url) : null
+  const id = target && decodeDriveId(`hyper://${target.host}/`)
+  if (!id) throw new Error('This is not an address in a drive')
+  const folder = target.folder === '/' || new URL(url).pathname.endsWith('/')
+  return { driveUrl: `hyper://${target.host}/`, id, path: folder ? target.folder : target.folder.slice(0, -1) }
+}
+
+// The drives apps keep their own data in, which Delete leaves alone: PeerChat
+// names the drive of each room's files from the room.
+function isAppDrive (name) {
+  return APP_DRIVE_NAMES.has(name) || /^peerchat-[0-9a-f]{32}$/.test(String(name))
+}
+
+async function ownPrivateDriveOf (target) {
+  const own = await listOwnPrivateDrives(app.getPath('userData'))
+  return own.find((drive) => decodeDriveId(drive.url) === target.id) || null
+}
+
+/** Whether an address is in one of the private drives this computer made. */
+export async function isOwnPrivateUpload (url) {
+  try {
+    return Boolean(await ownPrivateDriveOf(uploadTarget(url)))
+  } catch {
+    return false
+  }
+}
+
+// Deletes a private upload in its drive, so on linked devices too. Only from
+// a drive this computer made.
+export async function deleteOwnPrivateFile (url) {
+  if (isSuspended) throw new Error('Hyper is busy, try again in a moment')
+  const target = uploadTarget(url)
+  const entry = await ownPrivateDriveOf(target)
+  if (!entry) throw new Error('This is not one of your private uploads')
+  await initializePrivateHyperSDK()
+  const drive = await openOwnPrivateDrive(entry.url)
+  const deleted = await deleteDrivePath(drive, target.path)
+  reclaimSpaceOf(drive.corestore)
+  return deleted
+}
+
+// Deletes a public upload, or a file or folder in it, here. Copies others took
+// stay with them, and an emptied drive leaves the P2P data list.
+export async function deletePublicUpload (url) {
+  if (isSuspended) throw new Error('Hyper is busy, try again in a moment')
+  const target = uploadTarget(url)
+  const listed = hyperCache.find((entry) => decodeDriveId(`hyper://${entry?.key}/`) === target.id)
+  if (!listed || isAppDrive(listed.name)) throw new Error('This is not one of your uploads')
+  await initializeHyperSDK()
+  const drive = await sdk.getDrive(target.driveUrl)
+  const deleted = await deleteDrivePath(drive, target.path)
+  if (!await hasEntries(drive)) {
+    hyperCache.splice(hyperCache.indexOf(listed), 1)
+    saveHyperCache()
+  }
+  reclaimSpaceOf(drive.corestore)
+  return deleted
+}
+
+async function hasEntries (drive) {
+  const entries = drive.list('/', { wait: false })[Symbol.asyncIterator]()
+  try {
+    return !(await entries.next()).done
+  } finally {
+    await entries.return?.()
   }
 }

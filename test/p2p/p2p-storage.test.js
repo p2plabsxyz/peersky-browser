@@ -380,6 +380,17 @@ describe('Reset P2P data, and the space read after it', function () {
     expect(main.indexOf("['p2p app registry', p2pAppRegistry.init()]")).to.be.greaterThan(reset)
   })
 
+  it('deletes an upload for Settings alone', async function () {
+    const channels = ['settings-delete-upload']
+    for (const channel of channels) {
+      for (const url of ['peersky://p2p/hyperdrive/', 'peersky://home/', 'hyper://settings/', 'https://example.com/', undefined]) {
+        let error = null
+        await handlers.get(channel)({ senderFrame: { url } }, 'hyper://example/').catch((caught) => { error = caught })
+        expect(error?.message, `${channel} from ${url}`).to.equal('Forbidden')
+      }
+    }
+  })
+
   it('tells only Settings how much space P2P data takes', async function () {
     const measure = handlers.get('settings-get-p2p-storage')
     expect((await measure({ senderFrame: { url: 'peersky://settings' } })).total).to.be.above(0)

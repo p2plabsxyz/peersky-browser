@@ -844,6 +844,7 @@ function createSettingsAPI (pageContext) {
       resetP2P: (opts = {}) => ipcRenderer.invoke('settings-reset-p2p', opts),
       // How much space P2P data takes, for the P2P data section
       getP2PStorage: () => ipcRenderer.invoke('settings-get-p2p-storage'),
+      deleteUpload: (url) => ipcRenderer.invoke('settings-delete-upload', url),
       uploadWallpaper: (fileData) => {
         if (!fileData || !fileData.name || !fileData.content) {
           throw new Error('File data must include name and content')
@@ -1383,9 +1384,13 @@ try {
         list: () => ipcRenderer.invoke('device-sync-list'),
         markSeen: () => ipcRenderer.invoke('device-sync-seen')
       },
-      // The private files this computer shared, for the same page alone.
+      // The private files this computer shared, for the same page alone, and
+      // a Delete for any upload it lists.
       privateFiles: {
         list: () => ipcRenderer.invoke('private-files-list')
+      },
+      uploads: {
+        delete: (url) => ipcRenderer.invoke('hyperdrive-delete-upload', url)
       },
       // A drive's files for its Files, Photos and Videos views, the number
       // their stored pictures go with, and a download. Those pages alone.

@@ -641,6 +641,20 @@ class SettingsManager {
       }
     })
 
+    // Settings alone asks for this. It frees space, so the numbers asked for
+    // next are read from what is left.
+    ipcMain.handle('settings-delete-upload', async (event, url) => {
+      if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) throw new Error('Forbidden')
+      try {
+        const { deleteUpload } = await import('./protocols/upload-delete.js')
+        return { ok: true, ...await deleteUpload(url) }
+      } catch (error) {
+        return { ok: false, error: error.message }
+      } finally {
+        measureStorage.forget()
+      }
+    })
+
     // Settings alone asks. The preload hands the channel to no other page.
     ipcMain.handle('settings-get-p2p-storage', async (event) => {
       if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) throw new Error('Forbidden')

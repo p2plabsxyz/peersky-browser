@@ -787,3 +787,98 @@ describe('IPFS protocol handler', function () {
     expect(saveIpfsCache.calledOnce).to.equal(true)
   })
 })
+
+// Delete on an IPFS upload, in the Hyperdrive app or P2P data. Before, an
+// upload could only be taken off its list, and its blocks stayed until Reset
+// P2P data.
+describe('deleting IPFS data', function () {
+  afterEach(function () {
+    sinon.restore()
+  })
+
+  class FakeCID {
+    constructor (value) {
+      this.value = String(value)
+      this.version = 1
+      this.multihash = { bytes: Buffer.from(this.value) }
+    }
+
+    toString () { return this.value }
+    toV1 () { return this }
+    static parse (value) { return new FakeCID(value) }
+  }
+
+  async function load ({ bigBlocks = 0 } = {}) {
+    // Each pin, with the blocks under it. One block is in both uploads.
+    const big = Array.from({ length: bigBlocks }, (_, i) => `bafy-big-${i}`)
+    const pins = new Map([
+      ['bafy-mine', ['bafy-mine', 'bafy-a', 'bafy-shared']],
+      ['bafy-other', ['bafy-other', 'bafy-shared']],
+      ['bafy-big', ['bafy-big', ...big]]
+    ])
+    const blocks = new Set(['bafy-mine', 'bafy-a', 'bafy-shared', 'bafy-other', 'bafy-opened', 'bafy-big', ...big])
+    const isPinned = (cid) => [...pins.values()].some((list) => list.includes(String(cid)))
+    const node = {
+      pins: {
+        add: async function * (cid) { yield cid },
+        rm: async function * (cid) {
+          const list = pins.get(String(cid))
+          if (!list) throw Object.assign(new Error('Not Found'), { name: 'NotFoundError' })
+          pins.delete(String(cid))
+          for (const child of list) yield new FakeCID(child)
+        },
+        isPinned: async (cid) => isPinned(cid)
+      },
+      blockstore: { delete: async (cid) => { blocks.delete(String(cid)) } },
+      gc: async () => { for (const block of [...blocks]) if (!isPinned(block)) blocks.delete(block) },
+      libp2p: { getPeers: () => [], contentRouting: { provide: sinon.stub().resolves() } }
+    }
+    const compacted = []
+    const blockstore = {
+      base: { encoder: { encode: (bytes) => Buffer.from(bytes).toString().toUpperCase() } },
+      db: { compactRange: async (start, end) => { compacted.push([start, end]) } }
+    }
+    const ipfsCache = [
+      { cid: 'bafy-mine', name: 'trip', url: 'ipfs://bafy-mine/', timestamp: 1 },
+      { cid: 'bafy-other', name: 'notes', url: 'ipfs://bafy-other/', timestamp: 2 },
+      { cid: 'bafy-big', name: 'film', url: 'ipfs://bafy-big/', timestamp: 3 }
+    ]
+    const saveIpfsCache = sinon.stub()
+    const { module } = await loadIpfsHandlerModule({
+      node,
+      CIDClass: FakeCID,
+      ipfsCache,
+      saveIpfsCache,
+      unixfs: {},
+      name: {},
+      dns: {}
+    })
+    await module.createHandler({ repo: 'test-ipfs-delete', blockstore }, { getBlobData: sinon.stub() })
+    return { module, blocks, compacted, ipfsCache, saveIpfsCache }
+  }
+
+  it('deletes an upload\'s blocks, all but those another upload holds, and takes it off its list', async function () {
+    const { module, blocks, compacted, ipfsCache, saveIpfsCache } = await load()
+    expect(await module.deleteIpfsUpload('bafy-mine')).to.deep.equal({ blocks: 2 })
+    expect([...blocks].sort()).to.deep.equal(['bafy-big', 'bafy-opened', 'bafy-other', 'bafy-shared'])
+    expect(ipfsCache.map((entry) => entry.cid)).to.deep.equal(['bafy-other', 'bafy-big'])
+    expect(saveIpfsCache.calledOnce).to.equal(true)
+    // The space of each deleted block is given back where it was kept.
+    expect(compacted).to.deep.equal([['/BAFY-MINE', '/BAFY-MINE\0'], ['/BAFY-A', '/BAFY-A\0']])
+  })
+
+  it('gives the space of a big upload back in one pass over the blocks', async function () {
+    const { module, blocks, compacted } = await load({ bigBlocks: 100 })
+    expect(await module.deleteIpfsUpload('bafy-big')).to.deep.equal({ blocks: 101 })
+    expect([...blocks].sort()).to.deep.equal(['bafy-a', 'bafy-mine', 'bafy-opened', 'bafy-other', 'bafy-shared'])
+    expect(compacted).to.deep.equal([['/', '0']])
+  })
+
+  it('deletes only an upload of this computer', async function () {
+    const { module, blocks } = await load()
+    let error = null
+    await module.deleteIpfsUpload('bafy-opened').catch((caught) => { error = caught })
+    expect(error?.message).to.equal('This is not one of your uploads')
+    expect(blocks.size).to.equal(6)
+  })
+})

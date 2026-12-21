@@ -21,6 +21,7 @@ const log = createLogger('protocols:ipfs')
 
 let sharedNode = null
 let sharedUnixFs = null
+let sharedBlockstore = null
 let isSuspended = false
 
 // Set by createHandler; starts (or joins) the one node boot. Exported through
@@ -51,6 +52,53 @@ export async function suspendIPFS () {
 export async function resumeIPFS () {
   isSuspended = false
   await _resumeIPFS(sharedNode)
+}
+
+// LevelDB keeps a deleted block's bytes until it rewrites the files that hold
+// it, so the space is given back by compacting where the deleted keys were.
+const BLOCK_KEYS = ['/', '0']
+// Each key's own range rewrites the table file that holds it, so past this
+// many keys one pass over every block costs less.
+const COMPACT_EACH_MAX = 64
+
+async function compactBlocks (range = BLOCK_KEYS) {
+  const db = sharedBlockstore?.db
+  if (typeof db?.compactRange !== 'function') return
+  await db.compactRange(range[0], range[1]).catch((error) => {
+    log.warn(`Could not give back the space of deleted IPFS blocks: ${error.message}`)
+  })
+}
+
+// Unpins one of this computer's IPFS uploads and deletes the blocks no other
+// pin holds. It leaves the P2P data list.
+export async function deleteIpfsUpload (cidText) {
+  if (isSuspended) throw new Error('IPFS is busy, try again in a moment')
+  const listed = ipfsCache.find((entry) => entry.cid === cidText)
+  if (!listed) throw new Error('This is not one of your uploads')
+  const cid = CID.parse(cidText)
+  await warmupIPFS()
+  if (!sharedNode) throw new Error('IPFS is not running')
+  const blocks = [cid]
+  try {
+    for await (const child of sharedNode.pins.rm(cid)) blocks.push(child)
+  } catch (error) {
+    if (error?.name !== 'NotFoundError') throw error
+  }
+  let deleted = 0
+  const keys = []
+  for (const block of new Map(blocks.map((each) => [each.toString(), each])).values()) {
+    if (await sharedNode.pins.isPinned(block)) continue
+    try {
+      await sharedNode.blockstore.delete(block)
+      if (sharedBlockstore?.base) keys.push(`/${sharedBlockstore.base.encoder.encode(block.multihash.bytes)}`)
+      deleted++
+    } catch {}
+  }
+  ipfsCache.splice(ipfsCache.indexOf(listed), 1)
+  saveIpfsCache()
+  if (keys.length > COMPACT_EACH_MAX) await compactBlocks()
+  else for (const key of keys) await compactBlocks([key, `${key}\0`])
+  return { blocks: deleted }
 }
 
 export async function ipfsPublishFile (filePath) {
@@ -154,8 +202,11 @@ export async function createHandler (ipfsOptions, session, securityOptions = {})
     }
     log.info('Initializing IPFS node...')
     const startTime = Date.now()
-    node = await createNode(ipfsOptions)
+    const options = typeof ipfsOptions === 'function' ? await ipfsOptions() : ipfsOptions
+    node = await createNode(options)
     log.info(`IPFS node initialized in ${Date.now() - startTime}ms`)
+    // The store the node keeps its blocks in, compacted after a delete.
+    sharedBlockstore = options?.blockstore || null
     unixFileSystem = unixfs(node)
     name = ipns(node)
     dnsLinkResolver = dnsLink(node)

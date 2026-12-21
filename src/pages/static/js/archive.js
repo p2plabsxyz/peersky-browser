@@ -1,6 +1,8 @@
+/* global askFirst, loadP2PStorage */
 const COPY_ICON = '<img src="peersky://static/assets/svg/copy.svg" width="16" height="16" alt="Copy">'
 const OPEN_ICON = '<img src="peersky://static/assets/svg/box-arrow-up-right.svg" width="16" height="16" alt="Open">'
 const REMOVE_ICON = '<img src="peersky://static/assets/svg/close.svg" width="16" height="16" alt="Remove">'
+const DELETE_ICON = '<img src="peersky://static/assets/svg/trash.svg" width="16" height="16" alt="Delete">'
 
 // The Hyper entries the lists were last drawn from, after the time filter. A
 // row of P2P app drives stands for all of an app's entries, found here.
@@ -37,6 +39,44 @@ function attachRemoveListeners (container) {
     })
   })
 }
+
+// The button that deletes an upload itself, here, and frees its space.
+function deleteButton (address, name) {
+  return `<button class="archive-action-btn delete-btn" data-delete-address="${address}" data-delete-name="${name}" title="Delete" aria-label="Delete ${name}">${DELETE_ICON}</button>`
+}
+
+function attachDeleteListeners (container) {
+  container.querySelectorAll('.delete-btn').forEach(btn => {
+    if (btn.dataset.listenerAttached) return
+    btn.dataset.listenerAttached = 'true'
+    btn.addEventListener('click', async () => {
+      if (!settingsAPI?.settings?.deleteUpload) return
+      const { deleteAddress, deleteName } = btn.dataset
+      const sure = await askFirst({
+        title: `Delete ${deleteName}?`,
+        text: 'It is deleted from this computer and its space is freed. Copies other people already have stay with them. This cannot be undone.',
+        yes: 'Delete',
+        danger: true
+      })
+      if (!sure) return
+      btn.disabled = true
+      try {
+        const result = await settingsAPI.settings.deleteUpload(deleteAddress)
+        if (!result?.ok) throw new Error(result?.error || 'Unknown error')
+        await loadArchiveData({ keepPage: true })
+        loadP2PStorage()
+        showSettingsSavedMessage(`${deleteName} deleted`)
+      } catch (err) {
+        btn.disabled = false
+        showSettingsSavedMessage('Could not delete it: ' + (err?.message || String(err)), 'error')
+      }
+    })
+  })
+}
+
+// PeerChat keeps the files sent in each room in a drive of its own, named
+// from the room. Deleting one here would break the room's attachments.
+const isRoomDrive = (name) => typeof name === 'string' && name.startsWith('peerchat-')
 
 // Known names used by built-in P2P apps for their internal draft and published storage
 const P2P_APP_DRIVE_NAMES = new Set([
@@ -104,6 +144,7 @@ async function loadArchiveData ({ keepPage = false } = {}) { // eslint-disable-l
     const attachRowListeners = (container) => {
       attachCopyListeners(container)
       attachRemoveListeners(container)
+      attachDeleteListeners(container)
     }
 
     await customElements.whenDefined('pagination-control')
@@ -160,6 +201,7 @@ async function loadArchiveData ({ keepPage = false } = {}) { // eslint-disable-l
             <td>
               <button class="archive-action-btn copy-btn" data-copy="${safeKey}" title="Copy Key">${COPY_ICON}</button>
               <a href="hyper://${safeKey}/" target="_blank" rel="noopener noreferrer" class="archive-action-btn" title="Open">${OPEN_ICON}</a>
+              ${isRoomDrive(item.name) ? '' : deleteButton(`hyper://${safeKey}/`, safeName)}
               ${removeButton('hyper', safeKey, safeName)}
             </td>
           </tr>`
@@ -192,6 +234,7 @@ async function loadArchiveData ({ keepPage = false } = {}) { // eslint-disable-l
             <td>
               <button class="archive-action-btn copy-btn" data-copy="${safeCid}" title="Copy CID">${COPY_ICON}</button>
               <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="archive-action-btn" title="Open">${OPEN_ICON}</a>
+              ${deleteButton(`ipfs://${safeCid}`, safeName)}
               ${removeButton('ipfs', safeCid, safeName)}
             </td>
           </tr>`

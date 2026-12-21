@@ -294,6 +294,7 @@ function createFallbackAPI (ipc) {
       clearBrowserCache: () => ipc.invoke('settings-clear-cache'),
       resetP2P: (opts = {}) => ipc.invoke('settings-reset-p2p', opts),
       getP2PStorage: () => ipc.invoke('settings-get-p2p-storage'),
+      deleteUpload: (url) => ipc.invoke('settings-delete-upload', url),
       uploadWallpaper: (filePath) => ipc.invoke('settings-upload-wallpaper', filePath),
       getArchiveData: () => ipc.invoke('settings-get-archive-data'),
       exportArchive: (jsonContent) => ipc.invoke('settings-export-archive', jsonContent),

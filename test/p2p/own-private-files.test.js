@@ -134,10 +134,18 @@ describe('the private files this desktop shared', function () {
     const handlers = new Map()
     const front = { name: 'the Hyperdrive tab in front' }
     let marked = 0
+    const deleted = []
     const { setupDeviceSyncIpc } = await esmock.strict('../../src/protocols/device-sync-ipc.js', {
       '../../src/protocols/hyper-handler.js': {
         getDeviceSyncSnapshot: () => ({ devices: [], files: [] }),
         getOwnPrivateFiles: async () => [{ type: 'file', name: 'mine.txt' }]
+      },
+      '../../src/protocols/upload-delete.js': {
+        deleteUpload: async (url) => {
+          if (!url.startsWith('hyper://mine/')) throw new Error('This is not one of your uploads')
+          deleted.push(url)
+          return { files: 1, bytes: 3 }
+        }
       },
       '../../src/protocols/device-sync-state.js': { markDeviceFilesSeen: () => { marked++; return true } },
       '../../src/tab-on-screen.js': { isTabOnScreen: async (contents) => contents === front }
@@ -166,6 +174,18 @@ describe('the private files this desktop shared', function () {
       expect(error?.message, String(url)).to.equal('Forbidden')
     }
     expect(marked).to.equal(1)
+
+    // Delete on an upload: the app alone, and only what this desktop made.
+    const remove = handlers.get('hyperdrive-delete-upload')
+    const app = { senderFrame: { url: 'peersky://p2p/hyperdrive/' } }
+    expect(await remove(app, 'hyper://mine/a.txt')).to.deep.equal({ ok: true, files: 1, bytes: 3 })
+    expect(await remove(app, 'hyper://theirs/b.txt')).to.deep.equal({ ok: false, error: 'This is not one of your uploads' })
+    for (const url of ['peersky://p2p/peerchat/', 'peersky://p2p/hyperdrive-evil/', 'peersky://settings/', undefined]) {
+      let error = null
+      await Promise.resolve().then(() => remove({ senderFrame: { url } }, 'hyper://mine/c.txt')).catch((caught) => { error = caught })
+      expect(error?.message, String(url)).to.equal('Forbidden')
+    }
+    expect(deleted).to.deep.equal(['hyper://mine/a.txt'])
     const { readFile } = await import('fs/promises')
     const preload = await readFile(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
     expect(preload).to.contain("list: () => ipcRenderer.invoke('private-files-list')")

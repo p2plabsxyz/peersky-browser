@@ -14,6 +14,7 @@ import {
 } from './device-sync-protocol.js'
 import {
   MAX_LISTED_ITEMS,
+  readDeviceSyncState,
   recordDeviceHello,
   recordDeviceSeen,
   recordDriveListing
@@ -61,7 +62,8 @@ const frameEncoding = {
  * what they write in view: each device is recorded with what it is, each drive
  * it lists is opened from that store, which replicates, and its top folder is
  * listed again whenever it grows. With `mirror`, every file is copied here as
- * well, unless the device that wrote it says it is on a cellular connection.
+ * well, unless the device that wrote it says it is on a cellular connection,
+ * and a file that device deletes is cleared here too (onPruned).
  *
  * With `link` (a device link) in place of the key, the devices meet and are
  * listed, and no drive goes either way. A device that holds the key does the
@@ -78,6 +80,7 @@ export function attachDeviceSync (runtime, {
   openDrive,
   rememberDrive = () => {},
   mirror = false,
+  onPruned = () => {},
   isMetered = () => false,
   onChange = () => {},
   // The send this device took a moment ago, said in its hello (tookMark), and
@@ -331,10 +334,16 @@ export function attachDeviceSync (runtime, {
     }
     entry.listing = (async () => {
       try {
+        const since = readDeviceSyncState(stateDirectory).listings[entry.id]?.version
         const listed = await listDriveTop(entry.drive, { keepSeq: true })
         if (closed || watched.get(entry.id) !== entry) return
         recordDriveListing(stateDirectory, entry.id, { ...listed, now: now() })
         changed()
+        if (mirror) {
+          await pruneDeleted(entry, since, listed.version).catch((error) => {
+            logger.warn?.(`[device sync] Could not clear a file a linked device deleted: ${error?.message || error}`)
+          })
+        }
       } catch (error) {
         logger.warn?.(`[device sync] Could not list a drive from a linked device: ${error?.message || error}`)
       }
@@ -346,6 +355,36 @@ export function attachDeviceSync (runtime, {
       }
     })
     return entry.listing
+  }
+
+  // The blocks of each file the drive lost, or wrote over, since it was last
+  // listed: a copy kept here goes as the file goes on its own device. Blocks
+  // another entry still points at, as a copy of a file does, stay.
+  async function pruneDeleted (entry, since, version) {
+    if (!Number.isSafeInteger(since) || since <= 0 || !Number.isSafeInteger(version) || since >= version) return
+    const drive = entry.drive
+    const gone = []
+    for await (const { left, right } of drive.diff(since, '/', { wait: false })) {
+      const blob = right?.value?.blob
+      if (blob && left?.value?.blob?.blockOffset !== blob.blockOffset) gone.push(blob)
+    }
+    if (!gone.length) return
+    const inUse = new Set()
+    for await (const node of drive.list('/', { wait: false })) {
+      if (node.value?.blob) inUse.add(node.value.blob.blockOffset)
+    }
+    const blobs = await drive.getBlobs()
+    let cleared = 0
+    for (const blob of gone) {
+      if (!(blob.blockLength > 0) || inUse.has(blob.blockOffset)) continue
+      await blobs.clear(blob)
+      cleared++
+    }
+    if (cleared) {
+      try {
+        onPruned(entry.id)
+      } catch {}
+    }
   }
 
   function startCopying (entry) {

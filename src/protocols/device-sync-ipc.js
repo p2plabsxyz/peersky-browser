@@ -1,6 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { isPeerskyAppPage } from '../backup/ipc-caller.js'
 import { getDeviceSyncSnapshot, getOwnPrivateFiles } from './hyper-handler.js'
+import { deleteUpload } from './upload-delete.js'
 import { markDeviceFilesSeen } from './device-sync-state.js'
 import { isTabOnScreen } from '../tab-on-screen.js'
 
@@ -25,5 +26,15 @@ export function setupDeviceSyncIpc () {
   ipcMain.handle('private-files-list', async (event) => {
     if (!isPeerskyAppPage(event?.senderFrame?.url, 'p2p', 'hyperdrive')) throw new Error('Forbidden')
     return { files: await getOwnPrivateFiles() }
+  })
+
+  // Delete on one of the app's uploads: only ones this desktop made.
+  ipcMain.handle('hyperdrive-delete-upload', async (event, url) => {
+    if (!isPeerskyAppPage(event?.senderFrame?.url, 'p2p', 'hyperdrive')) throw new Error('Forbidden')
+    try {
+      return { ok: true, ...await deleteUpload(url) }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
   })
 }

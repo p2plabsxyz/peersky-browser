@@ -41,8 +41,9 @@ const bootstrapConfig = {
   ]
 }
 
-export async function createNode() {
-  const options = await ipfsOptions();
+/** @param {any} [options] the stores to open, from ipfsOptions() unless given */
+export async function createNode(options) {
+  options = options ?? await ipfsOptions();
 
   const privateKey = await getLibp2pPrivateKey();
   const agentVersion = `peersky-browser/${version} ${userAgent()}`;

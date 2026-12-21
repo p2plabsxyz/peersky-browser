@@ -110,6 +110,11 @@ export async function measureP2PStorage (userDataDir, { parts = P2P_STORAGE_PART
   return { total, parts: sizes }
 }
 
+/** The space one file or folder takes on disk, in bytes, counted as above. */
+export function measureFolder (target) {
+  return sizeOf(target, new Set(), limit(MAX_PENDING))
+}
+
 /**
  * One measurement at a time: asked again while one runs, the caller gets that
  * one's answer, so opening the section a few times in a row walks the folders
