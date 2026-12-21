@@ -308,6 +308,23 @@ function fitOf (need, local, mesh, ram = 0) {
   return 'too-big'
 }
 
+// What this computer can run for itself: budget() is what it lends, which
+// Memory to lend can cap. ram is the free RAM beside a separate GPU, where
+// llama.cpp runs what the GPU cannot hold.
+async function memoryHere () {
+  const memory = (await node.engine.capabilities().catch(() => null))?.memory
+  return { local: memory?.usable ?? node.mesh.budget(), ram: memory?.unified === false ? memory.ram || 0 : 0 }
+}
+
+// The starter models for this computer, the largest first. Beside a
+// separate GPU, the few that need the least RAM on top of it come too.
+const PARTLY_IN_RAM = 3
+function recommendedFor ({ local, ram }) {
+  const here = node.store.recommended({ memory: local })
+  const larger = ram > 0 ? node.store.recommended({ memory: local + ram }).filter((r) => !here.some((h) => h.repo === r.repo)) : []
+  return [...larger.slice(-PARTLY_IN_RAM), ...here].map((r) => ({ ...r, fit: fitOf(r.need, local, 0, ram) }))
+}
+
 // What one quantization of a Hugging Face model needs, before its header is
 // read: the weights, a margin for the cache, and room to start.
 function fileNeed (bytes) {
@@ -368,12 +385,7 @@ async function call (method, args = []) {
     case 'searchModels': return hf.search(String(args[0] || ''), { limit: 20 })
     case 'modelFiles': {
       const files = await hf.files(String(args[0] || ''))
-      // What this computer can run for itself: budget() is what it lends,
-      // which Memory to lend can cap.
-      const caps = await node.engine.capabilities().catch(() => null)
-      const local = caps?.memory?.usable ?? mesh.budget()
-      // Beside a separate GPU, llama.cpp runs what it cannot hold from RAM.
-      const ram = caps?.memory?.unified === false ? caps.memory.ram || 0 : 0
+      const { local, ram } = await memoryHere()
       let pooled = local
       for (const peer of mesh.peers()) if (peer.scope === 'private' && peer.roles?.stage) pooled += peer.memory?.budget || 0
       // The vision projector a download brings along: the model reads
@@ -386,12 +398,8 @@ async function call (method, args = []) {
         quants: files.quants.map((q) => ({ ...q, fit: fitOf(fileNeed(q.bytes) + extra, local, pooled, ram) }))
       }
     }
-    case 'recommended': {
-      const caps = await node.engine.capabilities().catch(() => null)
-      const memory = caps?.memory?.usable ?? mesh.budget()
-      // Each one fits this computer; how well is its color in Settings.
-      return store.recommended({ memory }).map((r) => ({ ...r, fit: fitOf(r.need, memory, 0) }))
-    }
+    // Each one fits this computer; how well is its color in Settings.
+    case 'recommended': return recommendedFor(await memoryHere())
     case 'download': {
       const { repo, quant } = args[0] || {}
       // Answer at once; progress and the result come as events.

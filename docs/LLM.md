@@ -138,7 +138,8 @@ Models are GGUF files from Hugging Face. Get models offers two ways in.
 Recommended for this computer lists starter models converted by ggml-org
 that fit in what this computer can use, the six largest, from gpt-oss 120B
 for 96 GB machines down to Qwen3.5 0.8B, each with its size, what it is good
-at, and how well it runs here.
+at, and how well it runs here. Beside a separate GPU, up to three of the six
+run partly in RAM: the ones that need the least of it.
 
 Search Hugging Face finds up to 20 repositories with GGUF files, with their
 downloads, as the name is typed. A repository opens to its quantizations,

@@ -309,10 +309,17 @@ class FakeStore extends EventEmitter {
   recommended (opts) {
     this.note('recommended', opts)
     return [
+      { repo: 'ggml-org/gpt-oss-120b-GGUF', quant: 'MXFP4', bytes: 59 * GiB, need: 60 * GiB },
+      { repo: 'ggml-org/Qwen3.6-35B-A3B-GGUF', quant: 'Q4_K_M', bytes: 19 * GiB, need: 21 * GiB },
+      { repo: 'ggml-org/Qwen3.8-27B-GGUF', quant: 'Q4_K_M', bytes: 18 * GiB, need: 20 * GiB },
+      { repo: 'ggml-org/gemma-4-26B-A4B-it-GGUF', quant: 'Q4_0', bytes: 14 * GiB, need: 16 * GiB },
+      { repo: 'ggml-org/gpt-oss-20b-GGUF', quant: 'MXFP4', bytes: 11 * GiB, need: 13 * GiB },
+      // The larger file of a model whose smaller one fits a 12 GB GPU.
+      { repo: 'unsloth/Qwen3-8B-GGUF', quant: 'F16', bytes: 15 * GiB, need: 16.5 * GiB },
       { repo: 'unsloth/Qwen3-14B-GGUF', quant: 'Q4_K_M', bytes: 9 * GiB, need: 11.5 * GiB },
       { repo: 'unsloth/Qwen3-8B-GGUF', quant: 'Q4_K_M', bytes: 5 * GiB, need: 10 * GiB },
       { repo: 'unsloth/Qwen3.5-0.8B-GGUF', quant: 'Q4_0', bytes: 563036064, need: 2 * GiB }
-    ]
+    ].filter((r, i, all) => r.need <= opts.memory && all.findIndex((o) => o.repo === r.repo && o.need <= opts.memory) === i)
   }
 
   async add (spec) {
