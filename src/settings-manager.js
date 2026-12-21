@@ -12,7 +12,7 @@ import { clearPersistedPermissions } from './permissions.js'
 import p2pAppRegistry from './p2p-app-registry.js'
 import { measureP2PStorage, oneAtATime } from './p2p-storage.js'
 import { removeFromP2pDataList } from './p2p-data-lists.js'
-import { isOwnPeerskyPage, isPeerskyPage } from './backup/ipc-caller.js'
+import { assertCaller, isOwnPeerskyPage, isPeerskyPage } from './backup/ipc-caller.js'
 import { bumpCacheEpoch } from './protocols/hyperdrive-views.js'
 import { getPagesPath } from './protocols/pages-path.js'
 import { getBrowserSession } from './session.js'
@@ -475,7 +475,8 @@ class SettingsManager {
 
   registerIpcHandlers () {
     // Get all settings
-    ipcMain.handle('settings-get-all', async () => {
+    ipcMain.handle('settings-get-all', async (event) => {
+      assertCaller(event, 'settings')
       try {
         logDebug('Request: get all settings')
         return this.settings
@@ -500,7 +501,12 @@ class SettingsManager {
     })
 
     // Set setting
+    // The P2P apps page pins apps. Everything else is changed in Settings.
     ipcMain.handle('settings-set', async (event, key, value) => {
+      const from = event?.senderFrame?.url
+      if (!isPeerskyPage(from, 'settings') && !(key === 'pinnedP2PApps' && isPeerskyPage(from, 'p2p'))) {
+        throw new Error('Forbidden')
+      }
       try {
         logDebug(`Request: set ${key} = ${value}`)
 
@@ -532,7 +538,8 @@ class SettingsManager {
     })
 
     // Reset settings to defaults
-    ipcMain.handle('settings-reset', async () => {
+    ipcMain.handle('settings-reset', async (event) => {
+      assertCaller(event, 'settings')
       try {
         logDebug('Request: reset settings to defaults')
 
