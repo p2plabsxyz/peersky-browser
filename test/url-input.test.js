@@ -151,26 +151,40 @@ describe('the address bar suggestions', function () {
   const dismiss = navBox.slice(navBox.indexOf('_dismissAutocomplete () {'))
 
   it('ignores a search that lands after the query moved on', function () {
-    expect(search).to.contain('const epoch = this._autocompleteEpoch')
-    expect(search).to.contain('if (epoch !== this._autocompleteEpoch) return')
+    expect(search).to.contain('this._autocompleteNext = { query, epoch: this._autocompleteEpoch }')
+    expect(search).to.contain('if (epoch !== this._autocompleteEpoch) continue')
   })
 
   it('checks that before it stores or shows anything', function () {
-    expect(search.indexOf('if (epoch !== this._autocompleteEpoch) return')).to.be.below(search.indexOf('this._autocompleteResults = filteredResults'))
-    expect(search.indexOf('if (epoch !== this._autocompleteEpoch) return')).to.be.below(search.indexOf('this._showAutocomplete()'))
+    expect(search.indexOf('if (epoch !== this._autocompleteEpoch) continue')).to.be.below(search.indexOf('this._autocompleteResults = filteredResults'))
+    expect(search.indexOf('if (epoch !== this._autocompleteEpoch) continue')).to.be.below(search.indexOf('this._showAutocomplete()'))
   })
 
   it('moves the epoch on for new input and when navigating away', function () {
     expect(search).to.contain('this._autocompleteEpoch++')
     expect(dismiss).to.contain('this._autocompleteEpoch++')
+    expect(dismiss).to.contain('this._autocompleteNext = null')
+  })
+
+  // Every key waited 200 ms for typing to stop, so nothing showed while typing.
+  it('searches at once, one search at a time, the last thing typed next', function () {
+    expect(search).to.not.contain('setTimeout(')
+    expect(search).to.match(/this\._autocompleteNext = \{ query, epoch: this\._autocompleteEpoch \}\s+if \(!this\._autocompleteSearching\) this\._searchHistory\(\)/)
+    expect(search).to.match(/while \(this\._autocompleteNext\) \{\s+const \{ query, epoch \} = this\._autocompleteNext\s+this\._autocompleteNext = null/)
+    expect(search).to.match(/finally \{\s+this\._autocompleteSearching = false/)
+  })
+
+  it('gets the history ready as the address bar is focused', function () {
+    const listeners = navBox.slice(navBox.indexOf('attachAutocompleteListeners ()'), navBox.indexOf('_handleAutocompleteInput (value)'))
+    expect(listeners).to.match(/addEventListener\('focus', \(\) => \{\s+navBoxIPC\.invoke\('history-search-warm'\)\.catch\(\(\) => \{\}\)/)
   })
 
   // Picked with the down key, then cut down to github.com/p2plabsxyz/peerchat/,
   // Enter still opened the picked .../pulls/10.
   it('lets go of a picked suggestion as soon as the address is edited', function () {
     expect(search).to.match(/if \(this\._autocompleteSelectedIndex !== -1\) \{\s+this\._autocompleteSelectedIndex = -1\s+this\._updateAutocompleteSelection\(\)/)
-    // Before the search waits, not after it comes back.
-    expect(search.indexOf('this._autocompleteSelectedIndex = -1')).to.be.below(search.indexOf('setTimeout('))
+    // Before the search goes out, not after it comes back.
+    expect(search.indexOf('this._autocompleteSelectedIndex = -1')).to.be.below(search.indexOf("navBoxIPC.invoke('history-search', query)"))
   })
 
   it('opens a suggestion on Enter only while the address bar still shows it', function () {

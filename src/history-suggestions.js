@@ -90,78 +90,111 @@ export function rankHistorySuggestions (query, pages = [], sites = [], limit = M
 }
 
 // The script run in the History extension's own page, where its database is.
-// Kept as a function so it is real code, and sent as text.
-export function historyLookupScript (query) {
+// Kept as a function so it is real code, and sent as text. An empty query
+// only gets the page ready, and checks for visits deleted since.
+export function historyLookupScript (query, { check = false } = {}) {
   const options = {
     query,
-    // The extension builds a pattern from the words typed, so a bracket or a
-    // plus sign in them threw instead of matching.
-    pattern: query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
     prefix: historySitePrefix(query),
     pageLimit: PAGE_LOOKUP,
-    siteLimit: SITE_LOOKUP
+    siteLimit: SITE_LOOKUP,
+    check
   }
   return `(${lookupHistory.toString()})(${JSON.stringify(options)})`
 }
 
-// Runs inside the extension, so it uses nothing from this file.
-export async function lookupHistory ({ query, pattern, prefix, pageLimit, siteLimit }, scope = globalThis) {
-  const pick = (entry) => ({
-    url: entry.url || '',
-    title: entry.title || '',
-    host: entry.host || '',
-    timestamp: entry.timestamp || 0
-  })
-
+// Runs inside the extension, so it uses nothing from this file. Visits are
+// read into memory once, one entry per address, and each search reads only
+// the visits added since. Deleted visits show as a smaller count.
+export async function lookupHistory ({ query, prefix, pageLimit, siteLimit, check }, scope = globalThis) {
+  const CHUNK = 5000
   try {
+    // view.js opens the database as the page loads.
+    for (let waited = 0; !scope.db && waited < 5000; waited += 50) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    const db = scope.db
+    if (!db) return { error: 'History is not open' }
+
+    const index = scope.peerskyHistoryIndex || (scope.peerskyHistoryIndex = { queue: Promise.resolve() })
+    const reset = () => Object.assign(index, { lastId: 0, rows: 0, pages: new Map(), hosts: new Map(), order: null })
+    if (!index.pages) reset()
+    const serial = (task) => {
+      const run = index.queue.then(task)
+      index.queue = run.catch(() => {})
+      return run
+    }
+    const readNew = async () => {
+      for (;;) {
+        const rows = await db.getAll('navigated', scope.IDBKeyRange.lowerBound(index.lastId, true), CHUNK)
+        for (const row of rows) {
+          if (typeof row.url !== 'string') continue
+          const timestamp = Number(row.timestamp) || 0
+          const title = row.title || ''
+          const page = index.pages.get(row.url)
+          if (!page) {
+            index.pages.set(row.url, { url: row.url, title, host: row.host || '', timestamp, text: `${row.url} ${title}`.toLowerCase() })
+          } else if (timestamp >= page.timestamp) {
+            page.timestamp = timestamp
+            if (title && title !== page.title) Object.assign(page, { title, text: `${row.url} ${title}`.toLowerCase() })
+          }
+          if (row.host) {
+            const site = index.hosts.get(row.host) || { host: row.host, visits: 0 }
+            Object.assign(site, { protocol: row.protocol, visits: site.visits + 1, latest: timestamp })
+            index.hosts.set(row.host, site)
+          }
+        }
+        if (rows.length) {
+          index.lastId = rows[rows.length - 1].id
+          index.rows += rows.length
+          index.order = null
+        }
+        if (rows.length < CHUNK) return
+      }
+    }
+
+    await serial(readNew)
+    if (check) {
+      const { lastId, rows } = index
+      db.count('navigated', scope.IDBKeyRange.upperBound(lastId)).then((total) => {
+        if (total !== rows) serial(() => { reset(); return readNew() })
+      }).catch(() => {})
+    }
+    if (!query) return { pages: [], sites: [] }
+
+    // Every word typed, in the order typed, as the extension's own search does.
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    const matches = (text) => {
+      let at = 0
+      for (const word of words) {
+        const found = text.indexOf(word, at)
+        if (found === -1) return false
+        at = found + word.length
+      }
+      return true
+    }
+    if (!index.order) index.order = [...index.pages.values()].sort((a, b) => b.timestamp - a.timestamp)
     const pages = []
-    if (typeof scope.search === 'function') {
-      for await (const entry of scope.search(pattern, pageLimit)) pages.push(pick(entry))
-    } else if (scope.db) {
-      // Every word typed has to appear, checked with includes rather than a pattern.
-      const terms = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 10)
-      const seen = new Set()
-      const index = scope.db.transaction('navigated', 'readonly').objectStore('navigated').index('timestamp')
-      let cursor = await index.openCursor(null, 'prev')
-      while (cursor && pages.length < pageLimit) {
-        const entry = cursor.value
-        const text = (entry.search || `${entry.url} ${entry.title}`).toLowerCase()
-        if (!seen.has(entry.url) && terms.every((term) => text.includes(term))) {
-          seen.add(entry.url)
-          pages.push(pick(entry))
-        }
-        cursor = await cursor.continue()
-      }
-    } else {
-      return { error: 'search function and db not available' }
+    for (const page of index.order) {
+      if (!matches(page.text)) continue
+      pages.push({ url: page.url, title: page.title, host: page.host, timestamp: page.timestamp })
+      if (pages.length >= pageLimit) break
     }
 
-    // Each visit is a row, so the rows for a host count its visits.
     const sites = []
-    if (prefix && scope.db) {
-      const Range = scope.IDBKeyRange
-      const store = scope.db.transaction('navigated', 'readonly').objectStore('navigated')
-      const hosts = store.index('host')
-      const urls = store.index('url')
-      const found = new Set()
-      for (const start of [prefix, `www.${prefix}`, `m.${prefix}`, `mobile.${prefix}`]) {
-        let cursor = await hosts.openKeyCursor(Range.bound(start, `${start}￿`), 'nextunique')
-        while (cursor && found.size < siteLimit) {
-          found.add(cursor.key)
-          cursor = await cursor.continue()
-        }
+    if (prefix) {
+      const starts = [prefix, `www.${prefix}`, `m.${prefix}`, `mobile.${prefix}`]
+      for (const site of index.hosts.values()) {
+        if (starts.some((start) => site.host.startsWith(start))) sites.push(site)
       }
-      for (const host of found) {
-        const visits = await hosts.count(Range.only(host))
-        const last = await hosts.openCursor(Range.only(host), 'prev')
-        if (!last) continue
-        const { protocol, timestamp } = last.value
-        const home = await urls.openCursor(Range.only(`${protocol}//${host}/`), 'prev')
-        sites.push({ host, protocol, visits, latest: timestamp || 0, title: home?.value?.title || '' })
-      }
+      sites.sort((a, b) => b.visits - a.visits || b.latest - a.latest).splice(siteLimit)
     }
-
-    return { pages, sites }
+    return {
+      pages,
+      sites: sites.map(({ host, protocol, visits, latest }) => ({
+        host, protocol, visits, latest, title: index.pages.get(`${protocol}//${host}/`)?.title || ''
+      }))
+    }
   } catch (error) {
     console.error('[peersky-history] Search error:', error)
     return { error: error.message || 'Search failed' }

@@ -58,7 +58,8 @@ class NavBox extends HTMLElement {
     this._pageUrl = ''
 
     // Autocomplete state
-    this._autocompleteDebounceTimer = null
+    this._autocompleteNext = null
+    this._autocompleteSearching = false
     this._autocompleteSelectedIndex = -1
     this._autocompleteResults = []
     // The query the current results answer, so a stale list is not reopened for
@@ -1105,7 +1106,7 @@ class NavBox extends HTMLElement {
   }
 
   _resolvePageUrl () {
-    const tabBar = document.querySelector('tab-bar')
+    const tabBar = document.querySelector('#tabbar')
     const fromWebview = tabBar?.getActiveWebview?.()?.getURL?.()
     if (fromWebview) return fromWebview
     return this._pageUrl || ''
@@ -1158,6 +1159,7 @@ class NavBox extends HTMLElement {
 
     // Focus event - show suggestions if there's input
     urlInput.addEventListener('focus', () => {
+      navBoxIPC.invoke('history-search-warm').catch(() => {})
       const query = urlInput.value.trim()
       if (query.length > 0 && this._autocompleteResults.length > 0 && query === this._autocompleteQuery) {
         this._showAutocomplete()
@@ -1181,11 +1183,7 @@ class NavBox extends HTMLElement {
     })
   }
 
-  async _handleAutocompleteInput (value) {
-    // Clear any pending debounce timer
-    if (this._autocompleteDebounceTimer) {
-      clearTimeout(this._autocompleteDebounceTimer)
-    }
+  _handleAutocompleteInput (value) {
     this._autocompleteEpoch++
     // What is typed is what Enter opens now. A suggestion picked with the arrow
     // keys stayed picked until the next search came back, and Enter in that
@@ -1205,45 +1203,45 @@ class NavBox extends HTMLElement {
       return
     }
 
-    // Debounce the search (200ms)
-    this._autocompleteDebounceTimer = setTimeout(async () => {
-      const epoch = this._autocompleteEpoch
-      try {
-        const result = await navBoxIPC.invoke('history-search', query)
+    // Searched at once, one search at a time: keys typed while one is out
+    // wait for it, and only the last of them is searched next.
+    this._autocompleteNext = { query, epoch: this._autocompleteEpoch }
+    if (!this._autocompleteSearching) this._searchHistory()
+  }
+
+  async _searchHistory () {
+    this._autocompleteSearching = true
+    try {
+      while (this._autocompleteNext) {
+        const { query, epoch } = this._autocompleteNext
+        this._autocompleteNext = null
+        let result = null
+        try {
+          result = await navBoxIPC.invoke('history-search', query)
+        } catch (error) {
+          console.error('[NavBox] History search failed:', error)
+        }
         // Dropped if the query moved on or Enter navigated while this was out.
-        if (epoch !== this._autocompleteEpoch) return
+        if (epoch !== this._autocompleteEpoch) continue
 
-        if (result.success && result.results && result.results.length > 0) {
-          // Get current page URL from active webview via tab-bar
-          const tabBar = document.querySelector('tab-bar')
-          const currentPageUrl = tabBar?.getActiveWebview()?.getURL?.()
-
-          // Filter out current page from suggestions
-          const filteredResults = currentPageUrl
-            ? result.results.filter(r => r.url !== currentPageUrl)
-            : result.results
-
-          if (filteredResults.length > 0) {
-            this._autocompleteResults = filteredResults
-            this._autocompleteQuery = query
-            this._autocompleteSelectedIndex = -1
-            this._renderAutocompleteResults()
-            this._showAutocomplete()
-          } else {
-            this._autocompleteResults = []
-            this._autocompleteQuery = ''
-            this._hideAutocomplete()
-          }
+        const currentPageUrl = this._resolvePageUrl()
+        const filteredResults = (result?.success && result.results ? result.results : [])
+          .filter(r => r.url !== currentPageUrl)
+        if (filteredResults.length > 0) {
+          this._autocompleteResults = filteredResults
+          this._autocompleteQuery = query
+          this._autocompleteSelectedIndex = -1
+          this._renderAutocompleteResults()
+          this._showAutocomplete()
         } else {
           this._autocompleteResults = []
           this._autocompleteQuery = ''
           this._hideAutocomplete()
         }
-      } catch (error) {
-        console.error('[NavBox] History search failed:', error)
-        this._hideAutocomplete()
       }
-    }, 200)
+    } finally {
+      this._autocompleteSearching = false
+    }
   }
 
   _handleAutocompleteKeydown (e) {
@@ -1419,14 +1417,11 @@ class NavBox extends HTMLElement {
   }
 
   // Hiding alone keeps the cached query so refocusing restores the list. After
-  // navigating that cache has to go, or a late debounce or the focus handler
+  // navigating that cache has to go, or a late search or the focus handler
   // reopens the dropdown over the page that just loaded.
   _dismissAutocomplete () {
     this._autocompleteEpoch++
-    if (this._autocompleteDebounceTimer) {
-      clearTimeout(this._autocompleteDebounceTimer)
-      this._autocompleteDebounceTimer = null
-    }
+    this._autocompleteNext = null
     this._autocompleteResults = []
     this._autocompleteQuery = ''
     this._hideAutocomplete()
