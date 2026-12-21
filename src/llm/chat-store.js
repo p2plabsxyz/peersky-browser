@@ -167,13 +167,16 @@ function toBuffer (bytes) {
 }
 
 // The media ids a chat's messages show: pictures and audio, maps, and the
-// copies of the pictures its questions went with.
-function mediaIn (messages) {
-  const ids = new Set()
+// copies of the pictures its questions went with, in every version of an
+// edited question too (AI Chat's versions.js).
+const MAX_VERSION_DEPTH = 40
+export function mediaIn (messages, ids = new Set(), depth = 0) {
   for (const m of Array.isArray(messages) ? messages : []) {
     if (isMediaId(m?.media?.id)) ids.add(m.media.id)
     if (isMediaId(m?.map?.id)) ids.add(m.map.id)
     for (const f of Array.isArray(m?.files) ? m.files : []) if (isMediaId(f?.media)) ids.add(f.media)
+    if (depth >= MAX_VERSION_DEPTH || !Array.isArray(m?.versions)) continue
+    for (const v of m.versions) if (Array.isArray(v?.after)) mediaIn(v.after, ids, depth + 1)
   }
   return ids
 }

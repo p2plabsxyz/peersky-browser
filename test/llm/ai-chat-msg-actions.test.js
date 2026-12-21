@@ -272,7 +272,7 @@ describe('AI Chat: what a message has under it', function () {
     // Folded by CSS only; a printed chat shows it all, with no Read more.
     expect(page).to.match(/\.msg-bubble\.msg-collapsed \{[^}]*max-height: 15em; overflow: hidden;/)
     expect(page).to.include('.msg-bubble.msg-collapsed { max-height: none; -webkit-mask-image: none; mask-image: none; }')
-    expect(page).to.include('#sidebar, #message-form, .msg-actions, .msg-edit-area, .msg-read-more, #drop-overlay,')
+    expect(page).to.include('#sidebar, #message-form, .msg-actions, .msg-versions, .msg-edit-area, .msg-read-more, #drop-overlay,')
     // Both message boxes grow and expand the same way.
     expect(chat).to.include('const promptSize    = growingBox(promptBox);')
     expect(chat).to.include('micBtn.before(promptSize.button);')

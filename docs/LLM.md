@@ -694,6 +694,15 @@ Edit opens grow with the words; Expand by them (in the edit box always, in
 the message box once its words fill it) makes the box tall for long words,
 and Collapse makes it small again, as sending does (`growingBox`).
 
+Edit sends the new words, and what came after the message makes way for
+their answer but is kept: the message shows "‹ 2/2 ›" under it, and the
+arrows put another version on screen with the chat that came after it
+(`versions.js`, 20 versions a message at most, the oldest going first). The
+chat goes on from the version on screen, and memory has that one only: a
+version that leaves the screen leaves memory, and one put back goes in again
+at its own time. The versions are kept with the chat. While an answer comes,
+the arrows wait for it. An agent's chat keeps no versions.
+
 Models run on the person's own devices, so answers can take longer than
 with cloud AI. When no words have
 come 10 seconds after sending (20 seconds for the first answer on the page,
