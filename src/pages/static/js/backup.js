@@ -208,7 +208,7 @@ async function loadDevices () {
     list.appendChild(deviceRow({
       icon: '#i-display',
       title: 'No other device yet',
-      description: 'Your phone and other computers show here once the latest PeerSky is open on them and both are online.'
+      description: 'Your phone and other computers show here once linked and online. To link one, use Sync with another device on either of them.'
     }))
   }
 }

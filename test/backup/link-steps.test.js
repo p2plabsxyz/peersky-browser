@@ -108,6 +108,15 @@ describe('Link Device steps', function () {
     expect(html + about).not.to.match(/Moving to a new phone/)
   })
 
+  // A phone that sent here before linking came with no key, so waiting for
+  // it never helps: the empty list says how to link one.
+  it('says how to link a device when none is linked', async function () {
+    const page = await read('pages/static/js/backup.js')
+    const load = page.slice(page.indexOf('async function loadDevices'), page.indexOf('function showDevice'))
+    expect(load).to.contain("title: 'No other device yet'")
+    expect(load).to.contain("'Your phone and other computers show here once linked and online. To link one, use Sync with another device on either of them.'")
+  })
+
   // A pairing code in Receive here switched to Send from here without a word.
   it('asks before switching when a code or link is for the other way', async function () {
     const html = await read('pages/backup.html')
