@@ -641,8 +641,40 @@ class SettingsManager {
       }
     })
 
-    // Settings alone asks for this. It frees space, so the numbers asked for
-    // next are read from what is left.
+    // Settings alone asks for these. Each frees space, so the numbers asked
+    // for next are read from what is left.
+    ipcMain.handle('settings-clear-p2p-cache', async (event) => {
+      if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) throw new Error('Forbidden')
+      try {
+        const { clearHyperCache } = await import('./protocols/hyper-handler.js')
+        const { clearIpfsCache } = await import('./protocols/ipfs-handler.js')
+        const hyper = await clearHyperCache()
+        await clearIpfsCache()
+        // The Hyperdrive app's views keep pictures of other people's drives.
+        await bumpCacheEpoch(app.getPath('userData')).catch(() => {})
+        return { success: true, removed: hyper.removed }
+      } catch (error) {
+        logDebug(`Failed to clear the P2P cache: ${error.message}`)
+        return { success: false, error: error.message }
+      } finally {
+        measureStorage.forget()
+      }
+    })
+
+    ipcMain.handle('settings-delete-private-uploads', async (event) => {
+      if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) throw new Error('Forbidden')
+      try {
+        const { deleteOwnPrivateUploads } = await import('./protocols/hyper-handler.js')
+        const { files } = await deleteOwnPrivateUploads()
+        return { success: true, files }
+      } catch (error) {
+        logDebug(`Failed to delete private uploads: ${error.message}`)
+        return { success: false, error: error.message }
+      } finally {
+        measureStorage.forget()
+      }
+    })
+
     ipcMain.handle('settings-delete-upload', async (event, url) => {
       if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) throw new Error('Forbidden')
       try {

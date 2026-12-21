@@ -210,7 +210,7 @@ function openResetP2PModal () {
 
         <div class="modal-body">
           <div class="copy">
-            This clears the IPFS and public Hyper data on this computer, with PeerChat's rooms, profile and messages here. PeerChat and Hyper start fresh, so other people see this computer as a <span class="emphasis">new device</span>. Your private drives and torrent downloads are kept. PeerSky restarts to finish.
+            This clears the IPFS and public Hyper data on this computer, with PeerChat's rooms, profile and messages here, AI Chat's chats, agents and memory, your AI meshes and the P2P apps you added. PeerChat and Hyper start fresh, so other people see this computer as a <span class="emphasis">new device</span>. Your private drives, torrent downloads and AI models are kept. PeerSky restarts to finish.
           </div>
 
           <label class="checkbox-row">
@@ -294,6 +294,8 @@ function createFallbackAPI (ipc) {
       clearBrowserCache: () => ipc.invoke('settings-clear-cache'),
       resetP2P: (opts = {}) => ipc.invoke('settings-reset-p2p', opts),
       getP2PStorage: () => ipc.invoke('settings-get-p2p-storage'),
+      clearP2PCache: () => ipc.invoke('settings-clear-p2p-cache'),
+      deletePrivateUploads: () => ipc.invoke('settings-delete-private-uploads'),
       deleteUpload: (url) => ipc.invoke('settings-delete-upload', url),
       uploadWallpaper: (filePath) => ipc.invoke('settings-upload-wallpaper', filePath),
       getArchiveData: () => ipc.invoke('settings-get-archive-data'),
@@ -446,6 +448,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const wallpaperRemove = document.getElementById('wallpaper-remove')
   const clearBrowserCacheBtn = document.getElementById('clear-browser-cache')
   const resetP2PBtn = document.getElementById('reset-p2p')
+  const clearP2PCacheBtn = document.getElementById('clear-p2p-cache')
+  const deletePrivateUploadsBtn = document.getElementById('delete-private-uploads')
 
   const autoUpdateEnabled = document.getElementById('auto-update-enabled')
   const checkForUpdatesBtn = document.getElementById('check-for-updates')
@@ -547,6 +551,34 @@ document.addEventListener('DOMContentLoaded', async () => {
     } finally {
       clearBrowserCacheBtn.disabled = false
     }
+  })
+
+  clearP2PCacheBtn?.addEventListener('click', async () => {
+    const sure = await askFirst({
+      title: 'Clear downloaded P2P cache?',
+      text: 'This removes Hyper and IPFS data downloaded from other peers. Your own drives and uploads, PeerChat rooms and message history are kept.',
+      yes: 'Clear'
+    })
+    if (!sure) return
+    await runP2PDataAction(clearP2PCacheBtn, 'Clearing...', async () => {
+      const result = await settingsAPI.settings.clearP2PCache()
+      if (!result?.success) throw new Error(result?.error || 'Unknown error')
+      showSettingsSavedMessage('P2P cache cleared')
+    }, 'Unable to clear downloaded P2P cache')
+  })
+
+  deletePrivateUploadsBtn?.addEventListener('click', async () => {
+    const sure = await askFirst({
+      title: 'Delete your private uploads?',
+      text: 'Every file you uploaded in private from this computer is deleted, here and on your linked devices, and its space is freed. Private files from your other devices stay. This cannot be undone.',
+      yes: 'Delete'
+    })
+    if (!sure) return
+    await runP2PDataAction(deletePrivateUploadsBtn, 'Deleting...', async () => {
+      const result = await settingsAPI.settings.deletePrivateUploads()
+      if (!result?.success) throw new Error(result?.error || 'Unknown error')
+      showSettingsSavedMessage(result.files === 1 ? '1 private file deleted' : `${result.files || 0} private files deleted`)
+    }, 'Unable to delete private uploads')
   })
 
   resetP2PBtn?.addEventListener('click', async () => {
@@ -1344,6 +1376,24 @@ async function loadP2PStorage () {
     console.error('Failed to measure P2P data:', error)
     total.textContent = 'Could not be measured'
     for (const cell of document.querySelectorAll('[data-storage-part]')) cell.textContent = '-'
+  }
+}
+
+// A button of P2P data that frees space: busy while it runs, and the numbers
+// read again after, whether it worked or stopped halfway.
+async function runP2PDataAction (button, busyText, action, failure) {
+  const label = button.textContent
+  button.disabled = true
+  button.textContent = busyText
+  try {
+    await action()
+  } catch (err) {
+    console.error(err)
+    showSettingsSavedMessage(`${failure}: ${err.message}`, 'error')
+  } finally {
+    button.disabled = false
+    button.textContent = label
+    loadP2PStorage()
   }
 }
 

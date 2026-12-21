@@ -69,6 +69,16 @@ async function compactBlocks (range = BLOCK_KEYS) {
   })
 }
 
+// Clear P2P cache: unpinned blocks, what was opened over IPFS, go. This
+// computer's own uploads are pinned and stay.
+export async function clearIpfsCache () {
+  if (isSuspended) throw new Error('IPFS is busy, try again in a moment')
+  await warmupIPFS()
+  if (!sharedNode) return
+  await sharedNode.gc()
+  await compactBlocks()
+}
+
 // Unpins one of this computer's IPFS uploads and deletes the blocks no other
 // pin holds. It leaves the P2P data list.
 export async function deleteIpfsUpload (cidText) {

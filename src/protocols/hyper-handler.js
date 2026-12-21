@@ -6,6 +6,7 @@ import { app, safeStorage } from 'electron'
 import { create as createSDK } from 'hyper-sdk'
 import HyperDHTmDNS from '@p2plabs/hyperdht-mdns'
 import makeHyperFetch from 'hypercore-fetch'
+import Corestore from 'corestore'
 import hypercoreCrypto from 'hypercore-crypto'
 import z32 from 'z32'
 import {
@@ -36,7 +37,7 @@ import { toHyperFetchUrl } from './hyper-fetch-url.js'
 import { deviceSyncSnapshot, startDesktopDeviceSync } from './desktop-device-sync.js'
 import { listOwnPrivateDrives, listOwnPrivateFiles } from './own-private-files.js'
 import { driveFolderOf, hasViewer, hyperFileUrl, knownDriveName, listDriveFiles, listError, listFailure, viewerRedirect } from './hyperdrive-views.js'
-import { deleteDrivePath, reclaimStoreSpace } from './hyper-space.js'
+import { clearDownloadedCores, deleteDrivePath, reclaimStoreSpace } from './hyper-space.js'
 
 import { _suspendHyper, _hyperPublishFile, _hyperFetchToFile } from '../backup/hyper-backup.js'
 import { noteTook } from '../backup/link-progress.js'
@@ -712,12 +713,12 @@ export async function suspendHyper ({ recover = true } = {}) {
 }
 
 // Reopen the corestore after a backup copy completes.
-export async function resumeHyper () {
+export async function resumeHyper ({ privateStore = true } = {}) {
   isSuspended = false
   if (!savedSdkOptions) return
   log.info('Re-initializing Hyper SDK after backup...')
   await initializeHyperSDK()
-  await initializePrivateHyperSDK()
+  if (privateStore) await initializePrivateHyperSDK()
 }
 
 // Publish a file into a fresh writable Hyperdrive and return its shareable
@@ -1355,8 +1356,53 @@ function reclaimSpaceOf (store) {
   return null
 }
 
+/**
+ * Settings, P2P data, Clear P2P cache: what the public store holds of other
+ * people's drives goes, with both stores closed, as a backup closes them.
+ * Drives this computer writes and PeerChat's logs stay.
+ * @returns {Promise<{ removed: number, kept: number, failed: number }>}
+ */
+export async function clearHyperCache () {
+  if (isSuspended) throw new Error('Hyper is busy, try again in a moment')
+  const storage = hyperStoragePath()
+  const privateStore = privateSdk != null
+  await suspendHyper()
+  try {
+    const store = new Corestore(storage)
+    try {
+      const result = await clearDownloadedCores(store)
+      await reclaimStoreSpace(store, storage, { logger: log })
+      return result
+    } finally {
+      await store.close()
+    }
+  } finally {
+    await resumeHyper({ privateStore })
+  }
+}
+
 function openOwnPrivateDrive (url) {
   return privateDeviceOnly ? privateSdk.getDrive(url) : privateKeyedFetch.openDrive(url)
+}
+
+// Delete private uploads: empties the private drives this computer made, so the
+// files go on linked devices too. A phone's drives are not this computer's to delete.
+export async function deleteOwnPrivateUploads () {
+  if (isSuspended) throw new Error('Hyper is busy, try again in a moment')
+  const drives = await listOwnPrivateDrives(app.getPath('userData'))
+  const deleted = { files: 0, bytes: 0 }
+  if (!drives.length) return deleted
+  await initializePrivateHyperSDK()
+  const opened = privateSdk
+  for (const entry of drives) {
+    const drive = await openOwnPrivateDrive(entry.url)
+    if (!drive?.writable) continue
+    const result = await deleteDrivePath(drive, '/')
+    deleted.files += result.files
+    deleted.bytes += result.bytes
+  }
+  if (deleted.files) await reclaimStoreSpace(opened.corestore, privateStoragePath(), { logger: log })
+  return deleted
 }
 
 // A drive, or a file or folder in it, from its address: the drive's own

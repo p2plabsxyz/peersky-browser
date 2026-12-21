@@ -380,8 +380,8 @@ describe('Reset P2P data, and the space read after it', function () {
     expect(main.indexOf("['p2p app registry', p2pAppRegistry.init()]")).to.be.greaterThan(reset)
   })
 
-  it('deletes an upload for Settings alone', async function () {
-    const channels = ['settings-delete-upload']
+  it('clears the cache and deletes uploads for Settings alone', async function () {
+    const channels = ['settings-clear-p2p-cache', 'settings-delete-private-uploads', 'settings-delete-upload']
     for (const channel of channels) {
       for (const url of ['peersky://p2p/hyperdrive/', 'peersky://home/', 'hyper://settings/', 'https://example.com/', undefined]) {
         let error = null

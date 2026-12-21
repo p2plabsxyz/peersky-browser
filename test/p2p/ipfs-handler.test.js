@@ -788,9 +788,9 @@ describe('IPFS protocol handler', function () {
   })
 })
 
-// Delete on an IPFS upload, in the Hyperdrive app or P2P data. Before, an
-// upload could only be taken off its list, and its blocks stayed until Reset
-// P2P data.
+// Delete on an IPFS upload, in the Hyperdrive app or P2P data, and Clear P2P
+// cache in Settings. Before, an upload could only be taken off its list, and
+// its blocks stayed until Reset P2P data.
 describe('deleting IPFS data', function () {
   afterEach(function () {
     sinon.restore()
@@ -880,5 +880,12 @@ describe('deleting IPFS data', function () {
     await module.deleteIpfsUpload('bafy-opened').catch((caught) => { error = caught })
     expect(error?.message).to.equal('This is not one of your uploads')
     expect(blocks.size).to.equal(6)
+  })
+
+  it('clears what nothing pins, which is what was opened, and keeps every upload', async function () {
+    const { module, blocks, compacted } = await load()
+    await module.clearIpfsCache()
+    expect([...blocks].sort()).to.deep.equal(['bafy-a', 'bafy-big', 'bafy-mine', 'bafy-other', 'bafy-shared'])
+    expect(compacted).to.deep.equal([['/', '0']])
   })
 })

@@ -844,6 +844,8 @@ function createSettingsAPI (pageContext) {
       resetP2P: (opts = {}) => ipcRenderer.invoke('settings-reset-p2p', opts),
       // How much space P2P data takes, for the P2P data section
       getP2PStorage: () => ipcRenderer.invoke('settings-get-p2p-storage'),
+      clearP2PCache: () => ipcRenderer.invoke('settings-clear-p2p-cache'),
+      deletePrivateUploads: () => ipcRenderer.invoke('settings-delete-private-uploads'),
       deleteUpload: (url) => ipcRenderer.invoke('settings-delete-upload', url),
       uploadWallpaper: (fileData) => {
         if (!fileData || !fileData.name || !fileData.content) {

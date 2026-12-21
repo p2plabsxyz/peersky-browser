@@ -82,3 +82,35 @@ async function clearUnusedBlobs (drive, blobs) {
     if (blob.blockLength > 0 && !inUse.has(blob.blockOffset)) await store.clear(blob)
   }
 }
+
+// Deletes every core of a closed store that this device doesn't write, except
+// those whose discovery key (hex) is in `keep`.
+export async function clearDownloadedCores (store, { keep = new Set() } = {}) {
+  const stored = []
+  for await (const entry of store.storage.createCoreStream()) {
+    if (entry?.discoveryKey && entry.core) stored.push(entry)
+  }
+  const result = { removed: 0, kept: 0, failed: 0 }
+  for (const { discoveryKey, core: pointer } of stored) {
+    if (keep.has(Buffer.from(discoveryKey).toString('hex'))) {
+      result.kept++
+      continue
+    }
+    const core = store.get({ discoveryKey })
+    try {
+      await core.ready()
+      const writable = core.writable
+      await core.close()
+      if (writable) {
+        result.kept++
+        continue
+      }
+      await store.storage.deleteCore(pointer)
+      result.removed++
+    } catch {
+      result.failed++
+      await core.close().catch(() => {})
+    }
+  }
+  return result
+}
