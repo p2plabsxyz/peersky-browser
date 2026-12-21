@@ -10,6 +10,7 @@ import {
 } from '../../src/pages/p2p/ai-chat/attachments.js'
 import * as attachments from '../../src/pages/p2p/ai-chat/attachments.js'
 import { asksWhole, withNotes } from '../../src/pages/p2p/ai-chat/whole.js'
+import { isAnswer, joinTurns } from '../../src/pages/p2p/ai-chat/prompt.js'
 import { SENT_LIMITS, TYPES, cleanMedia } from '../../src/pages/p2p/ai-chat/media.js'
 import { keptOwn } from '../../src/pages/p2p/ai-chat/privacy.js'
 import { createStore } from '../../src/pages/p2p/ai-chat/store.js'
@@ -516,6 +517,8 @@ function planner ({ remote = false } = {}) {
   const drawn = []
   const scope = {
     ...attachments,
+    isAnswer,
+    joinTurns,
     asksWhole,
     withNotes,
     FILES_WEB_RESERVE,

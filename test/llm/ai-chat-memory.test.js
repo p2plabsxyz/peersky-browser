@@ -357,7 +357,7 @@ describe('AI Chat: a question is kept in memory only with its answer', function 
     expect(page).to.include('// Memory keeps the question as it was asked in the end, with the answer\n  // that comes now (keepQuestions).\n  msgEl._unkept = true;')
     // The answer keeps them, then itself, with one time for both.
     expect(page).to.include("if (answer.trim() && me.reason !== 'restart') {\n      // The questions it answers go to memory with it, at its time: never\n      // before, so one that got no answer, as with no model yet, is not kept.\n      const ts = new Date().toISOString();\n      keptQuestions = await keepQuestions(chat, sessionId, ts);\n      await saveToMemory('assistant', withSources(answer, sources), sessionId, { model: msgEl._media?.model || route?.model || modelName(), route, web: msgEl._webNote, ts });")
-    expect(page).to.include('const picked = questionsToKeep(chat.map(m => ({ role: m.dataset.role, kept: !m._unkept })));')
+    expect(page).to.include('const picked = questionsToKeep(chat.map(m => ({ role: roleOf(m), kept: !m._unkept })));')
     expect(page).to.include("await saveToMemory('user', bubbleText(m.querySelector('.msg-bubble')), sessionId, { files: (m._attached || []).map(f => f.name), ts });")
     expect(page).to.include('const entry = { appId: APP_ID, sessionId, role, content, model, ts: ts || new Date().toISOString() };')
     // A chat kept on this computer knows which questions memory still

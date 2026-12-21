@@ -640,6 +640,14 @@ has not begun writing it, so one answer covers both. Once it writes, the
 message waits, marked Queued, and gets the next answer. Stop ends the answer
 and leaves waiting messages unanswered.
 
+The messages sent since the last answer go to the model as one turn, a blank
+line apart, and the answer, its web search and its memory are for all of
+them (`prompt.js` `joinTurns` and `unanswered`): sent as two turns, "what is
+the boiling point of water" and "in fahrenheit too pls" got the Fahrenheit
+alone. An error, or an answer stopped before any word, answers nothing, so
+the next answer covers the messages before it too, and Retry on it keeps the
+messages sent after it.
+
 A stopped answer keeps what was written, with "Stopped." and Retry under it;
 stopped before any words, only that note shows. The same holds when the page
 is closed or refreshed while an answer comes: what is written so far is saved

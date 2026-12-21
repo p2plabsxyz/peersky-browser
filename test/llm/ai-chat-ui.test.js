@@ -691,8 +691,8 @@ describe('AI Chat: the page', function () {
     // Drawn again with its note, and chats kept before show the note too.
     expect(page).to.include("if (extra?.stopped === 'repeat' || extra?.stopped === 'stop') setStopped(div, extra.stopped);")
     expect(page).to.include("if (role === 'assistant' && /^(?:\\u26A0\\uFE0F? Stopped|\\u2715 Cancelled)$/.test(content || '')) {")
-    // An answer with no words is not sent to the model as one.
-    expect(page).to.include(".filter(m => m !== answerEl && !(m.dataset.role === 'assistant' && !bubbleText(m.querySelector('.msg-bubble')).trim()));")
+    // An answer with no words, or a notice, is not sent to the model as one.
+    expect(page).to.include(".filter(m => m !== answerEl && !(m.dataset.role === 'assistant' && !isAnswer(bubbleText(m.querySelector('.msg-bubble')))));")
   })
 
   // The device running an answer quit after 755 characters: they were
@@ -718,7 +718,7 @@ describe('AI Chat: the page', function () {
     expect(keep).to.include("if (!last || last.dataset.role !== 'assistant' || !last._stopped) return;")
     expect(keep).to.include('if (!text.trim() || isNotice(text)) return;')
     // Only what memory does not have yet: a Stop by hand kept it already.
-    expect(keep).to.include('if (!questionsToKeep(asked.map(m => ({ role: m.dataset.role, kept: !m._unkept }))).length) return;')
+    expect(keep).to.include('if (!questionsToKeep(asked.map(m => ({ role: roleOf(m), kept: !m._unkept }))).length) return;')
     expect(keep).to.include("await keepQuestions(asked, sessionId, ts);\n  await saveToMemory('assistant', text, sessionId,")
   })
 

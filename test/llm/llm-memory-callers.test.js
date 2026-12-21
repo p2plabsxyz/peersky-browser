@@ -229,7 +229,7 @@ describe('the AI memory', function () {
     // AI Chat asks on an edit and on Retry, with what the messages said.
     const page = await readFile(new URL('../../src/pages/p2p/ai-chat/llm-chat.js', import.meta.url), 'utf8')
     expect(page).to.include('forgetMessages(msgs.slice(msgs.indexOf(div)));\n      div._unkept = true;')
-    expect(page).to.include('forgetMessages(allMsgs.slice(idx));')
+    expect(page).to.include('forgetMessages(gone);\n      gone.forEach(m => m.remove());')
     expect(page).to.include("if (role === 'user' ? m._unkept : (!content.trim() || isNotice(content))) continue;")
     const preload = await readFile(new URL('../../src/pages/unified-preload.js', import.meta.url), 'utf8')
     // Handed to AI Chat alone, in its own bridge.
