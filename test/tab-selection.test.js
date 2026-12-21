@@ -4,6 +4,7 @@
 import { describe, it } from 'mocha'
 import { expect } from 'chai'
 import { readFile } from 'fs/promises'
+import vm from 'node:vm'
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
 const tabBar = await read('src/pages/tab-bar.js')
@@ -88,5 +89,37 @@ describe('a window taking several tabs', function () {
   it('shows which tabs are picked, in both tab layouts', async function () {
     expect(await read('src/pages/theme/index.css')).to.contain('.tab.multi-selected:not(.active) {')
     expect(await read('src/pages/theme/vertical-tabs.css')).to.contain('.tabbar.vertical-tabs .tab.multi-selected:not(.active) {')
+  })
+})
+
+// Picked with Cmd and put in a new group from a tab's menu, only the tab
+// right-clicked went in.
+describe('a tab menu with several tabs picked', function () {
+  const method = between(tabBar, '  tabsToActOn (tabId) {', '  // A menu opened low or far right')
+  const bar = (picked, strip) => {
+    const context = {}
+    vm.runInNewContext(`class Bar {\n${method}\n}; this.Bar = Bar`, context)
+    return Object.assign(new context.Bar(), {
+      selectedTabIds: new Set(picked),
+      tabContainer: { querySelectorAll: () => strip.map(id => ({ id })) }
+    })
+  }
+
+  it('acts on all of them, in strip order, when the tab is one of them', function () {
+    expect(bar(['tab-4', 'tab-1', 'tab-2'], ['tab-0', 'tab-1', 'tab-2', 'tab-3', 'tab-4']).tabsToActOn('tab-2')).to.deep.equal(['tab-1', 'tab-2', 'tab-4'])
+  })
+
+  it('acts on the tab alone when it is not picked or nothing else is', function () {
+    expect(bar(['tab-1', 'tab-2'], ['tab-0', 'tab-1', 'tab-2', 'tab-3']).tabsToActOn('tab-3')).to.deep.equal(['tab-3'])
+    expect(bar([], ['tab-0', 'tab-1']).tabsToActOn('tab-1')).to.deep.equal(['tab-1'])
+  })
+
+  it('puts them all in a new group, in a group from the list, or takes them all out', function () {
+    const actions = between(tabBar, '  handleTabContextMenuAction (action, tabId) {', '  // Duplicate a tab')
+    expect(actions).to.contain('this.createTabGroup(this.tabsToActOn(tabId), {}, true)')
+    expect(actions).to.contain('for (const id of this.tabsToActOn(tabId)) this.removeTabFromGroup(id)')
+    expect(actions).to.contain('this.showAddToGroupSubmenu(this.tabsToActOn(tabId))')
+    const add = between(tabBar, '  addTabsToGroupAcrossWindows (tabIds, groupId) {', '  animateTabReorder () {')
+    expect(add.match(/for \(const tabId of tabIds\) this\.addTabToGroup\(tabId, groupId\)/g)).to.have.length(2)
   })
 })

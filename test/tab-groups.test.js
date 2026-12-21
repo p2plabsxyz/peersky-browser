@@ -80,10 +80,10 @@ describe('the strip uses those rules', function () {
     const settle = tabBar.slice(tabBar.indexOf('  settleDrag () {'), tabBar.indexOf('  // Split View Divider Drag Handlers'))
     expect(settle).to.contain('TabGroupLayout.groupForDrop(prev, next, from)')
     expect(settle).to.contain('this.normalizeGroupLayout()')
-    const add = tabBar.slice(tabBar.indexOf('  addTabToGroupAcrossWindows ('), tabBar.indexOf('  animateTabReorder ('))
+    const add = tabBar.slice(tabBar.indexOf('  addTabsToGroupAcrossWindows ('), tabBar.indexOf('  animateTabReorder ('))
     expect(add.match(/this\.normalizeGroupLayout\(\)/g)).to.have.length(2)
     expect(add).to.contain('this.saveTabsState()')
-    expect(tabBar).to.match(/case 'remove-from-group':\s*this\.removeTabFromGroup\(tabId\)\s*\/\/[^\n]*\n\s*this\.normalizeGroupLayout\(\)/)
+    expect(tabBar).to.match(/case 'remove-from-group':\s*for \(const id of this\.tabsToActOn\(tabId\)\) this\.removeTabFromGroup\(id\)\s*\/\/[^\n]*\n\s*this\.normalizeGroupLayout\(\)/)
     expect(tabBar).to.contain("// Older versions could save a group's tabs apart; this puts them back.\n    this.normalizeGroupLayout()")
   })
 
@@ -110,7 +110,7 @@ describe('dragging in the strip', function () {
 // The list of groups beside a tab's menu closed only when a group was picked,
 // so after Add to new group or a click anywhere else it stayed on screen.
 describe('the Add to group list', function () {
-  const start = tabBar.indexOf('  showAddToGroupSubmenu (tabId) {')
+  const start = tabBar.indexOf('  showAddToGroupSubmenu (tabIds) {')
   const show = tabBar.slice(start, tabBar.indexOf('\n  }\n', start))
 
   it('closes on a press outside it, Escape, or leaving the window', function () {
@@ -126,7 +126,7 @@ describe('the Add to group list', function () {
     expect(close).to.contain("document.removeEventListener('pointerdown', closeOnPointerOutside, true)")
     expect(close).to.contain("document.removeEventListener('keydown', closeOnEscape, true)")
     expect(close).to.contain("window.removeEventListener('blur', close)")
-    expect(show).to.match(/this\.addTabToGroupAcrossWindows\(tabId, groupId\)[\s\S]*?close\(\)/)
+    expect(show).to.match(/this\.addTabsToGroupAcrossWindows\(tabIds, groupId\)[\s\S]*?close\(\)/)
   })
 
   it('goes away when it opens again or another tab or group menu opens', function () {

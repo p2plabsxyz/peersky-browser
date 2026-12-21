@@ -2542,6 +2542,15 @@ class TabBar extends HTMLElement {
     this.keepInWindow(menu)
   }
 
+  // The tabs a tab's menu acts on: all the picked tabs, in strip order, when
+  // the tab is one of them, else the tab alone.
+  tabsToActOn (tabId) {
+    if (this.selectedTabIds.size < 2 || !this.selectedTabIds.has(tabId)) return [tabId]
+    return [...this.tabContainer.querySelectorAll(':scope > .tab')]
+      .map(el => el.id)
+      .filter(id => this.selectedTabIds.has(id))
+  }
+
   // A menu opened low or far right in the window ran past its edge, where
   // most of it could not be reached.
   keepInWindow (menu) {
@@ -2615,18 +2624,18 @@ class TabBar extends HTMLElement {
         break
 
       case 'add-to-new-group':
-        this.createTabGroup([tabId], {}, true) // Pass true to show edit dialog
+        this.createTabGroup(this.tabsToActOn(tabId), {}, true) // Pass true to show edit dialog
         break
 
       case 'remove-from-group':
-        this.removeTabFromGroup(tabId)
-        // Out past the group it left, so the group stays together.
+        for (const id of this.tabsToActOn(tabId)) this.removeTabFromGroup(id)
+        // Out past the group they left, so the group stays together.
         this.normalizeGroupLayout()
         this.saveTabsState()
         break
 
       case 'add-to-existing-group':
-        this.showAddToGroupSubmenu(tabId)
+        this.showAddToGroupSubmenu(this.tabsToActOn(tabId))
         break
     }
   }
@@ -3294,7 +3303,7 @@ class TabBar extends HTMLElement {
     switch (action) {
       case 'add-tab': {
         const newTabId = this.addTab('peersky://home', 'Home')
-        this.addTabToGroupAcrossWindows(newTabId, groupId)
+        this.addTabsToGroupAcrossWindows([newTabId], groupId)
         break
       }
 
@@ -3907,11 +3916,8 @@ class TabBar extends HTMLElement {
     document.querySelectorAll('.tab-context-submenu').forEach(el => el.remove())
   }
 
-  // Show submenu to select which group to add the tab to
-  showAddToGroupSubmenu (tabId) {
-    const tabElement = document.getElementById(tabId)
-    if (!tabElement) return
-
+  // Show submenu to select which group to add the tabs to
+  showAddToGroupSubmenu (tabIds) {
     this.closeAddToGroupSubmenu()
 
     const submenu = document.createElement('div')
@@ -3971,7 +3977,7 @@ class TabBar extends HTMLElement {
     submenu.addEventListener('click', (e) => {
       const groupId = e.target.closest('.context-menu-item')?.dataset.groupId
       if (groupId && !e.target.closest('.context-menu-item').classList.contains('disabled')) {
-        this.addTabToGroupAcrossWindows(tabId, groupId)
+        this.addTabsToGroupAcrossWindows(tabIds, groupId)
         document.querySelector('.tab-context-menu')?.remove()
         close()
       }
@@ -3988,13 +3994,13 @@ class TabBar extends HTMLElement {
     }
   }
 
-  // Add a tab to a group that might be in another window
-  addTabToGroupAcrossWindows (tabId, groupId) {
+  // Add tabs to a group that might be in another window
+  addTabsToGroupAcrossWindows (tabIds, groupId) {
     // Check if group exists in current window
     if (this.tabGroups.has(groupId)) {
-      // Local group: the tab moves under it, wherever it was, and it is kept.
+      // Local group: the tabs move under it, wherever they were, and are kept.
       // This used to change only the tab's colour, and saved nothing.
-      this.addTabToGroup(tabId, groupId)
+      for (const tabId of tabIds) this.addTabToGroup(tabId, groupId)
       this.normalizeGroupLayout()
       this.updateGroupedTabsUI()
       this.saveTabsState()
@@ -4018,8 +4024,7 @@ class TabBar extends HTMLElement {
       expanded: targetGroup.expanded !== undefined ? targetGroup.expanded : true
     })
 
-    // Add tab to the group
-    this.addTabToGroup(tabId, groupId)
+    for (const tabId of tabIds) this.addTabToGroup(tabId, groupId)
 
     // Render group header and update UI
     this.renderGroupHeader(groupId)
