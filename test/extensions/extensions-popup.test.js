@@ -38,6 +38,7 @@ describe('extension popup management actions', function () {
     const popup = Object.create(ExtensionsPopup.prototype)
     popup.extensions = await listBrowserActions({ loadedExtensions })
     popup.ipc = { invoke: sinon.stub().resolves({ success: true }) }
+    const refreshExtensionList = sinon.stub(popup, 'refreshExtensionList').resolves()
     const row = {
       dataset: { extensionId: ext.id },
       querySelector: () => ({ classList: { contains: () => false } })
@@ -78,7 +79,7 @@ describe('extension popup management actions', function () {
     const event = new Event('click')
     Object.defineProperty(event, 'target', { value: button })
     popup.popup.dispatchEvent(event)
-    return { clicks, html: menu.innerHTML, invoke: popup.ipc.invoke }
+    return { clicks, html: menu.innerHTML, invoke: popup.ipc.invoke, refreshExtensionList }
   }
 
   for (const flag of [{ isSystem: true }, { removable: false }, { source: 'preinstalled' }]) {
@@ -92,7 +93,7 @@ describe('extension popup management actions', function () {
   }
 
   it('keeps uninstall and unpin for a user-installed extension', async function () {
-    const { clicks, html, invoke } = await openMenu({ source: 'webstore' })
+    const { clicks, html, invoke, refreshExtensionList } = await openMenu({ source: 'webstore' })
     expect(html).to.include('Uninstall Extension').and.not.include('Disable')
     expect(clicks).not.to.have.property('disable')
     await clicks.uninstall(new Event('click'))
@@ -100,6 +101,7 @@ describe('extension popup management actions', function () {
       ['extensions-uninstall', 'registry-id'],
       ['extensions-unpin', 'registry-id']
     ])
+    sinon.assert.calledOnce(refreshExtensionList)
   })
 
   it('does not uninstall or unpin when disabling fails', async function () {
