@@ -474,6 +474,8 @@ export class ExtensionsPopup {
 
         const extensionEl = kebabButton.closest('.extension-item')
         const extensionId = extensionEl?.dataset.extensionId
+        const extension = this.extensions.find(ext => ext.id === extensionId)
+        if (!extension) return
         const pinButton = extensionEl?.querySelector('.pin-button')
         const isPinned = pinButton.classList.contains('pinned')
         const extensionItem = event.target.closest('.extension-item')
@@ -487,7 +489,9 @@ export class ExtensionsPopup {
             <li class="menu-item" data-action="togglePin">${
               isPinned ? 'Unpin' : 'Pin'
             }</li>
-            <li class="menu-item" data-action="uninstall">Uninstall Extension</li>
+            ${extension.removable
+              ? '<li class="menu-item" data-action="uninstall">Uninstall Extension</li>'
+              : '<li class="menu-item" data-action="disable">Disable</li>'}
           </ul>
         `
         menu.style.position = 'absolute'
@@ -531,7 +535,16 @@ export class ExtensionsPopup {
             if (item.dataset.action === 'togglePin') {
               this.togglePin(pinButton)
             }
-            if (item.dataset.action === 'uninstall') {
+            if (item.dataset.action === 'disable') {
+              try {
+                const result = await this.ipc.invoke('extensions-toggle', extensionId, false)
+                if (!result?.success) {
+                  console.error(`[ExtensionsPopup] Failed to disable ${extensionId}:`, result?.error)
+                }
+              } catch (err) {
+                console.error(`[ExtensionsPopup] IPC disable error for ${extensionId}:`, err)
+              }
+            } else if (item.dataset.action === 'uninstall') {
               try {
                 const result = await this.ipc.invoke(
                   'extensions-uninstall',

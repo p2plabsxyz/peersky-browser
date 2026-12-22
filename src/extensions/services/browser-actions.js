@@ -101,6 +101,8 @@ export async function listBrowserActions (manager, window) {
         badgeText,
         badgeBackgroundColor,
         enabled: true,
+        // Match the protection checks in ExtensionManager.uninstallExtension.
+        removable: !(extension.isSystem === true || extension.removable === false || extension.source === 'preinstalled'),
         hasAction: Boolean(action)
       })
     }
