@@ -25,6 +25,27 @@ describe('telling a typed URL from a search', function () {
     it('is a search however many colons it has', function () {
       expect(isURL('a: b: c')).to.equal(false)
     })
+
+    it('is a search when a second colon follows, as in C++ and Rust names', async function () {
+      for (const text of ['std::vector', 'std::string::npos', 'Foo::Bar']) {
+        expect(await handleURL(text), text).to.match(/^https:\/\/duckduckgo\.com\//)
+      }
+    })
+
+    it('is a search when a space follows a scheme the browser knows', async function () {
+      for (const text of ['data: science', 'about: me', 'file: not found']) {
+        expect(await handleURL(text), text).to.match(/^https:\/\/duckduckgo\.com\//)
+      }
+    })
+
+    it('leaves real addresses with a colon alone', async function () {
+      for (const [typed, url] of [
+        ['mailto:a@b.c', 'mailto:a@b.c'],
+        ['localhost:3000', 'http://localhost:3000'],
+        ['magnet:?xt=urn:btih:abc', 'magnet:?xt=urn:btih:abc'],
+        ['https://example.com/a b', 'https://example.com/a b']
+      ]) expect(await handleURL(typed), typed).to.equal(url)
+    })
   })
 
   describe('real addresses keep working', function () {

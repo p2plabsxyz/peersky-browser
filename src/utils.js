@@ -108,9 +108,13 @@ function replaceErrorDocumentScript (target) {
 
 const HOST_AND_PORT_RE = /^[a-z][a-z0-9+.-]*:\d+(?:[/?#]|$)/i
 const NUMBER_SCHEME_RE = /^(?:tel|sms|geo):$/i
+// A name, a colon, then a space or a second colon: "data: science" and
+// std::vector are typed text. No address has either after its scheme.
+const COLON_IN_TEXT_RE = /^[a-z][a-z0-9+.-]*:[\s:]/i
 
 // Utility functions
 function isURL (string) {
+  if (COLON_IN_TEXT_RE.test(string)) return false
   try {
     const { protocol } = new URL(string)
     if (NAVIGABLE_SCHEMES.has(protocol)) return true
