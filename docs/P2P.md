@@ -337,7 +337,7 @@ Built-in P2P apps (peerchat, peerpad, upload, p2pmd, ai-chat, wiki, peertunes) a
 
 **Automatic initialization:**
 ```bash
-npm install  # Automatically runs: git submodule update --init --recursive
+npm install  # Automatically runs: git submodule update --init --recursive --remote --merge
 ```
 
 **Updating apps to latest versions:**
@@ -349,6 +349,8 @@ The update pulls the latest commit from each submodule's default branch. After u
 git add src/pages/p2p/
 git commit -m "Update P2P apps to latest versions"
 ```
+
+CI tests the versions the commit pins, not the newest code: after `npm ci`, `.github/workflows/ci.yml` puts the pinned ones back. So a change in an app reaches the desktop's CI once its new pointer is committed here. A release build (`build.yml`) still takes the newest code of each app.
 
 **Submodule configuration:**
 Submodules are defined in `.gitmodules` (auto-managed by Git) and point to repositories under [github.com/p2plabsxyz](https://github.com/p2plabsxyz).
