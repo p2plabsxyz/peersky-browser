@@ -31,6 +31,7 @@ import { isOwnedPrivateDrive, setPrivateDriveOwnership } from './private-drive-o
 import { getPrivateDriveKey } from '../backup/private-drive-key.js'
 import { decodeDriveId } from '../backup/private-drive-export.js'
 import { shareDriveOpens } from './shared-drive-opens.js'
+import { STORE_FAILED, prepareStore, storeFailureText } from './hyper-store.js'
 import { isUnreadableDriveError, LINKED_PRIVATE_DRIVE_NAME, PRIVATE_DRIVE_ERROR } from './private-drive-errors.js'
 import { mayUsePrivateDrive, takeListingProof, takeNavigationStamp } from './request-gate.js'
 import { toHyperFetchUrl } from './hyper-fetch-url.js'
@@ -321,12 +322,17 @@ export async function warmupHyper () {
   }
 }
 
+async function openStore (options) {
+  const corestoreOpts = options?.storage ? await prepareStore(options.storage) : {}
+  return shareDriveOpens(await createSDK({ ...options, corestoreOpts }))
+}
+
 async function startHyperSDK (options) {
   log.info('Initializing Hyper SDK...')
 
   // A desktop restored from another one connects with keys of its own.
   const networkKeys = await readNetworkKeys(app.getPath('userData'))
-  sdk = shareDriveOpens(await createSDK(withNetworkKey(options, networkKeys?.main)))
+  sdk = await openStore(withNetworkKey(options, networkKeys?.main))
   await keepLANDiscovery(sdk)
 
   fetch = await makeHyperFetch({ sdk, writable: true })
@@ -640,7 +646,7 @@ export async function getOwnPrivateFiles () {
 async function startPrivateHyperSDK (options) {
   const privateOptions = getPrivateSDKOptions(options || savedSdkOptions, privateDeviceOnly)
   const networkKeys = await readNetworkKeys(app.getPath('userData'))
-  const openedSdk = shareDriveOpens(await createSDK(withNetworkKey(privateOptions, networkKeys?.private)))
+  const openedSdk = await openStore(withNetworkKey(privateOptions, networkKeys?.private))
   // Found over Wi-Fi as well as the internet, as the public store is. Without
   // it a private file could not be fetched with the internet down, though
   // messages went through, and opening a private drive waited on the public
@@ -879,6 +885,18 @@ async function lookForDrivePeers (address) {
   else if (typeof sdk.swarm?.flush === 'function') await sdk.swarm.flush()
 }
 
+// Without an answer the page only sees "Failed to fetch". PeerChat, which only
+// PeerSky's own apps can ask (request-gate.js), shows the error in the JSON, and
+// a tab shows the text. Any website can read the rest, so they give no reason.
+function storeFailed (err, { isChat, navigation }) {
+  log.error('Hyper storage did not open:', err)
+  if (isChat) return Response.json({ error: storeFailureText(err) }, { status: 503 })
+  return new Response(navigation ? storeFailureText(err) : STORE_FAILED, {
+    status: 503,
+    headers: { 'Content-Type': 'text/plain' }
+  })
+}
+
 /**
  * Build the hyper:// protocol handler.
  *
@@ -909,10 +927,10 @@ export async function createHandler (options, securityOptions = {}) {
         headers: { 'Content-Type': 'text/plain' }
       })
     }
-    await initializeHyperSDK()
     const { url, method } = req
     const urlObj = new URL(url)
     const protocol = urlObj.protocol.replace(':', '')
+    const isChat = protocol === 'hyper' && urlObj.hostname === 'chat'
 
     // Intercept Hyperdrive key generation/retrieval
     const isKeyRequest = method === 'POST' && urlObj.searchParams.has('key')
@@ -924,7 +942,12 @@ export async function createHandler (options, securityOptions = {}) {
       })
     }
 
-    if (!isKeyRequest) await isStoredPrivateDrive(urlObj.hostname)
+    try {
+      await initializeHyperSDK()
+      if (!isKeyRequest) await isStoredPrivateDrive(urlObj.hostname)
+    } catch (err) {
+      return storeFailed(err, { isChat, navigation })
+    }
     log.info(`Handling request: ${method} ${formatHyperUrlForLog(url)}`)
 
     if (isKeyRequest) {
@@ -1034,7 +1057,7 @@ export async function createHandler (options, securityOptions = {}) {
       })
       if (denied) return denied
 
-      if (protocol === 'hyper' && urlObj.hostname === 'chat') {
+      if (isChat) {
         return await handleChatRequestP2P(req, sdk)
       } else {
         return await handleHyperRequest(req, { navigation, listing })
@@ -1378,7 +1401,7 @@ export async function clearHyperCache () {
   const privateStore = privateSdk != null
   await suspendHyper()
   try {
-    const store = new Corestore(storage)
+    const store = new Corestore(storage, await prepareStore(storage))
     try {
       const result = await clearDownloadedCores(store, { keep })
       await reclaimStoreSpace(store, storage, { logger: log })

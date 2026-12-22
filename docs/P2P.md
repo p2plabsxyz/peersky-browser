@@ -7,6 +7,7 @@ Peersky includes a section of static apps served from the `peersky://p2p/` names
 - [🛠️ Building P2P static apps](#️-building-p2p-static-apps)
   - [Publish to Hyper](#publish-to-hyper)
   - [Public and private Hyperdrive uploads](#public-and-private-hyperdrive-uploads)
+  - [When the Hyper storage does not open](#when-the-hyper-storage-does-not-open)
   - [Publish to IPFS](#publish-to-ipfs)
 - [Dynamic pages](#dynamic-pages)
   - [Service workers](#service-workers)
@@ -136,6 +137,17 @@ A playlist PeerTunes imported from a `hyper://` folder, by Open URL or as a shar
 - `window.peerskyKeepSongs(urls)` (`peertunes-keep-songs`) answers `{ ok: true, saved, saving, waiting }` for up to 1,000 songs: saved once every block of a song is here, saving while it arrives, waiting while nobody who has it is online. A song not all here is fetched as well. Only what is already on this computer is read for the answer. A keeper opens at most 100 separate drives in a session.
 
 Nothing is kept unless the person asks for it here, and nothing tells PeerTunes which folders are kept, so it never takes songs out of its library by itself. On the phone a folder is kept as soon as it is imported, and removing it in Settings, P2P Data takes its songs out of PeerTunes.
+
+### When the Hyper storage does not open
+
+corestore keeps a file named `CORESTORE` beside its database that says which disk the store was made on, and refuses the store anywhere else. On a computer set up from another one or from a system backup that was every start, and PeerChat and every `hyper://` page only said "Failed to fetch". Before either store opens, `prepareStore` in `src/protocols/hyper-store.js`:
+
+- Writes a new `CORESTORE` when the one there does not match this disk. The store keeps its keys and data, as one from a PeerSky backup does. It is the same PeerSky again, so only one of the two computers should be used.
+- Writes one for a restored store, which has none. Without it corestore takes the store for an old layout and moves the DNS cache into its database, which fails the second time.
+- Opens with corestore's `allowBackup` on exFAT and FAT32, where a new file has no lasting number and a `CORESTORE` never matches. The database's own lock still keeps a second PeerSky out.
+- Leaves a store of this computer, one in use, a new folder and an old layout as they are.
+
+When the store still does not open, `storeFailed` in `src/protocols/hyper-handler.js` answers with a 503. PeerChat and a tab get the reason in plain words: the disk is full, another copy of PeerSky is using it, or PeerSky may not write to its own folder. Any other page is only told that it did not open, because every website can read a `hyper://` reply. The next request tries again, so it works once the reason is gone. Tests: `test/p2p/hyper-store.test.js`, and `a store that does not open` in `test/p2p/hyper-handler.test.js`.
 
 ### Publish to IPFS
 

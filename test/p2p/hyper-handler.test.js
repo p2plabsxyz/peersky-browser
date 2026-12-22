@@ -7,9 +7,10 @@ import path from 'path'
 import { mkdtempSync, rmSync } from 'fs'
 import { Readable, Writable } from 'stream'
 import Corestore from 'corestore'
+import DeviceFile from 'device-file'
 import Hyperdrive from 'hyperdrive'
 import z32 from 'z32'
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { EventEmitter } from 'events'
 import * as requestGate from '../../src/protocols/request-gate.js'
 
@@ -579,6 +580,61 @@ describe('Hyper protocol handler', function () {
     expect(response.status).to.equal(500)
     const text = await response.text()
     expect(text).to.contain('chat-crash')
+  })
+
+  describe('a store that does not open', function () {
+    const chatUrl = 'hyper://chat?action=get-rooms'
+    const driveUrl = `hyper://${'y'.repeat(52)}/`
+    const failed = 'PeerSky could not open its P2P storage.'
+    const reason = 'PeerSky is not allowed to write to its own folder on this computer.'
+
+    it('answers every page, says why to PeerChat and a tab alone, and opens once it can', async function () {
+      const { module, createSDK, sdk } = await loadHyperModule()
+      const handler = await module.createHandler({ storage: 'test-store-failed' }, { lazy: true })
+      createSDK.rejects(Object.assign(new Error('EACCES: permission denied, mkdir \'/home/ada/hyper\''), { code: 'EACCES' }))
+
+      const chat = await handler(new Request(chatUrl))
+      expect(chat.status).to.equal(503)
+      expect(await chat.json()).to.deep.equal({ error: `${failed} ${reason}` })
+      const headers = requestGate.stampVetted({ url: driveUrl, method: 'GET', resourceType: 'mainFrame', requestHeaders: {} })
+      expect(await (await handler(new Request(driveUrl, { headers }))).text(), 'a tab').to.equal(`${failed} ${reason}`)
+      const site = await handler(new Request(driveUrl))
+      expect([site.status, await site.text()], 'a website').to.deep.equal([503, failed])
+
+      createSDK.callsFake(async () => sdk)
+      expect((await handler(new Request(chatUrl))).status, 'the same app, later').to.equal(200)
+    })
+
+    it('answers when only the private store does not open', async function () {
+      const { module, createSDK, sdk } = await loadHyperModule()
+      const handler = await module.createHandler({ storage: 'test-private-store-failed' })
+      const made = await handler(new Request('hyper://localhost/?key=private-store-failed&visibility=private', { method: 'POST' }))
+      const privateUrl = await made.text()
+      createSDK.callsFake(async (options) => {
+        if ('doReplicate' in options) throw new Error('File descriptor could not be locked')
+        return sdk
+      })
+      await module.suspendHyper()
+      await module.resumeHyper({ privateStore: false })
+
+      const headers = requestGate.stampVetted({ url: privateUrl, method: 'GET', resourceType: 'mainFrame', requestHeaders: {} })
+      const tab = await handler(new Request(privateUrl, { headers }))
+      expect([tab.status, await tab.text()]).to.deep.equal([503, `${failed} Another copy of PeerSky is using it. Quit it or restart this computer, then try again.`])
+      expect((await handler(new Request(chatUrl))).status, 'PeerChat').to.equal(200)
+    })
+
+    it('gives both stores of a copied profile a marker for this computer', async function () {
+      const storage = path.join(TEST_USER_DATA, 'copied-profile')
+      const markers = [storage, `${storage}-private`].map((folder) => path.join(folder, 'CORESTORE'))
+      for (const marker of markers) {
+        await mkdir(path.join(path.dirname(marker), 'db'), { recursive: true })
+        await writeFile(marker, 'device/inode=1\n')
+      }
+      const { module, createSDK } = await loadHyperModule()
+      await module.createHandler({ storage })
+      expect(createSDK.callCount).to.equal(2)
+      for (const marker of markers) expect(await DeviceFile.validate(marker), marker).to.equal(true)
+    })
   })
 
   it('creates public and private upload drives with matching discovery settings', async function () {
