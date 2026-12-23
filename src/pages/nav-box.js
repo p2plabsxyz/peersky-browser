@@ -1105,11 +1105,13 @@ class NavBox extends HTMLElement {
     }
   }
 
+  // A new tab is selected before its page exists, and getURL throws until then.
   _resolvePageUrl () {
-    const tabBar = document.querySelector('#tabbar')
-    const fromWebview = tabBar?.getActiveWebview?.()?.getURL?.()
-    if (fromWebview) return fromWebview
-    return this._pageUrl || ''
+    let fromWebview = ''
+    try {
+      fromWebview = document.querySelector('#tabbar')?.getActiveWebview?.()?.getURL?.() || ''
+    } catch {}
+    return fromWebview || this._pageUrl || ''
   }
 
   async _toggleSiteInfoPopup () {

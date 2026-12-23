@@ -400,6 +400,27 @@ describe('the addresses that always worked', function () {
   })
 })
 
+// With vertical tabs, a new tab threw here before its page existed, and the
+// back and forward buttons, the bookmark star and the title kept the old tab's.
+describe('the address bar reading the page in front', function () {
+  const start = navBox.indexOf('  _resolvePageUrl () {')
+  const method = navBox.slice(start, navBox.indexOf('\n  }\n', start) + 4)
+  const resolve = (webview, pageUrl) => vm.runInNewContext(`({ _pageUrl: ${JSON.stringify(pageUrl)}, ${method} })._resolvePageUrl()`, {
+    document: { querySelector: (s) => s === '#tabbar' ? { getActiveWebview: () => webview } : null }
+  })
+
+  it('uses what the shown address says while the page does not exist yet', function () {
+    const notReady = { getURL () { throw new Error('The WebView must be attached to the DOM and the dom-ready event emitted before this method can be called.') } }
+    expect(resolve(notReady, 'peersky://home')).to.equal('peersky://home')
+    expect(resolve(notReady, '')).to.equal('')
+  })
+
+  it('reads the page once it exists, with either tab bar', function () {
+    expect(resolve({ getURL: () => 'https://example.com/' }, 'peersky://home')).to.equal('https://example.com/')
+    expect(resolve(null, 'https://example.org/')).to.equal('https://example.org/')
+  })
+})
+
 // A javascript: address pasted into the address bar ran in the open page.
 // Chrome takes javascript: off pasted and dropped text.
 describe('text pasted or dropped into the address bar', function () {
