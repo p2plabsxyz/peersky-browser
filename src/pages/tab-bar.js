@@ -141,6 +141,17 @@ function iconStyle (address) {
   return href ? `url("${href.replace(/["\\]/g, '\\$&')}")` : null
 }
 
+// A group's colour as kept, from whatever was stored or sent: one of the
+// theme's shades or #rrggbb (tab-group-colors.js), else the first shade.
+function groupColorOf (value) {
+  const colors = globalThis.TabGroupColors
+  return colors?.groupColor(value) || colors?.THEME_COLORS[0] || 'var(--browser-theme-primary-highlight)'
+}
+
+function paintGroupColor (element, color) {
+  element.style.setProperty('--group-color', globalThis.TabGroupColors?.shownColor(color) || groupColorOf(color))
+}
+
 // Tabs closed in this window, the last one last, for Cmd+Shift+T. Chrome keeps
 // 25. Only in this window's memory, so a private window's are never written
 // down, and each window reopens its own. Both tab layouts share it. The
@@ -212,14 +223,6 @@ class TabBar extends HTMLElement {
     this.selectedTabIds = new Set() // Tabs picked with Cmd or Ctrl to move together
     this.tabGroups = new Map() // Store tab groups
     this.tabGroupAssignments = new Map() // Track tab group assignments
-    // const rootStyle = getComputedStyle(document.documentElement);
-    this.groupColors = [
-      'var(--browser-theme-primary-highlight)',
-      'var(--browser-theme-secondary-highlight)',
-      'var(--peersky-nav-button-active)',
-      'var(--peersky-nav-button-hover)',
-      'var(--peersky-nav-button-inactive)'
-    ]
     this.memorySaverEnabled = false
     this.memorySaverExclusions = []
     this._hideHoverCard = null // Hides the tab card on its way or showing
@@ -684,24 +687,18 @@ class TabBar extends HTMLElement {
     }
   }
 
-  // Get all tab groups from all windows
-  getAllTabGroups () {
-    const allTabsData = this.loadAllPersistedTabs()
+  // This window's groups as they are now, then those stored by the other
+  // windows, only those in openWindowIds when given: a window that closed
+  // leaves its tabs stored, with groups no window has.
+  getAllTabGroups (openWindowIds = null) {
     const allGroups = new Map()
-
-    Object.entries(allTabsData).forEach(([windowId, windowData]) => {
-      if (windowData.tabGroups && Array.isArray(windowData.tabGroups)) {
-        windowData.tabGroups.forEach(group => {
-        // Add window info to group
-          allGroups.set(group.id, {
-            ...group,
-            windowId,
-            windowName: windowId === 'main' ? 'Main Window' : `Window ${windowId}`
-          })
-        })
+    for (const group of this.tabGroups.values()) allGroups.set(group.id, { ...group, windowId: this.windowId })
+    for (const [windowId, windowData] of Object.entries(this.loadAllPersistedTabs() || {})) {
+      if (windowId === this.windowId || (openWindowIds && !openWindowIds.includes(windowId))) continue
+      for (const group of Array.isArray(windowData?.tabGroups) ? windowData.tabGroups : []) {
+        if (group?.id && !allGroups.has(group.id)) allGroups.set(group.id, { ...group, color: groupColorOf(group.color), windowId })
       }
-    })
-
+    }
     return allGroups
   }
 
@@ -879,7 +876,7 @@ class TabBar extends HTMLElement {
         this.tabGroups.set(groupData.id, {
           id: groupData.id,
           name: groupData.name,
-          color: groupData.color,
+          color: groupColorOf(groupData.color),
           expanded: groupData.expanded
         })
       })
@@ -911,9 +908,7 @@ class TabBar extends HTMLElement {
         const group = this.tabGroups.get(tabData.groupId)
         if (tabElement && group) {
           tabElement.dataset.groupId = tabData.groupId
-          if (group.expanded) {
-            tabElement.style.setProperty('--group-color', group.color)
-          }
+          paintGroupColor(tabElement, group.color)
         }
       }
     })
@@ -2395,16 +2390,19 @@ class TabBar extends HTMLElement {
   }
 
   // Show context menu for a tab
-  showTabContextMenu (event, tabId) {
+  async showTabContextMenu (event, tabId) {
+    const opening = (this.tabMenuOpening = (this.tabMenuOpening || 0) + 1)
+    const openWindows = await require('electron').ipcRenderer.invoke('open-window-ids').catch(() => null)
+    if (opening !== this.tabMenuOpening) return
+
     // Remove existing context menu if any
-    const existingMenu = document.querySelector('.tab-context-menu')
-    if (existingMenu) {
-      existingMenu.remove()
-    }
+    this.closeTabMenu?.()
+    document.querySelector('.tab-context-menu')?.remove()
     this.closeAddToGroupSubmenu()
 
     const menu = document.createElement('div')
     menu.className = 'tab-context-menu'
+    menu.setAttribute('role', 'menu')
     menu.style.position = 'fixed'
     menu.style.left = `${event.clientX}px`
     menu.style.top = `${event.clientY}px`
@@ -2414,121 +2412,65 @@ class TabBar extends HTMLElement {
     const isPinned = this.pinnedTabs.has(tabId)
     const isMuted = webview?.isAudioMuted() || false
     const isSplit = this.getSplitForTab(tabId) || (this.pendingSplit.isActive && this.pendingSplit.leftTabId === tabId)
+    const isGrouped = this.tabGroupAssignments.has(tabId)
+    const groups = this.getAllTabGroups(openWindows)
 
     const iconPath = 'peersky://static/assets/svg'
-
-    menu.innerHTML = `
-      <div class="context-menu-item" data-action="reload">
-        <img class="menu-icon" src="${iconPath}/reload.svg" />
-        Reload page
-      </div>
-      <div class="context-menu-item" data-action="duplicate">
-        <img class="menu-icon" src="${iconPath}/copy.svg" />
-        Duplicate tab
-      </div>
-      ${isSplit
-? `
-        <div class="context-menu-item" data-action="separate-split">
-          <img class="menu-icon" src="${iconPath}/layout-split.svg" />
-          Separate split view
-        </div>
-        `
-: `
-        <div class="context-menu-item" data-action="split-view">
-          <img class="menu-icon" src="${iconPath}/layout-split.svg" />
-          Split view
-        </div>
-      `}
-      <div class="context-menu-item" data-action="mute">
-        <img class="menu-icon" src="${iconPath}/${isMuted ? 'volume-up.svg' : 'volume-mute.svg'}" />
-        ${isMuted ? 'Unmute site' : 'Mute site'}
-      </div>
-      <div class="context-menu-item" data-action="new-tab-right">
-        <img class="menu-icon" src="${iconPath}/tab-right.svg" />
-        New tab to the right
-      </div>
-      <div class="context-menu-item" data-action="move-to-new-window">
-        <img class="menu-icon" src="${iconPath}/arrow-bar-right.svg" />
-        Move to new window
-      </div>
-      <div class="context-menu-separator"></div>
-      <div class="context-menu-item" data-action="pin">
-        <img class="menu-icon" src="${iconPath}/pin-angle.svg" />
-        ${isPinned ? 'Unpin tab' : 'Pin tab'}
-      </div>
-      <div class="context-menu-separator"></div>
-      <div class="context-menu-item" data-action="close-others">
-        <img class="menu-icon" src="${iconPath}/close.svg" />
-        Close other tabs
-      </div>
-      <div class="context-menu-item" data-action="close">
-        <img class="menu-icon" src="${iconPath}/close.svg" />
-        Close tab
-      </div>
-    `
-
-    const tabGroupId = this.tabGroupAssignments.get(tabId)
-    const isGrouped = !!tabGroupId
-
-    // Get all groups from all windows to check if any exist
-    const allGroups = this.getAllTabGroups()
-    const hasAnyGroups = allGroups.size > 0
-
-    // Add group-related menu items before the last separator
-    const groupMenuItems = `
-      <div class="context-menu-separator"></div>
-      ${isGrouped
-? `
-        <div class="context-menu-item" data-action="remove-from-group">
-          <img class="menu-icon" src="${iconPath}/folder-minus.svg" />
-          Remove from group
-        </div>
-      `
-: `
-        <div class="context-menu-item" data-action="add-to-new-group">
-          <img class="menu-icon" src="${iconPath}/folder.svg" />
-          Add to new group
-        </div>
-      `}
-      ${hasAnyGroups && !isGrouped
-? `
-        <div class="context-menu-item has-submenu" data-action="add-to-existing-group">
-          <img class="menu-icon" src="${iconPath}/folder.svg" />
-          Add to group
-          <span class="submenu-arrow">▸</span>
-        </div>
-      `
-: ''}
-    `
-
-    // Insert group menu items before pin option
-    const menuHtml = menu.innerHTML
-    const pinIndex = menuHtml.indexOf('<div class="context-menu-item" data-action="pin">')
-    if (pinIndex !== -1) {
-      menu.innerHTML =
-        menuHtml.substring(0, pinIndex) +
-        groupMenuItems +
-        menuHtml.substring(pinIndex)
-    }
+    const item = (action, icon, label, submenu = false) => `
+      <div class="context-menu-item${submenu ? ' has-submenu' : ''}" data-action="${action}" role="menuitem">
+        <img class="menu-icon" src="${iconPath}/${icon}" alt="">
+        <span class="menu-label">${label}</span>
+        ${submenu ? `<img class="submenu-arrow" src="${iconPath}/chevron-right.svg" alt="">` : ''}
+      </div>`
+    const sections = [
+      [
+        item('reload', 'reload.svg', 'Reload page'),
+        item('duplicate', 'copy.svg', 'Duplicate tab'),
+        isSplit ? item('separate-split', 'layout-split.svg', 'Separate split view') : item('split-view', 'layout-split.svg', 'Split view'),
+        item('mute', isMuted ? 'volume-up.svg' : 'volume-mute.svg', isMuted ? 'Unmute site' : 'Mute site')
+      ],
+      [
+        item('new-tab-right', 'tab-right.svg', 'New tab to the right'),
+        item('move-to-new-window', 'arrow-bar-right.svg', 'Move to new window')
+      ],
+      [
+        isGrouped ? item('remove-from-group', 'folder-minus.svg', 'Remove from group') : item('add-to-new-group', 'folder.svg', 'Add to new group'),
+        groups.size > 0 && !isGrouped ? item('add-to-existing-group', 'folder.svg', 'Add to group', true) : '',
+        item('pin', 'pin-angle.svg', isPinned ? 'Unpin tab' : 'Pin tab')
+      ],
+      [
+        item('close-others', 'close.svg', 'Close other tabs'),
+        item('close', 'close.svg', 'Close tab')
+      ]
+    ]
+    menu.innerHTML = sections.map(section => section.join('')).join('<div class="context-menu-separator" role="separator"></div>')
 
     const cleanup = () => {
-      if (menu.parentNode) menu.remove()
+      if (this.closeTabMenu === cleanup) this.closeTabMenu = null
+      // Only the list of groups this menu opened, never the next menu's.
+      if (menu.querySelector('.context-menu-item.open')) this.closeAddToGroupSubmenu()
+      menu.remove()
       document.removeEventListener('click', closeMenuOnClickOutside)
       window.removeEventListener('blur', cleanup)
     }
+    this.closeTabMenu = cleanup
 
-    // Add event listeners to menu items
     menu.addEventListener('click', (e) => {
-      const action = e.target.closest('.context-menu-item')?.dataset.action
-      if (action) {
-        this.handleTabContextMenuAction(action, tabId)
-        cleanup()
+      const entry = e.target.closest('.context-menu-item')
+      const action = entry?.dataset.action
+      if (!action) return
+      // Its groups open beside it, and the menu stays.
+      if (action === 'add-to-existing-group') {
+        this.showAddToGroupSubmenu(this.tabsToActOn(tabId), entry, groups, cleanup)
+        return
       }
+      this.handleTabContextMenuAction(action, tabId)
+      cleanup()
     })
 
     // Close menu when clicking outside
     const closeMenuOnClickOutside = (e) => {
-      if (!menu.contains(e.target)) {
+      if (!menu.contains(e.target) && !e.target.closest?.('.tab-context-submenu')) {
         cleanup()
       }
     }
@@ -2540,6 +2482,15 @@ class TabBar extends HTMLElement {
 
     document.body.appendChild(menu)
     this.keepInWindow(menu)
+  }
+
+  // The tabs a tab's menu acts on: all the picked tabs, in strip order, when
+  // the tab is one of them, else the tab alone.
+  tabsToActOn (tabId) {
+    if (this.selectedTabIds.size < 2 || !this.selectedTabIds.has(tabId)) return [tabId]
+    return [...this.tabContainer.querySelectorAll(':scope > .tab')]
+      .map(el => el.id)
+      .filter(id => this.selectedTabIds.has(id))
   }
 
   // A menu opened low or far right in the window ran past its edge, where
@@ -2615,18 +2566,14 @@ class TabBar extends HTMLElement {
         break
 
       case 'add-to-new-group':
-        this.createTabGroup([tabId], {}, true) // Pass true to show edit dialog
+        this.createTabGroup(this.tabsToActOn(tabId), {}, true) // Pass true to show edit dialog
         break
 
       case 'remove-from-group':
-        this.removeTabFromGroup(tabId)
-        // Out past the group it left, so the group stays together.
+        for (const id of this.tabsToActOn(tabId)) this.removeTabFromGroup(id)
+        // Out past the group they left, so the group stays together.
         this.normalizeGroupLayout()
         this.saveTabsState()
-        break
-
-      case 'add-to-existing-group':
-        this.showAddToGroupSubmenu(tabId)
         break
     }
   }
@@ -3110,13 +3057,13 @@ class TabBar extends HTMLElement {
   // Create a new tab group with the given tabs
   createTabGroup (tabIds, options = {}, showEditDialog = false) {
     const groupId = `group-${Date.now()}`
-    const colorIndex = Math.floor(Math.random() * this.groupColors.length)
+    const used = [...this.tabGroups.values()].map(group => group.color)
 
     // Create the group metadata
     this.tabGroups.set(groupId, {
       id: groupId,
       name: String(options.name || '').slice(0, 24),
-      color: options.color || this.groupColors[colorIndex],
+      color: groupColorOf(options.color || globalThis.TabGroupColors?.nextColor(used)),
       expanded: options.expanded !== undefined ? options.expanded : true
     })
 
@@ -3135,7 +3082,7 @@ class TabBar extends HTMLElement {
 
     // Show the edit dialog immediately if requested
     if (showEditDialog) {
-      setTimeout(() => this.showGroupEditDialog(groupId), 50)
+      setTimeout(() => this.showGroupEditDialog(groupId, true), 50)
     }
 
     return groupId
@@ -3156,9 +3103,7 @@ class TabBar extends HTMLElement {
     if (tabElement) {
       tabElement.dataset.groupId = groupId
       const group = this.tabGroups.get(groupId)
-      if (group) {
-        tabElement.style.setProperty('--group-color', group.color)
-      }
+      if (group) paintGroupColor(tabElement, group.color)
     }
   }
 
@@ -3259,28 +3204,17 @@ class TabBar extends HTMLElement {
     if (!group) return
 
     if (properties.name !== undefined) group.name = String(properties.name).slice(0, 24)
-    if (properties.color !== undefined) group.color = properties.color
+    if (properties.color !== undefined) group.color = groupColorOf(properties.color)
     if (properties.expanded !== undefined) group.expanded = properties.expanded
 
     // Update local UI
     this.renderGroupHeader(groupId)
     this.updateGroupedTabsUI()
-
-    // Update all tab borders for this group
-    if (properties.color !== undefined) {
-      for (const [tabId, gId] of this.tabGroupAssignments.entries()) {
-        if (gId === groupId) {
-          const tabElement = document.getElementById(tabId)
-          if (tabElement && group.expanded) {
-            tabElement.style.setProperty('--group-color', properties.color)
-          }
-        }
-      }
-    }
+    if (properties.color !== undefined) this.paintGroup(groupId)
 
     // Broadcast changes to all other windows
     const { ipcRenderer } = require('electron')
-    ipcRenderer.send('update-group-properties', groupId, properties)
+    ipcRenderer.send('update-group-properties', groupId, properties.color === undefined ? properties : { ...properties, color: group.color })
 
     // Save state
     this.saveTabsState()
@@ -3294,7 +3228,7 @@ class TabBar extends HTMLElement {
     switch (action) {
       case 'add-tab': {
         const newTabId = this.addTab('peersky://home', 'Home')
-        this.addTabToGroupAcrossWindows(newTabId, groupId)
+        this.addTabsToGroupAcrossWindows([newTabId], groupId)
         break
       }
 
@@ -3427,33 +3361,22 @@ class TabBar extends HTMLElement {
     if (!group) {
       group = {
         id: groupId,
-        name: properties.name || '',
-        color: properties.color || this.groupColors[0],
+        name: String(properties.name || '').slice(0, 24),
+        color: groupColorOf(properties.color),
         expanded: properties.expanded !== undefined ? properties.expanded : true
       }
       this.tabGroups.set(groupId, group)
     } else {
       // Update existing group
       if (properties.name !== undefined) group.name = String(properties.name).slice(0, 24)
-      if (properties.color !== undefined) group.color = properties.color
+      if (properties.color !== undefined) group.color = groupColorOf(properties.color)
       if (properties.expanded !== undefined) group.expanded = properties.expanded
     }
 
     // Update UI
     this.renderGroupHeader(groupId)
     this.updateGroupedTabsUI()
-
-    // Update tab borders for this group
-    if (properties.color !== undefined) {
-      for (const [tabId, gId] of this.tabGroupAssignments.entries()) {
-        if (gId === groupId) {
-          const tabElement = document.getElementById(tabId)
-          if (tabElement && group.expanded) {
-            tabElement.style.setProperty('--group-color', properties.color)
-          }
-        }
-      }
-    }
+    if (properties.color !== undefined) this.paintGroup(groupId)
 
     // Save state
     this.saveTabsState()
@@ -3490,8 +3413,7 @@ class TabBar extends HTMLElement {
       this.tabContainer.insertBefore(header, firstTabElement)
     }
 
-    // Update header style
-    header.style.setProperty('--group-color', group.color)
+    paintGroupColor(header, group.color)
 
     // Only recreate content if header is new
     if (!headerExists) {
@@ -3668,6 +3590,19 @@ class TabBar extends HTMLElement {
     this.tabs.sort((a, b) => rank(a.id) - rank(b.id))
   }
 
+  // A group's colour on its header and all its tabs. Tabs in a closed group
+  // keep it too: they lost it, and came back grey when the group was opened.
+  paintGroup (groupId) {
+    const group = this.tabGroups.get(groupId)
+    if (!group) return
+    const header = document.getElementById(`group-header-${groupId}`)
+    if (header) paintGroupColor(header, group.color)
+    for (const [tabId, gId] of this.tabGroupAssignments) {
+      const tabElement = gId === groupId && document.getElementById(tabId)
+      if (tabElement) paintGroupColor(tabElement, group.color)
+    }
+  }
+
   refreshGroupStyles () {
     // First, ensure all tabs in groups have the correct styling
     for (const [tabId, groupId] of this.tabGroupAssignments.entries()) {
@@ -3676,11 +3611,7 @@ class TabBar extends HTMLElement {
 
       if (tabElement && group) {
         tabElement.dataset.groupId = groupId
-        if (group.expanded) {
-          tabElement.style.setProperty('--group-color', group.color)
-        } else {
-          tabElement.style.removeProperty('--group-color')
-        }
+        paintGroupColor(tabElement, group.color)
       }
     }
 
@@ -3694,7 +3625,7 @@ class TabBar extends HTMLElement {
   }
 
   // Show dialog to edit group name and color
-  showGroupEditDialog (groupId) {
+  showGroupEditDialog (groupId, isNewGroup = false) {
     const group = this.tabGroups.get(groupId)
     if (!group) return
 
@@ -3719,9 +3650,9 @@ class TabBar extends HTMLElement {
       document.body.appendChild(dialog)
     }
 
-    // Set title based on whether this is a new or existing group
-    const isNewGroup = !group.name
     const dialogTitle = isNewGroup ? 'Create new tab group' : 'Edit group'
+    const { THEME_COLORS, isOwnColor, toHex } = globalThis.TabGroupColors
+    const ownColor = isOwnColor(group.color) ? group.color : ''
 
     // Populate dialog
     dialog.innerHTML = `
@@ -3731,10 +3662,13 @@ class TabBar extends HTMLElement {
       </div>
       <div class="dialog-row">
         <div class="color-options">
-          ${this.groupColors.map(color =>
+          ${THEME_COLORS.map(color =>
             `<div class="color-option ${color === group.color ? 'selected' : ''}" 
                   style="background-color: ${color}" data-color="${color}"></div>`
           ).join('')}
+          <label class="color-option custom-color${ownColor ? ' selected' : ''}" title="Custom color">
+            <input type="color" aria-label="Custom color">
+          </label>
         </div>
       </div>
       <div class="dialog-buttons">
@@ -3750,12 +3684,29 @@ class TabBar extends HTMLElement {
     dialog.style.transform = 'translate(-50%, -50%)'
     dialog.style.zIndex = '10001'
 
-    // Add event listeners
-    dialog.querySelectorAll('.color-option').forEach(option => {
-      option.addEventListener('click', (e) => {
-        dialog.querySelectorAll('.color-option').forEach(o => o.classList.remove('selected'))
-        e.target.classList.add('selected')
-      })
+    const pick = (option) => {
+      dialog.querySelectorAll('.color-option').forEach(o => o.classList.toggle('selected', o === option))
+    }
+    dialog.querySelectorAll('.color-option:not(.custom-color)').forEach(option => {
+      option.addEventListener('click', () => pick(option))
+    })
+
+    // Any colour, from the system's colour picker. It opens at the colour
+    // the group has now.
+    const custom = dialog.querySelector('.custom-color')
+    const picker = custom.querySelector('input')
+    const useOwnColor = (color) => {
+      custom.dataset.color = color
+      paintGroupColor(custom, color)
+    }
+    if (ownColor) useOwnColor(ownColor)
+    picker.value = ownColor || toHex(getComputedStyle(dialog.querySelector('.color-option.selected') || dialog.querySelector('.color-option')).backgroundColor) || '#3b82f6'
+    picker.addEventListener('input', () => {
+      useOwnColor(picker.value.toLowerCase())
+      pick(custom)
+    })
+    custom.addEventListener('click', () => {
+      if (custom.dataset.color) pick(custom)
     })
 
     document.getElementById('group-edit-cancel').addEventListener('click', () => {
@@ -3796,10 +3747,8 @@ class TabBar extends HTMLElement {
     if (!group) return
 
     // Remove existing context menu if any
-    const existingMenu = document.querySelector('.tab-context-menu')
-    if (existingMenu) {
-      existingMenu.remove()
-    }
+    this.closeTabMenu?.()
+    document.querySelector('.tab-context-menu')?.remove()
     this.closeAddToGroupSubmenu()
 
     const menu = document.createElement('div')
@@ -3907,50 +3856,35 @@ class TabBar extends HTMLElement {
     document.querySelectorAll('.tab-context-submenu').forEach(el => el.remove())
   }
 
-  // Show submenu to select which group to add the tab to
-  showAddToGroupSubmenu (tabId) {
-    const tabElement = document.getElementById(tabId)
-    if (!tabElement) return
-
+  // The groups to add the tabs to, beside the menu item that opens them.
+  showAddToGroupSubmenu (tabIds, anchor, groups, closeMenu) {
     this.closeAddToGroupSubmenu()
 
     const submenu = document.createElement('div')
     submenu.className = 'tab-context-submenu'
-
-    // Get all groups from all windows
-    const allGroups = this.getAllTabGroups()
-
-    let submenuHtml = ''
-
-    if (allGroups.size > 0) {
-      for (const [groupId, group] of allGroups) {
-        submenuHtml += `
-          <div class="context-menu-item" data-group-id="${escapeHtml(groupId)}">
-            <span class="menu-icon" style="background-color: ${escapeHtml(group.color)}; width: 10px; height: 10px; border-radius: 50%;"></span>
-            ${escapeHtml(group.name || 'Unnamed group')}
-          </div>
-        `
-      }
-    } else {
-      submenuHtml = '<div class="context-menu-item disabled">No groups available</div>'
-    }
-
-    submenu.innerHTML = submenuHtml
-
-    // Position submenu next to the "Add to group" menu item
-    const menuItem = document.querySelector('.context-menu-item[data-action="add-to-existing-group"]')
-    if (menuItem) {
-      const rect = menuItem.getBoundingClientRect()
-      submenu.style.position = 'fixed'
-      submenu.style.left = `${rect.right}px`
-      submenu.style.top = `${rect.top}px`
-      submenu.style.zIndex = '10001'
+    submenu.setAttribute('role', 'menu')
+    for (const group of groups.values()) {
+      const entry = document.createElement('div')
+      entry.className = 'context-menu-item'
+      entry.setAttribute('role', 'menuitem')
+      entry.dataset.groupId = group.id
+      // Its own dot: a menu icon is tinted to the theme, which made every
+      // group's dot the same colour.
+      const dot = document.createElement('span')
+      dot.className = 'group-color-dot'
+      paintGroupColor(dot, group.color)
+      const name = document.createElement('span')
+      name.className = 'menu-label'
+      name.textContent = group.name || 'Unnamed group'
+      entry.append(dot, name)
+      submenu.appendChild(entry)
     }
 
     // It closed only when a group was picked, so after any other click,
     // such as Add to new group from the tab's menu, it stayed on screen.
     const close = () => {
       submenu.remove()
+      anchor.classList.remove('open')
       document.removeEventListener('pointerdown', closeOnPointerOutside, true)
       document.removeEventListener('keydown', closeOnEscape, true)
       window.removeEventListener('blur', close)
@@ -3970,31 +3904,30 @@ class TabBar extends HTMLElement {
 
     submenu.addEventListener('click', (e) => {
       const groupId = e.target.closest('.context-menu-item')?.dataset.groupId
-      if (groupId && !e.target.closest('.context-menu-item').classList.contains('disabled')) {
-        this.addTabToGroupAcrossWindows(tabId, groupId)
-        document.querySelector('.tab-context-menu')?.remove()
-        close()
-      }
+      if (!groupId) return
+      this.addTabsToGroupAcrossWindows(tabIds, groupId)
+      close()
+      closeMenu()
     })
 
-    // Ensure submenu doesn't go off screen
+    anchor.classList.add('open')
     document.body.appendChild(submenu)
-    const submenuRect = submenu.getBoundingClientRect()
-    if (submenuRect.right > window.innerWidth) {
-      submenu.style.left = `${window.innerWidth - submenuRect.width - 10}px`
-    }
-    if (submenuRect.bottom > window.innerHeight) {
-      submenu.style.top = `${window.innerHeight - submenuRect.height - 10}px`
-    }
+    // Beside the menu, on the side with room for it.
+    const row = anchor.getBoundingClientRect()
+    const menu = anchor.closest('.tab-context-menu')?.getBoundingClientRect() || row
+    const size = submenu.getBoundingClientRect()
+    const right = menu.right + 4
+    submenu.style.left = `${right + size.width <= window.innerWidth ? right : Math.max(0, menu.left - 4 - size.width)}px`
+    submenu.style.top = `${Math.max(0, Math.min(row.top - 5, window.innerHeight - size.height - 10))}px`
   }
 
-  // Add a tab to a group that might be in another window
-  addTabToGroupAcrossWindows (tabId, groupId) {
+  // Add tabs to a group that might be in another window
+  addTabsToGroupAcrossWindows (tabIds, groupId) {
     // Check if group exists in current window
     if (this.tabGroups.has(groupId)) {
-      // Local group: the tab moves under it, wherever it was, and it is kept.
+      // Local group: the tabs move under it, wherever they were, and are kept.
       // This used to change only the tab's colour, and saved nothing.
-      this.addTabToGroup(tabId, groupId)
+      for (const tabId of tabIds) this.addTabToGroup(tabId, groupId)
       this.normalizeGroupLayout()
       this.updateGroupedTabsUI()
       this.saveTabsState()
@@ -4014,12 +3947,11 @@ class TabBar extends HTMLElement {
     this.tabGroups.set(groupId, {
       id: groupId,
       name: targetGroup.name,
-      color: targetGroup.color,
+      color: groupColorOf(targetGroup.color),
       expanded: targetGroup.expanded !== undefined ? targetGroup.expanded : true
     })
 
-    // Add tab to the group
-    this.addTabToGroup(tabId, groupId)
+    for (const tabId of tabIds) this.addTabToGroup(tabId, groupId)
 
     // Render group header and update UI
     this.renderGroupHeader(groupId)

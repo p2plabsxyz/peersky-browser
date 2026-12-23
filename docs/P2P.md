@@ -7,7 +7,12 @@ Peersky includes a section of static apps served from the `peersky://p2p/` names
 - [🛠️ Building P2P static apps](#️-building-p2p-static-apps)
   - [Publish to Hyper](#publish-to-hyper)
   - [Public and private Hyperdrive uploads](#public-and-private-hyperdrive-uploads)
+  - [When the Hyper storage does not open](#when-the-hyper-storage-does-not-open)
   - [Publish to IPFS](#publish-to-ipfs)
+- [Dynamic pages](#dynamic-pages)
+  - [Service workers](#service-workers)
+  - [Writing files](#writing-files)
+  - [Old versions](#old-versions)
 - [🤖 LLM-powered P2P apps](#-llm-powered-p2p-apps)
 - [⚡ Real-time P2P apps](#-real-time-p2p-apps)
   - [1) Start a Holesail server](#1-start-a-holesail-server)
@@ -73,7 +78,7 @@ Private drives made before private uploads were encrypted (registry entries with
 
 #### Private files from your other devices
 
-A profile's private uploads also show up on the person's other devices, and theirs here, with no link to send. The devices that hold this profile's private drive key, which Link Device carries to the phone, meet on the private store's swarm under a topic made from that key, prove on each connection that they hold it, and only then say whether they are a phone or a desktop and which private drives they write (`src/protocols/device-sync*.js`, the same protocol as PeerSky Mobile's `backend/hyper/device-sync*.mjs`, with a shared test vector).
+A profile's private uploads also show up on the person's other devices, and theirs here, with no link to send. The devices that hold this profile's private drive key, which Link Device carries between them, meet on the private store's swarm under a topic made from that key, prove on each connection that they hold it, and only then say whether they are a phone or a desktop and which private drives they write (`src/protocols/device-sync*.js`, the same protocol as PeerSky Mobile's `backend/hyper/device-sync*.mjs`, with a shared test vector).
 
 On the local network with hyperdht-mdns 2, a connection's key is made up for that network and says nothing about which device is on the other end. Each device first proves its own network key inside the channel with `identityGate`, and only to a device that holds the same private key; that proven key is the one the list of devices goes by. A sync channel the other device opens before this side's proof is done is held until it is, as protomux would otherwise refuse it.
 
@@ -133,6 +138,17 @@ A playlist PeerTunes imported from a `hyper://` folder, by Open URL or as a shar
 
 Nothing is kept unless the person asks for it here, and nothing tells PeerTunes which folders are kept, so it never takes songs out of its library by itself. On the phone a folder is kept as soon as it is imported, and removing it in Settings, P2P Data takes its songs out of PeerTunes.
 
+### When the Hyper storage does not open
+
+corestore keeps a file named `CORESTORE` beside its database that says which disk the store was made on, and refuses the store anywhere else. On a computer set up from another one or from a system backup that was every start, and PeerChat and every `hyper://` page only said "Failed to fetch". Before either store opens, `prepareStore` in `src/protocols/hyper-store.js`:
+
+- Writes a new `CORESTORE` when the one there does not match this disk. The store keeps its keys and data, as one from a PeerSky backup does. It is the same PeerSky again, so only one of the two computers should be used.
+- Writes one for a restored store, which has none. Without it corestore takes the store for an old layout and moves the DNS cache into its database, which fails the second time.
+- Opens with corestore's `allowBackup` on exFAT and FAT32, where a new file has no lasting number and a `CORESTORE` never matches. The database's own lock still keeps a second PeerSky out.
+- Leaves a store of this computer, one in use, a new folder and an old layout as they are.
+
+When the store still does not open, `storeFailed` in `src/protocols/hyper-handler.js` answers with a 503. PeerChat and a tab get the reason in plain words: the disk is full, another copy of PeerSky is using it, or PeerSky may not write to its own folder. Any other page is only told that it did not open, because every website can read a `hyper://` reply. The next request tries again, so it works once the reason is gone. Tests: `test/p2p/hyper-store.test.js`, and `a store that does not open` in `test/p2p/hyper-handler.test.js`.
+
 ### Publish to IPFS
 
 ```js
@@ -161,6 +177,60 @@ async function publishToIPFS(files) {
 > Writes from a website, a Hyper or IPFS site, or a local file need the user's consent. The first `PUT`, `POST` or `DELETE` to `hyper://`, `ipfs://` or `ipns://` from a site shows a **P2P publishing** prompt, and the answer is remembered for that site in site settings. Built-in `peersky://` apps write without a prompt. An app added under `peersky://myapps/` asks like any site, each added app on its own. Writes from service workers are refused, since they cannot show one.
 
 Check our p2p apps in `/pages/p2p/`: https://github.com/p2plabsxyz/peersky-browser/tree/main/src/pages/p2p
+
+## Dynamic pages
+
+A `hyper://` site is a folder of files, but it doesn't have to stay static. Its pages can run a service worker, write files back to the drive and read older versions of it.
+
+### Service workers
+
+PeerSky for desktop runs service workers on `hyper://` pages. Each drive is its own origin, `hyper://<key>`, so a worker only controls pages of its own drive. One at `/sw.js` covers the whole drive, old versions under `$/version/` too. PeerSky on the phone doesn't run them, so a site should still work without its worker.
+
+In a worker:
+
+- `fetch()` reads the drive but can't write to it: a `PUT`, `POST` or `DELETE` gets `403`. Write from the page.
+- IndexedDB works. The Cache API refuses `hyper://` requests.
+
+This worker gives every address under `/notes/` the site's one page, so `hyper://<key>/notes/today` opens though the drive has no such file:
+
+```js
+// In the page
+navigator.serviceWorker.register('/sw.js')
+```
+
+```js
+// sw.js
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url)
+  if (event.request.mode === 'navigate' && url.pathname.startsWith('/notes/')) {
+    event.respondWith(fetch('/index.html'))
+  }
+})
+```
+
+As on the web, the first visit installs the worker, and it answers from the next page load.
+
+### Writing files
+
+A `PUT` replaces the whole file. There is no append and no partial write, so to change part of a file, read it, change it and `PUT` all of it back. The answer is `201`, with the drive's new version in `ETag`. The first write from a site asks the person, as the note above says. Visitors can't write to your drive: their `PUT` gets `403`.
+
+```js
+async function addLine (url, line) {
+  const res = await fetch(url)
+  const text = res.ok ? await res.text() : ''
+  const saved = await fetch(url, { method: 'PUT', body: text + line + '\n' })
+  return saved.headers.get('ETag')
+}
+```
+
+### Old versions
+
+Every write makes a new version of the drive, and the old ones stay readable:
+
+- `hyper://<key>/$/version/<n>/<path>` is a file as it was at version `n`, or a `404` if it didn't exist yet.
+- `hyper://<key>/$/version/<n>/` opens the whole site as it was then. Its relative links load that version's files, and links from the root, like `/style.css`, load today's.
+- A `GET` has the drive's current version in its `ETag`, so a page can link to exactly what it shows.
+- Old versions can't change: a `PUT` or `DELETE` under `$/version/` gets `405`.
 
 ## 🤖 LLM-powered P2P apps
 
@@ -279,7 +349,7 @@ Built-in P2P apps (peerchat, peerpad, upload, p2pmd, ai-chat, wiki, peertunes) a
 
 **Automatic initialization:**
 ```bash
-npm install  # Automatically runs: git submodule update --init --recursive
+npm install  # Automatically runs: git submodule update --init --recursive --remote --merge
 ```
 
 **Updating apps to latest versions:**
@@ -291,6 +361,8 @@ The update pulls the latest commit from each submodule's default branch. After u
 git add src/pages/p2p/
 git commit -m "Update P2P apps to latest versions"
 ```
+
+CI tests the versions the commit pins, not the newest code: after `npm ci`, `.github/workflows/ci.yml` puts the pinned ones back. So a change in an app reaches the desktop's CI once its new pointer is committed here. A release build (`build.yml`) still takes the newest code of each app.
 
 **Submodule configuration:**
 Submodules are defined in `.gitmodules` (auto-managed by Git) and point to repositories under [github.com/p2plabsxyz](https://github.com/p2plabsxyz).

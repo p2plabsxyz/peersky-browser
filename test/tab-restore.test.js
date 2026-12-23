@@ -12,6 +12,7 @@ import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 
 const source = (await readFile(new URL('../src/pages/tab-bar.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
+const groupColors = await readFile(new URL('../src/pages/tab-group-colors.js', import.meta.url), 'utf8')
 
 function slice (from, to) {
   const start = source.indexOf(from)
@@ -97,7 +98,7 @@ function makeBar () {
     require: () => ({ ipcRenderer: { invoke: async () => ({}), sendSync: () => null, send () {} } }),
     console: { log () {}, warn () {}, error () {} }
   }
-  vm.runInNewContext(`${helpers}\nclass Bar {\n${methods}\n}; this.Bar = Bar; this.tabsShownAtRestore = tabsShownAtRestore; this.iconStyle = iconStyle; this.shownIconAddress = shownIconAddress; this.runsBehindOtherTabs = runsBehindOtherTabs`, context)
+  vm.runInNewContext(`${groupColors}\n${helpers}\nclass Bar {\n${methods}\n}; this.Bar = Bar; this.tabsShownAtRestore = tabsShownAtRestore; this.iconStyle = iconStyle; this.shownIconAddress = shownIconAddress; this.runsBehindOtherTabs = runsBehindOtherTabs`, context)
 
   class TestBar extends context.Bar {
     constructor () {
@@ -236,6 +237,21 @@ describe('a window coming back after a restart', function () {
     expect(closed).to.include({ url: 'https://example.com/a', isSuspended: false, favicon: 'https://example.com/a.ico' })
     expect(closed.navigation.entries.map(entry => entry.url)).to.deep.equal(['https://example.com/before', 'https://example.com/a'])
     expect(saved.tabs.find(tab => tab.id === 'tab-6').isSuspended).to.equal(true)
+  })
+
+  // A group's own colour comes back after a restart, and a colour that is
+  // neither a theme shade nor #rrggbb comes back as the first shade.
+  it('keeps each group\'s colour, and only a colour a group can have', function () {
+    const { bar, context } = makeBar()
+    bar.restoreTabs({
+      ...firstWindow,
+      tabGroups: [
+        { id: 'group-open', name: 'Open', color: '#AA3311', expanded: true },
+        { id: 'group-closed', name: 'Closed', color: 'red; background: url(https://example.com/x)', expanded: false }
+      ]
+    })
+    const saved = bar.getTabsStateForSaving().tabGroups
+    expect(saved.map(group => group.color)).to.deep.equal(['#aa3311', context.TabGroupColors.THEME_COLORS[0]])
   })
 
   it('keeps tabs that were never loaded unloaded when the strip is rebuilt for the other layout', function () {
@@ -385,6 +401,7 @@ describe('a tab shown as its page loads', function () {
       id: 40 + Math.floor(Math.random() * 1000),
       isDestroyed: () => false,
       once () {},
+      setUserAgent () {},
       mainFrame: { executeJavaScript: async () => { asked++; log.push(`size? ${asked > sizedAfter}`); return asked > sizedAfter } },
       navigationHistory: { restore: async () => { log.push('restore') } },
       loadURL: async (url) => { log.push(`load ${url}`) }

@@ -153,6 +153,7 @@ const FITS = {
   good: 'Runs well here',
   ok: 'Runs here',
   tight: 'Tight fit here',
+  ram: 'Runs here, partly in RAM',
   local: 'Fits this computer',
   mesh: 'Needs your mesh',
   'too-big': 'Too big'
@@ -823,7 +824,7 @@ function fileBase (file) {
 }
 
 export function downloadTitle (entry) {
-  if (!entry?.repo) return entry?.file ? `Adding ${plainName(fileBase(entry.file), 200)}` : 'Adding a model file'
+  if (!entry?.repo) return plainName(fileBase(entry?.file), 200) || 'A model file'
   return entry.quant ? `${plainName(entry.repo, 200)} ${plainName(entry.quant)}` : plainName(entry.repo, 200)
 }
 
@@ -832,9 +833,11 @@ export function downloadPercent (entry) {
   return Math.max(0, Math.min(100, Math.floor((entry.received / entry.total) * 100)))
 }
 
+// A file being added is checked, not downloaded: its bytes are hashed.
 export function downloadText (entry) {
   if (!entry) return ''
-  if (entry.state === 'failed') return entry.error || 'The download failed.'
+  if (entry.state === 'failed') return entry.error || (entry.repo ? 'The download failed.' : 'The file could not be added.')
+  if (!entry.repo) return entry.total > 0 ? `Checking the file · ${formatBytes(entry.received)} of ${formatBytes(entry.total)} checked` : 'Checking the file'
   if (!(entry.total > 0)) return 'Starting...'
   return `${formatBytes(entry.received)} of ${formatBytes(entry.total)}`
 }
@@ -1465,8 +1468,6 @@ function start () {
   const downloadRows = new Map()
 
   function renderDownloads () {
-    const box = $('ai-downloads')
-    const row = $('ai-downloads-row')
     for (const [key, node] of downloadRows) {
       if (!state.downloads.has(key)) {
         node.remove()
@@ -1489,7 +1490,7 @@ function start () {
           el('div', { class: 'aim-progress' }, el('div', { class: 'aim-progress-fill' }))
         )
         downloadRows.set(key, node)
-        box.append(node)
+        $(entry.repo ? 'ai-downloads' : 'ai-adding').append(node)
       }
       const failed = entry.state === 'failed'
       node.classList.toggle('failed', failed)
@@ -1505,7 +1506,9 @@ function start () {
       button.hidden = !entry.repo && !failed
       button.textContent = failed ? 'Dismiss' : 'Cancel'
     }
-    row.hidden = state.downloads.size === 0
+    const entries = [...state.downloads.values()]
+    $('ai-downloads-row').hidden = !entries.some((entry) => entry.repo)
+    $('ai-adding-row').hidden = !entries.some((entry) => !entry.repo)
     renderUnfinished()
   }
 

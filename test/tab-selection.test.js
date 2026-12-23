@@ -4,6 +4,7 @@
 import { describe, it } from 'mocha'
 import { expect } from 'chai'
 import { readFile } from 'fs/promises'
+import vm from 'node:vm'
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
 const tabBar = await read('src/pages/tab-bar.js')
@@ -88,5 +89,74 @@ describe('a window taking several tabs', function () {
   it('shows which tabs are picked, in both tab layouts', async function () {
     expect(await read('src/pages/theme/index.css')).to.contain('.tab.multi-selected:not(.active) {')
     expect(await read('src/pages/theme/vertical-tabs.css')).to.contain('.tabbar.vertical-tabs .tab.multi-selected:not(.active) {')
+  })
+})
+
+// Picked with Cmd and put in a new group from a tab's menu, only the tab
+// right-clicked went in.
+describe('a tab menu with several tabs picked', function () {
+  const method = between(tabBar, '  tabsToActOn (tabId) {', '  // A menu opened low or far right')
+  const bar = (picked, strip) => {
+    const context = {}
+    vm.runInNewContext(`class Bar {\n${method}\n}; this.Bar = Bar`, context)
+    return Object.assign(new context.Bar(), {
+      selectedTabIds: new Set(picked),
+      tabContainer: { querySelectorAll: () => strip.map(id => ({ id })) }
+    })
+  }
+
+  it('acts on all of them, in strip order, when the tab is one of them', function () {
+    expect(bar(['tab-4', 'tab-1', 'tab-2'], ['tab-0', 'tab-1', 'tab-2', 'tab-3', 'tab-4']).tabsToActOn('tab-2')).to.deep.equal(['tab-1', 'tab-2', 'tab-4'])
+  })
+
+  it('acts on the tab alone when it is not picked or nothing else is', function () {
+    expect(bar(['tab-1', 'tab-2'], ['tab-0', 'tab-1', 'tab-2', 'tab-3']).tabsToActOn('tab-3')).to.deep.equal(['tab-3'])
+    expect(bar([], ['tab-0', 'tab-1']).tabsToActOn('tab-1')).to.deep.equal(['tab-1'])
+  })
+
+  it('puts them all in a new group, in a group from the list, or takes them all out', function () {
+    const actions = between(tabBar, '  handleTabContextMenuAction (action, tabId) {', '  // Duplicate a tab')
+    expect(actions).to.contain('this.createTabGroup(this.tabsToActOn(tabId), {}, true)')
+    expect(actions).to.contain('for (const id of this.tabsToActOn(tabId)) this.removeTabFromGroup(id)')
+    const menu = between(tabBar, '  async showTabContextMenu (event, tabId) {', '  tabsToActOn (tabId) {')
+    expect(menu).to.contain('this.showAddToGroupSubmenu(this.tabsToActOn(tabId), entry, groups, cleanup)')
+    const add = between(tabBar, '  addTabsToGroupAcrossWindows (tabIds, groupId) {', '  animateTabReorder () {')
+    expect(add.match(/for \(const tabId of tabIds\) this\.addTabToGroup\(tabId, groupId\)/g)).to.have.length(2)
+  })
+})
+
+// The tab menu: two lines between Move to new window and the group items,
+// lines that could not be seen, and a list of groups left floating on its own.
+describe('the tab menu', function () {
+  const menu = between(tabBar, '  async showTabContextMenu (event, tabId) {', '  tabsToActOn (tabId) {')
+
+  it('keeps every action, in the same order, with one line between sections', function () {
+    const order = ['reload', 'duplicate', 'split-view', 'mute', 'new-tab-right', 'move-to-new-window', 'add-to-new-group', 'add-to-existing-group', 'pin', 'close-others', 'close']
+    const at = order.map(action => menu.indexOf(`item('${action}'`))
+    expect(at.every(index => index > -1), JSON.stringify(at)).to.equal(true)
+    expect([...at].sort((a, b) => a - b)).to.deep.equal(at)
+    expect(menu).to.contain(".join('<div class=\"context-menu-separator\" role=\"separator\"></div>')")
+    expect(menu).to.not.contain('substring(')
+  })
+
+  it('leaves the menu open beside the list of groups, until a group is picked', function () {
+    expect(menu).to.match(/if \(action === 'add-to-existing-group'\) \{\s+this\.showAddToGroupSubmenu\(.*\)\s+return\s+\}/)
+    expect(menu).to.contain("if (!menu.contains(e.target) && !e.target.closest?.('.tab-context-submenu')) {")
+  })
+
+  // Right-clicked twice, the first menu still listened for clicks, and its
+  // closing took away the list of groups the second one had just opened.
+  it('closes the menu before it with its listeners, and only ever its own list of groups', function () {
+    expect(menu.indexOf('this.closeTabMenu?.()')).to.be.below(menu.indexOf("menu.className = 'tab-context-menu'"))
+    expect(menu).to.contain("if (menu.querySelector('.context-menu-item.open')) this.closeAddToGroupSubmenu()")
+    expect(menu).to.contain('this.closeTabMenu = cleanup')
+  })
+
+  it('draws its lines and highlights in every theme', async function () {
+    const css = await read('src/pages/theme/index.css')
+    const rules = css.slice(css.indexOf('.tab-context-menu,\n.tab-context-submenu {'), css.indexOf('@keyframes menuIn'))
+    expect(rules).to.not.contain('--peersky-nav-border-color')
+    expect(rules).to.match(/\.context-menu-separator \{[^}]*background: var\(--settings-border\)/)
+    expect(rules).to.match(/\.context-menu-item:hover,\n\.context-menu-item\.open \{/)
   })
 })

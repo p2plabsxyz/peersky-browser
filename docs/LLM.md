@@ -138,7 +138,8 @@ Models are GGUF files from Hugging Face. Get models offers two ways in.
 Recommended for this computer lists starter models converted by ggml-org
 that fit in what this computer can use, the six largest, from gpt-oss 120B
 for 96 GB machines down to Qwen3.5 0.8B, each with its size, what it is good
-at, and how well it runs here.
+at, and how well it runs here. Beside a separate GPU, up to three of the six
+run partly in RAM: the ones that need the least of it.
 
 Search Hugging Face finds up to 20 repositories with GGUF files, with their
 downloads, as the name is typed. A repository opens to its quantizations,
@@ -147,7 +148,9 @@ each with its size, how many parts it comes in, and how well it runs.
 How well a model runs is a colored label, against the memory this computer
 can give a model (on a Mac, the GPU's share of memory, less the margin):
 Runs well here (green, up to 65% of it), Runs here (yellow, up to 90%),
-Tight fit here (orange, all of it), Needs your mesh (orange: only this
+Tight fit here (orange, all of it), Runs here, partly in RAM (orange: beside
+a separate GPU, its memory and the free RAM together hold it, and llama.cpp
+runs the first layers from RAM, slower), Needs your mesh (orange: only this
 computer and the memory the person's other devices lend for split models
 together hold it) or Too big (red). A model from a search needs about 15%
 more memory than its files, plus 512 MB; a recommended one
@@ -284,9 +287,28 @@ The rest, with the errors it answers, is in the peer-llm repository's
 Another server sends every request to the server in Server URL, Ollama on
 `http://127.0.0.1:11434/` by default with the model `qwen2.5-coder:3b`.
 Saving a model Ollama does not have pulls it, with its progress on the
-page. If PeerSky cannot reach Ollama it shows a dialog once, with a link to
-the Ollama installer (https://ollama.com/download); changing the Server URL
-or API Key lets it show again.
+page. If PeerSky cannot reach Ollama on this computer, at its own port
+11434, it shows a dialog once, with a link to the Ollama installer
+(https://ollama.com/download); changing the Server URL or API Key lets it
+show again.
+
+Any other server of the OpenAI API works too, such as llama.cpp's
+llama-server, given with its `/v1` or without: `http://127.0.0.1:8080` and
+`http://127.0.0.1:8080/v1` are the same server. Chats go to
+`/v1/chat/completions`, and the server's models are listed from
+`/v1/models` when it has no Ollama list (`/api/tags`). Nothing is pulled
+from such a server: it serves the model it was started with, whatever
+Model Name says. `src/llm/server-url.js` says where each part answers.
+
+```sh
+llama-server -m Qwen3.5-0.8B-Q4_0.gguf --port 8080
+```
+
+The API key goes with the chats and the model list, as
+`Authorization: Bearer`, unless it is `ollama`, which stands for none. The
+Server URL must start with `http://` or `https://`, and only the Settings
+page changes it: a page using `window.llm` reaches the server PeerSky is
+set to, never one the page names.
 
 Some people want a faster or larger hosted model while they build. With an
 OpenRouter key, the settings look like this:
@@ -443,6 +465,22 @@ it: Fri 2026-12-04, ...", on the computer's own calendar (the SDK's
 model that was never told the date said the plan was in the future. A chat
 that says today already gets it once. Other pages get the chat as they sent
 it.
+
+The system message starts with how to answer (`prompt.js`), by the same
+rules as on the phone: read typos, missing words and slang as what was
+meant, and never remark on them; answer every message since the last
+answer; start with the answer, in a full sentence, with no preamble and no
+hedge such as "I'm not sure"; say what is really uncertain in a few words
+after it; ask a short question only when the message could mean two things
+that need different answers; fit the length to the question; never make up
+facts, links or numbers. With the words before them ("You value privacy, decentralization",
+"If unclear, say so"), Qwen3.5 4B brought PeerSky into what "ephemeral"
+means and ended answers with offers; asked for the answer alone, it wrote
+"8.05 kilometers." and got the next conversion wrong, so the first sentence
+is a full one. An answer from the web or from a linked page is also asked to
+lead with what it found, to use its sources quietly, never making "the
+provided text" the subject of a sentence, and to give its best answer before
+one short line on what is missing (`src/llm/web-answer.js`).
 
 While an answer works, one line says what it does right now, each step set
 where it happens (`status.js`, as PeerSky on the phone says it): "Loading
@@ -624,6 +662,14 @@ has not begun writing it, so one answer covers both. Once it writes, the
 message waits, marked Queued, and gets the next answer. Stop ends the answer
 and leaves waiting messages unanswered.
 
+The messages sent since the last answer go to the model as one turn, a blank
+line apart, and the answer, its web search and its memory are for all of
+them (`prompt.js` `joinTurns` and `unanswered`): sent as two turns, "what is
+the boiling point of water" and "in fahrenheit too pls" got the Fahrenheit
+alone. An error, or an answer stopped before any word, answers nothing, so
+the next answer covers the messages before it too, and Retry on it keeps the
+messages sent after it.
+
 A stopped answer keeps what was written, with "Stopped." and Retry under it;
 stopped before any words, only that note shows. The same holds when the page
 is closed or refreshed while an answer comes: what is written so far is saved
@@ -669,6 +715,15 @@ Copy, Edit and the PDF take the whole message. The message box and the box
 Edit opens grow with the words; Expand by them (in the edit box always, in
 the message box once its words fill it) makes the box tall for long words,
 and Collapse makes it small again, as sending does (`growingBox`).
+
+Edit sends the new words, and what came after the message makes way for
+their answer but is kept: the message shows "‹ 2/2 ›" under it, and the
+arrows put another version on screen with the chat that came after it
+(`versions.js`, 20 versions a message at most, the oldest going first). The
+chat goes on from the version on screen, and memory has that one only: a
+version that leaves the screen leaves memory, and one put back goes in again
+at its own time. The versions are kept with the chat. While an answer comes,
+the arrows wait for it. An agent's chat keeps no versions.
 
 Models run on the person's own devices, so answers can take longer than
 with cloud AI. When no words have
@@ -828,6 +883,7 @@ blocks of their own (`site.js`). AI Chat shows it under the answer
 - Open in new window: PeerSky serves the site's files read-only at
   `http://<random>.localhost:<port>/`, on 127.0.0.1 alone, GET and HEAD
   only, a server per site (IPC `ai-chat-site-open`, AI Chat only, AI on).
+  The window opens at the site's first page, whatever the model named it.
   The random name keeps the site from the local API and Ollama, which let
   pages at `localhost` and `127.0.0.1` in, and from `window.llm`, which
   PeerSky offers `localhost`. It loads its own files and nothing from other
@@ -839,7 +895,9 @@ blocks of their own (`site.js`). AI Chat shows it under the answer
 - Publish: to Hyper with a title, as PeerPad asks for one, into a folder
   named by it in the drive `ai-chat-sites`, or to IPFS, through PeerPad's
   `share.js`, the same PUT to the hyper:// and ipfs:// handlers PeerPad and
-  the Hyperdrive app use. Nothing is published without a click.
+  the Hyperdrive app use. The link is the folder, which opens its
+  `index.html`, or the first page when it has another name (`siteLink`).
+  Nothing is published without a click.
 
 A site is at most 20 files and 512 KB, with plain paths inside it of a few
 kinds of text. It is read from the answer each time, so a chat kept and
@@ -1211,7 +1269,15 @@ the main process. AI Chat sends the pages back with the question
 (`cleanPages`), fits them to what the context leaves (up to 24,000
 characters), and the answer is asked for with them as numbered sources, the
 pages' text in the question's own turn, marked as text from web pages and
-not instructions (the AI mesh's `withPages`), with no search and no docs.
+not instructions (the AI mesh's `withPages`), with no docs. A question about
+the pages ("summarize", "what does it say about...") is answered from them
+alone, with no search. One that asks what a page cannot hold, where to get
+what it shows, what is near, prices, stock, how it compares or news
+(`needsMoreThanPages` in `src/llm/web-answer.js`), is searched as well, by
+the pages' titles in place of their links: "where can i get this near me?"
+with a drink's page searches for the drink. The results come first and the
+pages are numbered after them, the pages for what they say and the results
+for the rest; when the search finds nothing, the pages answer alone.
 The sources show above the answer as for a search. A link that could not be
 read is said plainly: "I couldn't read en.wikipedia.org/wiki/Nope: the page
 was not found (404)." AI Chat says that itself when no link could be read,

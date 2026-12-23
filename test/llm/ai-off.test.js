@@ -88,7 +88,7 @@ describe('the AI switch in the main process', function () {
     await manager.loadSettings()
     const heard = []
     manager.onAiChange((on) => heard.push(on))
-    const set = (key, value) => ipc.get('settings-set')({}, key, value)
+    const set = (key, value) => ipc.get('settings-set')({ senderFrame: { url: 'peersky://settings/' } }, key, value)
     const syncFrom = (url) => {
       const event = { senderFrame: { url } }
       ipc.get('ai-enabled-sync')(event)

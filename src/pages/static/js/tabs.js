@@ -111,12 +111,24 @@ class TabsBox extends HTMLElement {
         item.className = 'tab-item'
         item.dataset.tabId = tab.id
 
-        item.innerHTML = `
-        <span class="title">${tab.title || tab.url}</span>
-        <span class="window-indicator">Window ${tab.windowIndex}</span>
-        <div class="actions">
-          <button class="close-btn" data-id="${tab.id}">×</button>
-        </div>`
+        const title = document.createElement('span')
+        title.className = 'title'
+        title.textContent = tab.title || tab.url
+
+        const windowLabel = document.createElement('span')
+        windowLabel.className = 'window-indicator'
+        windowLabel.textContent = `Window ${tab.windowIndex}`
+
+        const close = document.createElement('button')
+        close.className = 'close-btn'
+        close.dataset.id = tab.id
+        close.textContent = '×'
+
+        const actions = document.createElement('div')
+        actions.className = 'actions'
+        actions.append(close)
+
+        item.append(title, windowLabel, actions)
         tabsWrap.appendChild(item)
       })
 

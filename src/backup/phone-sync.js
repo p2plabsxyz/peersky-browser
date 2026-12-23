@@ -6,7 +6,8 @@ import { listPrivateHyperdrives, rememberPrivateHyperdrive } from '../protocols/
 import { isOwnedPrivateDrive, setPrivateDriveOwnership } from '../protocols/private-drive-ownership.js'
 import { readDeviceSyncState } from '../protocols/device-sync-state.js'
 import { decodeDriveId } from './private-drive-export.js'
-import { adoptPrivateDriveKey, getPrivateDriveKeyFor, rememberPrivateDriveKeyFor } from './private-drive-key.js'
+import { adoptPrivateDriveKey, getPrivateDriveKey, getPrivateDriveKeyFor, rememberPrivateDriveKeyFor } from './private-drive-key.js'
+import { readPairedMobile, setPairedMobile } from './mobile-pairing.js'
 
 // What PeerSky Mobile sends to a desktop: its open tabs, its bookmarks and
 // favourites, and the address of its private drive. It arrives as an ordinary
@@ -203,9 +204,10 @@ export function tabsNotOpen (tabs, windows) {
 /**
  * Puts what the phone sent in place, apart from the tabs, which need a
  * window and are opened by the caller. Safe to run twice: a bookmark or drive
- * already here is not added again.
+ * already here is not added again. phoneKey is the encryption key the phone
+ * signed its transfer with.
  */
-export async function applyPhoneSync (userDataDir, sync, { now = Date.now() } = {}) {
+export async function applyPhoneSync (userDataDir, sync, { now = Date.now(), phoneKey = null } = {}) {
   let bookmarksAdded = 0
   if (sync.bookmarks.length > 0) {
     const current = await readBookmarks(userDataDir)
@@ -223,6 +225,12 @@ export async function applyPhoneSync (userDataDir, sync, { now = Date.now() } = 
   const keyAdopted = sharedKey
     ? await adoptPrivateDriveKey(userDataDir, sharedKey, { mayReplace: () => privateKeyUnused(userDataDir) })
     : false
+  // Linked when this desktop holds that key now, taken just now or before.
+  const held = sharedKey ? await getPrivateDriveKey(userDataDir).catch(() => null) : null
+  const linked = Boolean(held) && held.toString('hex') === sharedKey
+  // Linked, the phone holds this identity as one sent from here does, so a
+  // send from here to another phone asks to move first (mobile-pairing.js).
+  if (linked && phoneKey && !await readPairedMobile(userDataDir)) await setPairedMobile(userDataDir, phoneKey)
 
   // The phone's private drive opens here with the key it sends. It stays the
   // phone's: read-only on this desktop, the way a drive adopted from another
@@ -250,14 +258,16 @@ export async function applyPhoneSync (userDataDir, sync, { now = Date.now() } = 
     privateHostnames.push(hostname)
   }
 
-  return { bookmarksAdded, privateHostnames, privateDrivesAdded, keyAdopted }
+  return { bookmarksAdded, privateHostnames, privateDrivesAdded, keyAdopted, linked, keyKept: Boolean(sharedKey) && !linked }
 }
 
 // Whether nothing here needs this desktop's private drive key yet: no device
-// met under it, and no private drive that opens only with it. A drive that
-// has a key of its own, as a phone's does, does not count.
+// met under it, no phone holding this identity and so the key, and no private
+// drive that opens only with it. A drive that has a key of its own, as a
+// phone's does, does not count.
 async function privateKeyUnused (userDataDir) {
   if (readDeviceSyncState(userDataDir).devices.length > 0) return false
+  if (await readPairedMobile(userDataDir)) return false
   let entries
   try {
     entries = await listPrivateHyperdrives(userDataDir)

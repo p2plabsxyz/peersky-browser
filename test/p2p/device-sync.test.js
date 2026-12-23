@@ -68,9 +68,11 @@ describe('private sync with a linked phone', function () {
     await rememberPrivateHyperdrive(userDataDir, { name: 'report.pdf', url: report.url, timestamp: Date.now(), encrypted: true })
     expect((await fetcher(`${report.url}report.pdf`, { method: 'PUT', body: Buffer.from('desktop report') })).status).to.equal(200)
 
+    const pruned = []
     desktopSync = await startDesktopDeviceSync(desktopSdk, {
       userDataDir,
       openPrivateDrive: (url) => fetcher.openDrive(url),
+      onPruned: (id) => pruned.push(id),
       logger: { warn () {} }
     })
     expect(desktopSync).to.not.equal(null)
@@ -138,6 +140,14 @@ describe('private sync with a linked phone', function () {
     phoneSync.announce()
     await until(async () => await copy.has('/video.mp4'), 'the desktop to copy the video on Wi-Fi')
 
+    // A file the phone deletes goes from the copy here too, and the rest stays.
+    const photo = (await copy.entry('/photo.jpg')).value.blob
+    await phoneDrive.del('/photo.jpg')
+    await until(() => !state(userDataDir).listings[phoneId]?.items.some((item) => item.name === 'photo.jpg'), 'the photo to leave the list')
+    await until(async () => !(await copy.blobs.core.has(photo.blockOffset)), 'the copy of the photo to be cleared')
+    expect(pruned).to.include(phoneId)
+    expect(await copy.has('/video.mp4')).to.equal(true)
+
     // A new private drive here reaches the phone once announced.
     const notes = await fetcher.openByName('notes.txt')
     await rememberPrivateHyperdrive(userDataDir, { name: 'notes.txt', url: notes.url, timestamp: Date.now(), encrypted: true })
@@ -154,9 +164,9 @@ describe('private sync with a linked phone', function () {
     await phoneSdk.close()
     phoneSdk = null
     await until(() => desktopSync.online.size === 0, 'the desktop to see the phone go')
-    const response = await fetcher(`hyper://${phoneHost}/photo.jpg`)
+    const response = await fetcher(`hyper://${phoneHost}/video.mp4`)
     expect(response.status).to.equal(200)
-    expect((await response.arrayBuffer()).byteLength).to.equal(64 * 1024)
+    expect((await response.arrayBuffer()).byteLength).to.equal(256 * 1024)
   })
 
   // He left private files out of a send to his phone, and the two never met:

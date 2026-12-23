@@ -4,7 +4,7 @@ import http from 'node:http'
 import esmock from 'esmock'
 import { EventEmitter } from 'node:events'
 import {
-  MAX_SITE_BYTES, MAX_SITE_FILES, PREVIEW_CSP, PREVIEW_SANDBOX, RUN_SANDBOX, SITE_RULES, asksForSite, cleanSite, siteDocument, siteFolder, siteHasScripts, siteOf, sitePath, sitePublishFolder, siteRecord
+  MAX_SITE_BYTES, MAX_SITE_FILES, PREVIEW_CSP, PREVIEW_SANDBOX, RUN_SANDBOX, SITE_RULES, asksForSite, cleanSite, siteDocument, siteFolder, siteHasScripts, siteLink, siteOf, sitePath, sitePublishFolder, siteRecord
 } from '../../src/pages/p2p/ai-chat/site.js'
 
 const fence = (lang, text) => '```' + lang + '\n' + text + '\n```'
@@ -111,6 +111,18 @@ describe('AI Chat: a site in an answer', function () {
     for (const title of ['x'.repeat(200), 'दैनिक सुविचार', '']) expect(sitePublishFolder(title)).to.match(/^[a-z0-9][a-z0-9-]{0,79}$/)
     const card = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/site-card.js', import.meta.url), 'utf8')
     expect(card).to.include("const folder = via === 'hyper' ? sitePublishFolder(named) : siteFolder(named || sitePageTitle(site));")
+  })
+
+  it('links to the first page when it is not index.html, which a folder would open', function () {
+    expect(siteLink('hyper://abc/bakery-1/', { entry: 'index.html' })).to.equal('hyper://abc/bakery-1/')
+    expect(siteLink('hyper://abc/todo-1/', { entry: 'todo.html' })).to.equal('hyper://abc/todo-1/todo.html')
+    expect(siteLink('ipfs://bafy', { entry: 'public/index.html' })).to.equal('ipfs://bafy/public/index.html')
+    const site = siteOf('**todo.html**\n\n' + fence('html', page('<h1>To do</h1>')))
+    expect(site.entry).to.equal('todo.html')
+    const link = siteLink('hyper://abc/todo-1/', site)
+    expect(siteRecord({ links: [{ url: link, title: 'To do' }] }).links[0].url).to.equal(link)
+    const card = fs.readFileSync(new URL('../../src/pages/p2p/ai-chat/site-card.js', import.meta.url), 'utf8')
+    expect(card).to.match(/const url = siteLink\(await publish\(\{[^\n]+\}\), site\);/)
   })
 
   it('tells the model how to write a site only when one is asked for', function () {
@@ -286,6 +298,27 @@ describe('AI Chat: a site opened in its own window', function () {
       expect(put).to.equal(405)
     } finally {
       served.close()
+    }
+  })
+
+  // A model asked for a to-do list may name its page todo.html, and the
+  // window said "Not found".
+  it('opens at the first page whatever its name, with the files beside it', async function () {
+    const first = '<!DOCTYPE html><link rel="stylesheet" href="style.css"><h1>To do</h1>'
+    for (const folder of ['', 'public/']) {
+      const served = await mod.serveSite({ entry: `${folder}todo.html`, files: [{ path: `${folder}todo.html`, text: first }, { path: `${folder}style.css`, text: 'h1{}' }] })
+      try {
+        const { host, port } = new URL(served.url)
+        const get = (path) => request(`http://127.0.0.1:${port}${path}`, { Host: host })
+        const home = await get('/')
+        expect(home.status).to.equal(302)
+        expect(home.headers.location).to.equal(`/${folder}todo.html`)
+        expect((await get(home.headers.location)).body).to.equal(first)
+        expect((await get(new URL('style.css', `http://${host}${home.headers.location}`).pathname)).body).to.equal('h1{}')
+        expect((await get('/index.html')).status).to.equal(404)
+      } finally {
+        served.close()
+      }
     }
   })
 

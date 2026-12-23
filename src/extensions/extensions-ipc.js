@@ -635,173 +635,143 @@ export function setupExtensionIpcHandlers (extensionManager) {
       }
     })
 
-    // Search history extension for address bar suggestions
-    // The peersky-history extension stores browsing history in IndexedDB (db: "history", store: "navigated")
-    // and exposes globalThis.search as an async generator function
-
-    // Rate limiter for history search (prevent abuse)
+    // Suggestions are read in the History extension's page, where its database
+    // is. It stays open and hidden, so a search doesn't wait for it to load.
     const historySearchAttempts = new Map()
-    const HISTORY_SEARCH_RATE_WINDOW_MS = 1000 // 1 second window
-    const HISTORY_SEARCH_RATE_LIMIT = 10 // max 10 searches per second
+    const HISTORY_SEARCH_RATE_WINDOW_MS = 1000
+    // The address bar sends one search at a time, one per key at most, so this
+    // only stops a runaway sender.
+    const HISTORY_SEARCH_RATE_LIMIT = 40
+    const MAX_HISTORY_QUERY_LENGTH = 200
+    // Long enough for the first read of a very long history.
+    const HISTORY_LOOKUP_TIMEOUT_MS = 20000
+    let historyWindow = null
+    let historyWindowOpening = null
+    // The browser windows that searched. The page closes with the last of
+    // them, or, hidden, it would keep the app open on Windows and Linux.
+    const historyClients = new Set()
 
-    // Cache for history extension hidden window (to avoid creating new ones for each search)
-    let historyExtensionWindow = null
-    let historyExtensionId = null
+    // The address bar of a browser window, never a tab's page.
+    const fromBrowserWindow = (event) => {
+      try {
+        return event.sender.getType() === 'window' && event.sender.getURL().startsWith('file:')
+      } catch {
+        return false
+      }
+    }
+
+    // Only the history that comes with PeerSky: what is typed in the address
+    // bar goes to this page.
+    const historyExtension = () => Array.from(extensionManager.loadedExtensions.values()).find(ext =>
+      ext.enabled && ext.electronId && ext.name === 'peersky-history' &&
+      (ext.source === 'preinstalled' || ext.isSystem === true)
+    )
+
+    function historyPage (extension) {
+      const url = `chrome-extension://${extension.electronId}/view.html`
+      if (historyWindowOpening) return historyWindowOpening
+      if (historyWindow && !historyWindow.isDestroyed() && historyWindow.webContents.getURL() === url) {
+        return Promise.resolve(historyWindow.webContents)
+      }
+      historyWindowOpening = (async () => {
+        closeHistoryPage()
+        const win = new BrowserWindow({
+          width: 1,
+          height: 1,
+          show: false,
+          skipTaskbar: true,
+          webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            // Hidden, it would be slowed down like a tab in the background.
+            backgroundThrottling: false,
+            partition: extensionManager.session ? extensionManager.session.partition : undefined
+          }
+        })
+        historyWindow = win
+        win.on('closed', () => {
+          if (historyWindow === win) historyWindow = null
+        })
+        win.webContents.on('render-process-gone', () => win.destroy())
+        await win.loadURL(url)
+        return win.webContents
+      })().finally(() => {
+        historyWindowOpening = null
+      })
+      return historyWindowOpening
+    }
+
+    function closeHistoryPage () {
+      if (historyWindow && !historyWindow.isDestroyed()) historyWindow.destroy()
+    }
+
+    function keepHistoryPageFor (sender) {
+      const id = sender.id
+      if (historyClients.has(id)) return
+      historyClients.add(id)
+      sender.once('destroyed', () => {
+        historyClients.delete(id)
+        historySearchAttempts.delete(id)
+        if (!historyClients.size) closeHistoryPage()
+      })
+    }
+
+    async function lookUpHistory (sender, query, options) {
+      keepHistoryPageFor(sender)
+      const extension = historyExtension()
+      if (!extension) {
+        closeHistoryPage()
+        return { pages: [], sites: [] }
+      }
+      const page = await historyPage(extension)
+      let timer
+      const timeout = new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ error: 'History took too long' }), HISTORY_LOOKUP_TIMEOUT_MS)
+      })
+      try {
+        return await Promise.race([page.executeJavaScript(historyLookupScript(query, options), true), timeout])
+      } finally {
+        clearTimeout(timer)
+      }
+    }
 
     ipcMain.handle('history-search', async (event, query) => {
+      if (!fromBrowserWindow(event)) return { success: false, error: 'Forbidden', results: [] }
       try {
-        // Rate limiting per sender
-        const senderId = event.sender.id
         const now = Date.now()
-        const times = historySearchAttempts.get(senderId) || []
-        const recent = times.filter(t => now - t < HISTORY_SEARCH_RATE_WINDOW_MS)
+        const recent = (historySearchAttempts.get(event.sender.id) || []).filter(t => now - t < HISTORY_SEARCH_RATE_WINDOW_MS)
         if (recent.length >= HISTORY_SEARCH_RATE_LIMIT) {
           return { success: false, error: 'Rate limited', results: [] }
         }
         recent.push(now)
-        historySearchAttempts.set(senderId, recent.slice(-HISTORY_SEARCH_RATE_LIMIT))
+        historySearchAttempts.set(event.sender.id, recent)
 
         if (typeof query !== 'string') {
           return { success: false, error: 'Query must be a string', results: [] }
         }
+        const trimmedQuery = query.trim().slice(0, MAX_HISTORY_QUERY_LENGTH)
+        if (!trimmedQuery) return { success: true, results: [] }
 
-        // Limit query length to prevent memory/performance issues
-        const MAX_QUERY_LENGTH = 200
-        const trimmedQuery = query.trim().slice(0, MAX_QUERY_LENGTH)
-        if (trimmedQuery.length < 1) {
-          return { success: true, results: [] }
+        const found = await lookUpHistory(event.sender, trimmedQuery)
+        if (found.error) {
+          console.warn('[ExtensionIPC] history-search:', found.error)
+          return { success: false, error: found.error, results: [] }
         }
-
-        // Find the peersky-history extension
-        const historyExtension = Array.from(extensionManager.loadedExtensions.values()).find(
-          ext => ext.enabled && (
-            ext.name === 'peersky-history' ||
-            ext.displayName === 'peersky-history' ||
-            ext.name?.toLowerCase() === 'peersky-history' ||
-            ext.displayName?.toLowerCase() === 'peersky-history' ||
-            // Fallback: match any extension with "history" in name
-            ext.name?.toLowerCase().includes('history') ||
-            ext.displayName?.toLowerCase().includes('history')
-          )
-        )
-
-        if (!historyExtension || !historyExtension.electronId) {
-          // No history extension found, return empty results
-          console.log('[ExtensionIPC] history-search: peersky-history extension not found or not enabled')
-          return { success: true, results: [], message: 'peersky-history extension not found' }
-        }
-
-        // Find the extension's WebContents (background page, service worker, or any extension page)
-        const { webContents, BrowserWindow: BW } = await import('electron')
-        const extensionUrl = `chrome-extension://${historyExtension.electronId}`
-
-        // Helper to find extension WebContents
-        const findExtensionWebContents = () => {
-          const allWebContents = webContents.getAllWebContents()
-          return allWebContents.find(wc => {
-            try {
-              const url = wc.getURL()
-              return url && url.startsWith(extensionUrl)
-            } catch {
-              return false
-            }
-          })
-        }
-
-        let serviceWorkerWC = findExtensionWebContents()
-
-        // If no extension WebContents found, the service worker is likely asleep (MV3)
-        // Use cached hidden window or create a new one to load the extension's context
-        if (!serviceWorkerWC) {
-          try {
-            // Check if we have a valid cached window for this extension
-            if (historyExtensionWindow && !historyExtensionWindow.isDestroyed() &&
-                historyExtensionId === historyExtension.electronId) {
-              // Use cached window's webContents
-              const cachedUrl = historyExtensionWindow.webContents.getURL()
-              if (cachedUrl && cachedUrl.startsWith(extensionUrl)) {
-                serviceWorkerWC = historyExtensionWindow.webContents
-              }
-            }
-
-            // If still no WebContents, create a new hidden window
-            if (!serviceWorkerWC) {
-              // Clean up old cached window if it exists
-              if (historyExtensionWindow && !historyExtensionWindow.isDestroyed()) {
-                try { historyExtensionWindow.close() } catch {}
-              }
-
-              // Create a tiny hidden window to load extension context
-              historyExtensionWindow = new BW({
-                width: 1,
-                height: 1,
-                show: false,
-                skipTaskbar: true,
-                webPreferences: {
-                  nodeIntegration: false,
-                  contextIsolation: true,
-                  partition: extensionManager.session ? extensionManager.session.partition : undefined
-                }
-              })
-              historyExtensionId = historyExtension.electronId
-
-              // Track window destruction to clear cache
-              historyExtensionWindow.on('closed', () => {
-                historyExtensionWindow = null
-                historyExtensionId = null
-              })
-
-              // Load the extension's view.html (history viewer page) which has db access
-              const viewUrl = `${extensionUrl}/view.html`
-
-              try {
-                await historyExtensionWindow.loadURL(viewUrl)
-                // Wait for the extension context to initialize and db to open
-                await new Promise(resolve => setTimeout(resolve, 200))
-              } catch (loadError) {
-                console.warn('[ExtensionIPC] history-search: Failed to load extension page:', loadError.message)
-              }
-
-              // Try to find the WebContents again
-              serviceWorkerWC = findExtensionWebContents()
-
-              // If still not found, use the hidden window's webContents directly
-              if (!serviceWorkerWC && historyExtensionWindow && !historyExtensionWindow.isDestroyed()) {
-                const tempUrl = historyExtensionWindow.webContents.getURL()
-                if (tempUrl && tempUrl.startsWith(extensionUrl)) {
-                  serviceWorkerWC = historyExtensionWindow.webContents
-                }
-              }
-            }
-          } catch (wakeError) {
-            console.warn('[ExtensionIPC] history-search: Failed to wake extension:', wakeError.message)
-          }
-        }
-
-        if (!serviceWorkerWC) {
-          return { success: true, results: [], message: 'History extension background not found' }
-        }
-
-        // Run the lookup in the extension's context, where its database is,
-        // and put matching sites ahead of single pages.
-        const searchResult = await serviceWorkerWC.executeJavaScript(historyLookupScript(trimmedQuery), true)
-
-        if (searchResult.error) {
-          console.warn('[ExtensionIPC] history-search: Search error:', searchResult.error)
-          return { success: false, error: searchResult.error, results: [] }
-        }
-
-        return {
-          success: true,
-          results: rankHistorySuggestions(trimmedQuery, searchResult.pages, searchResult.sites)
-        }
+        return { success: true, results: rankHistorySuggestions(trimmedQuery, found.pages, found.sites) }
       } catch (error) {
         console.error('[ExtensionIPC] history-search failed:', error)
-        return {
-          success: false,
-          error: error.message,
-          results: []
-        }
+        return { success: false, error: error.message, results: [] }
+      }
+    })
+
+    // The address bar was focused: open the page and read any new visits now,
+    // so the first letter typed is answered from memory.
+    ipcMain.handle('history-search-warm', async (event) => {
+      if (!fromBrowserWindow(event)) return
+      try {
+        await lookUpHistory(event.sender, '', { check: true })
+      } catch (error) {
+        console.warn('[ExtensionIPC] history-search-warm:', error.message)
       }
     })
 

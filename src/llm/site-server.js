@@ -59,7 +59,8 @@ export async function serveSite (site) {
         'Content-Security-Policy': SITE_CSP,
         // Nor a name looked up to say something.
         'X-DNS-Prefetch-Control': 'off',
-        ...(status === 405 ? { Allow: 'GET, HEAD' } : {})
+        ...(status === 405 ? { Allow: 'GET, HEAD' } : {}),
+        ...(status === 302 ? { Location: `/${site.entry}` } : {})
       })
       res.end(req.method === 'HEAD' ? undefined : body)
     }
@@ -73,6 +74,8 @@ export async function serveSite (site) {
       return send(400, 'Bad request')
     }
     path = path.slice(1)
+    // The first page may have another name: a model writes todo.html too.
+    if (path === '' && !files.has('index.html')) return send(302)
     if (path === '' || path.endsWith('/')) path += 'index.html'
     const body = files.get(path)
     if (!body) return send(404, 'Not found')

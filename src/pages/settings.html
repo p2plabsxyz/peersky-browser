@@ -445,6 +445,12 @@
                 <div id="ai-downloads" class="aim-list"></div>
               </div>
 
+              <!-- A .gguf file from this computer, checked as it is added -->
+              <div class="setting-row aim-block" id="ai-adding-row" hidden>
+                <div class="aim-subhead">Adding</div>
+                <div id="ai-adding" class="aim-list"></div>
+              </div>
+
               <!-- Downloads cut off before they were done, such as by quitting -->
               <div class="setting-row aim-block" id="ai-unfinished-row" hidden>
                 <div class="aim-subhead">Unfinished downloads</div>
@@ -546,7 +552,7 @@
             </section>
           </div>
 
-          <!-- Another server: Ollama, OpenRouter or any server that works with OpenAI -->
+          <!-- Another server: Ollama, llama-server, OpenRouter or any server that works with OpenAI -->
           <div id="llm-custom" hidden>
           <section class="settings-section">
             <div class="setting-row">
@@ -554,7 +560,7 @@
               <div class="setting-control">
                 <input type="text" id="ollama-url" class="setting-input" placeholder="http://127.0.0.1:11434/" value="http://127.0.0.1:11434/">
                 <div class="setting-hint">
-                  Ollama: <code>http://127.0.0.1:11434/</code> or OpenRouter: <code>https://openrouter.ai/api/v1/</code>
+                  Ollama: <code>http://127.0.0.1:11434/</code>, llama-server: <code>http://127.0.0.1:8080/v1</code> or OpenRouter: <code>https://openrouter.ai/api/v1/</code>
                 </div>
               </div>
             </div>
@@ -973,12 +979,47 @@
             <p class="p2p-storage-about p2p-storage-note">Torrent downloads are saved in your Downloads folder (Downloads/PeerskyTorrents), outside P2P data. They are not part of this total, and Reset P2P data does not delete them.</p>
           </div>
 
+          <div class="setting-row tall-row">
+            <div class="setting-label">
+              <div style="font-weight: 500;">Clear P2P cache</div>
+              <div class="p2p-storage-about">Frees the space of data downloaded from other people. Your own files, folders kept offline and PeerChat stay.</div>
+            </div>
+            <div class="setting-control">
+              <button type="button" id="clear-p2p-cache" class="btn btn-secondary">Clear</button>
+            </div>
+          </div>
+
+          <div class="setting-row tall-row">
+            <div class="setting-label">
+              <div style="font-weight: 500;">Delete private uploads</div>
+              <div class="p2p-storage-about">Deletes the files you uploaded in private from this computer, here and on your linked devices.</div>
+            </div>
+            <div class="setting-control">
+              <button type="button" id="delete-private-uploads" class="btn btn-danger">Delete</button>
+            </div>
+          </div>
+
           <!-- P2P reset. The IPFS peer identity is kept unless asked. -->
           <div class="setting-row tall-row">
             <div class="setting-label">Reset P2P data</div>
             <div class="setting-control">
               <button type="button" id="reset-p2p" class="btn btn-warning">Reset P2P Data</button>
             </div>
+          </div>
+        </section>
+
+        <!-- hyper:// folders PeerTunes added, kept here as the phone keeps them -->
+        <section class="settings-section p2p-storage">
+          <div class="setting-row">
+            <div class="setting-label">
+              <div style="font-weight: 500;">Offline Hyper folders</div>
+              <div class="p2p-storage-about">Folders from other people's drives that PeerTunes keeps on this computer, so they play without a connection.</div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <ul id="kept-folders" class="p2p-storage-parts" aria-live="polite">
+              <li class="p2p-storage-about">No folders are kept offline.</li>
+            </ul>
           </div>
         </section>
 
@@ -997,7 +1038,7 @@
           </div>
         </div>
 
-        <p class="archive-note">These lists help you find what you published again. Clear, or the ✕ on a row, removes only the entries from the lists of Hyperdrives, IPFS uploads and ENS lookups. An IPFS upload taken off its list is no longer announced to the network again. To remove the data itself (IPFS blocks, Hyperdrive storage and so on), use Reset P2P Data above.</p>
+        <p class="archive-note">These lists help you find what you published again. Clear, or the ✕ on a row, removes only the entries from the lists of Hyperdrives, IPFS uploads and ENS lookups. An IPFS upload taken off its list is no longer announced to the network again. To free the space of what you downloaded, use Clear P2P cache above. To delete an upload and free its space, use the trash on its row.</p>
 
         <div class="archive-subsection">
           <span class="archive-subsection-label">Hyperdrives</span>

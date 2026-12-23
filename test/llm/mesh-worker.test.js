@@ -401,6 +401,40 @@ describe('the AI mesh worker', function () {
     ])
   })
 
+  it('says a model larger than a separate GPU runs here partly in RAM, when the RAM beside it holds the rest', async function () {
+    const w = await startWorker()
+    await w.start(config(w.dir, { name: 'Gaming PC' }))
+    const { value } = await w.call('modelFiles', 'unsloth/Qwen3-30B-GGUF')
+    // 12 GB on the GPU and 20 GB of RAM: the 14 GB one runs here, the 60 GB
+    // one fits neither here nor in the mesh.
+    expect(value.quants.map((q) => [q.quant, q.fit])).to.deep.equal([
+      ['Q4_K_M', 'good'],
+      ['Q8_0', 'ram'],
+      ['F16', 'too-big']
+    ])
+  })
+
+  // Only the GPU's memory was counted, so a gaming PC was offered nothing
+  // larger than its GPU.
+  it('recommends a few models that run partly in RAM beside a separate GPU, and keeps the ones that fit it', async function () {
+    const w = await startWorker()
+    await w.start(config(w.dir, { name: 'Gaming PC' }))
+    // 12 GB on the GPU and 20 GB of RAM. The 21 GB one would run too, but
+    // needs the most RAM; an 8B stays the file that fits the GPU.
+    expect((await w.call('recommended')).value.map((r) => [r.repo, r.quant, r.fit])).to.deep.equal([
+      ['ggml-org/Qwen3.8-27B-GGUF', 'Q4_K_M', 'ram'],
+      ['ggml-org/gemma-4-26B-A4B-it-GGUF', 'Q4_0', 'ram'],
+      ['ggml-org/gpt-oss-20b-GGUF', 'MXFP4', 'ram'],
+      ['unsloth/Qwen3-14B-GGUF', 'Q4_K_M', 'tight'],
+      ['unsloth/Qwen3-8B-GGUF', 'Q4_K_M', 'ok'],
+      ['unsloth/Qwen3.5-0.8B-GGUF', 'Q4_0', 'good']
+    ])
+    // Without a separate GPU there is one pool of memory, counted once.
+    const mac = await startWorker()
+    await mac.start(config(mac.dir))
+    expect((await mac.call('recommended')).value.every((r) => r.fit !== 'ram')).to.equal(true)
+  })
+
   it('offers a model here the file that lets it read pictures, once, and downloads only that', async function () {
     const w = await startWorker()
     await w.start(config(w.dir))

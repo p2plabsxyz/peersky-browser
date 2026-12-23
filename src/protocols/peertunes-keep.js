@@ -1,11 +1,8 @@
 import { driveFolderOf, hyperFileUrl } from './hyperdrive-views.js'
 
-// Keep On This Device, for PeerTunes on this computer. A folder it imported
-// from a drive, or the songs of one of its playlists, is downloaded into the
-// drive's own store, where whatever a tab reads stays too, so the songs play
-// with nobody sharing them. The page gets the answers PeerSky on a phone
-// gives it (backend/peertunes/song-keeper.mjs there): each song saved, saving
-// or waiting, and saved only once every block of it is here.
+// Keep On This Device for PeerTunes: a playlist's songs download into the
+// drive's own store so they play offline, with the answers the phone gives.
+// Whole folders are kept by kept-folders.js.
 
 // Songs one call asks about. The page asks for a whole playlist at once.
 export const MAX_KEEP_SONGS = 1000
@@ -14,25 +11,20 @@ const MAX_URL_LENGTH = 4096
 // Separate drives one keeper opens. A playlist can name songs in any drive,
 // and each drive opened joins its swarm and stays open.
 export const MAX_KEEP_DRIVES = 100
-// Folders and songs being fetched at once. What is left is started by the
-// page's next look, a few seconds later.
-const MAX_FOLDER_DOWNLOADS = 20
+// Songs being fetched at once. What is left is started by the page's next
+// look, a few seconds later.
 const MAX_SONG_DOWNLOADS = 50
 // Songs checked at once. A check reads only what is already here.
 const CHECK_CONCURRENCY = 16
 // A drive or a header that would have to come from the network first does
 // not get to hold a check up. A drive still opening is asked again next time.
 const CHECK_TIMEOUT_MS = 4000
-// A drive is open by the time the page asks to keep it, since it was just
-// read from. One that does not open by then is not kept.
-const OPEN_TIMEOUT_MS = 15000
 
 /**
  * @param {{ openDrive: (host: string) => Promise<object> }} options
  *   openDrive opens the drive with that key or name.
  */
 export function createPeerTunesKeeper ({ openDrive }) {
-  const folders = new Map()
   const songs = new Map()
   const drives = new Set()
 
@@ -41,24 +33,6 @@ export function createPeerTunesKeeper ({ openDrive }) {
     if (drives.size >= MAX_KEEP_DRIVES) return false
     drives.add(host)
     return true
-  }
-
-  /**
-   * Starts the download of a folder of a drive, every song under it. The
-   * page asks again now and then while songs are missing, which starts over
-   * one that stopped.
-   * @param {string} url hyper://<drive>/<folder>/
-   * @returns {Promise<{ ok: boolean, status?: string }>}
-   */
-  async function keepFolder (url) {
-    const target = isAddress(url) ? driveFolderOf(url) : null
-    if (!target || !mayOpen(target.host)) return { ok: false }
-    const id = `${target.host}${target.folder}`
-    if (folders.has(id)) return { ok: true, status: 'downloading' }
-    if (folders.size >= MAX_FOLDER_DOWNLOADS) return { ok: false }
-    const drive = await within(Promise.resolve().then(() => openDrive(target.host)), OPEN_TIMEOUT_MS)
-    if (!drive || !fetchInto(folders, id, drive, target.folder, MAX_FOLDER_DOWNLOADS)) return { ok: false }
-    return { ok: true, status: 'downloading' }
   }
 
   /**
@@ -134,9 +108,8 @@ export function createPeerTunesKeeper ({ openDrive }) {
   }
 
   return {
-    keepFolder,
     keepSongs,
-    get downloading () { return folders.size + songs.size }
+    get downloading () { return songs.size }
   }
 }
 

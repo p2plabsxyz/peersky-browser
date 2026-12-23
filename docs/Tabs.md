@@ -87,6 +87,8 @@ On startup, tabs are restored from `localStorage`. Each tab record includes:
 
 Active tab, tab counter, and tab group definitions are also restored.
 
+A tab that gets its history back (after a restart, reopened, woken from sleep or moved to another window) tells sites the same about the browser as a new tab does. Electron alone leaves `navigator.userAgentData` empty and sends no `sec-ch-ua` headers from such a tab, and some sites refuse its requests, so `navigation-restore.js` clears the tab's own user agent before its history comes back.
+
 ---
 
 ## 4. Tab Groups

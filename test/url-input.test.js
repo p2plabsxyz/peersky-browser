@@ -172,26 +172,54 @@ describe('the address bar suggestions', function () {
   const dismiss = navBox.slice(navBox.indexOf('_dismissAutocomplete () {'))
 
   it('ignores a search that lands after the query moved on', function () {
-    expect(search).to.contain('const epoch = this._autocompleteEpoch')
-    expect(search).to.contain('if (epoch !== this._autocompleteEpoch) return')
+    expect(search).to.contain('this._autocompleteNext = { query, epoch: this._autocompleteEpoch }')
+    expect(search).to.contain('if (epoch !== this._autocompleteEpoch) continue')
   })
 
   it('checks that before it stores or shows anything', function () {
-    expect(search.indexOf('if (epoch !== this._autocompleteEpoch) return')).to.be.below(search.indexOf('this._autocompleteResults = filteredResults'))
-    expect(search.indexOf('if (epoch !== this._autocompleteEpoch) return')).to.be.below(search.indexOf('this._showAutocomplete()'))
+    expect(search.indexOf('if (epoch !== this._autocompleteEpoch) continue')).to.be.below(search.indexOf('this._autocompleteResults = filteredResults'))
+    expect(search.indexOf('if (epoch !== this._autocompleteEpoch) continue')).to.be.below(search.indexOf('this._showAutocomplete()'))
   })
 
   it('moves the epoch on for new input and when navigating away', function () {
     expect(search).to.contain('this._autocompleteEpoch++')
     expect(dismiss).to.contain('this._autocompleteEpoch++')
+    expect(dismiss).to.contain('this._autocompleteNext = null')
+  })
+
+  // Every key waited 200 ms for typing to stop, so nothing showed while typing.
+  it('searches at once, one search at a time, the last thing typed next', function () {
+    expect(search).to.not.contain('setTimeout(')
+    expect(search).to.match(/this\._autocompleteNext = \{ query, epoch: this\._autocompleteEpoch \}\s+if \(!this\._autocompleteSearching\) this\._searchHistory\(\)/)
+    expect(search).to.match(/while \(this\._autocompleteNext\) \{\s+const \{ query, epoch \} = this\._autocompleteNext\s+this\._autocompleteNext = null/)
+    expect(search).to.match(/finally \{\s+this\._autocompleteSearching = false/)
+  })
+
+  it('gets the history ready as the address bar is focused', function () {
+    const listeners = navBox.slice(navBox.indexOf('attachAutocompleteListeners ()'), navBox.indexOf('_handleAutocompleteInput (value)'))
+    expect(listeners).to.match(/addEventListener\('focus', \(\) => \{\s+navBoxIPC\.invoke\('history-search-warm'\)\.catch\(\(\) => \{\}\)/)
   })
 
   // Picked with the down key, then cut down to github.com/p2plabsxyz/peerchat/,
   // Enter still opened the picked .../pulls/10.
   it('lets go of a picked suggestion as soon as the address is edited', function () {
     expect(search).to.match(/if \(this\._autocompleteSelectedIndex !== -1\) \{\s+this\._autocompleteSelectedIndex = -1\s+this\._updateAutocompleteSelection\(\)/)
-    // Before the search waits, not after it comes back.
-    expect(search.indexOf('this._autocompleteSelectedIndex = -1')).to.be.below(search.indexOf('setTimeout('))
+    // Before the search goes out, not after it comes back.
+    expect(search.indexOf('this._autocompleteSelectedIndex = -1')).to.be.below(search.indexOf("navBoxIPC.invoke('history-search', query)"))
+  })
+
+  // Where the address bar starts left of the open vertical tabs, as on Linux,
+  // the tabs hid the start of each suggestion (issue 264).
+  it('shows over the vertical tabs and the find bar, and under menus', function () {
+    const css = readSource('pages/theme/index.css')
+    const zIndex = (text, selector) => {
+      const start = text.indexOf(`${selector} {`)
+      return start === -1 ? NaN : Number(/z-index: (\d+)/.exec(text.slice(start, text.indexOf('}', start)))?.[1])
+    }
+    const shown = zIndex(css, '.header-container:has(.url-autocomplete-dropdown.visible)')
+    expect(shown).to.be.above(zIndex(readSource('pages/theme/vertical-tabs.css'), '.tabbar.vertical-tabs'))
+    expect(shown).to.be.above(zIndex(css, '\nfind-menu'))
+    expect(shown).to.be.below(zIndex(css, '.tab-context-menu,\n.tab-context-submenu'))
   })
 
   it('opens a suggestion on Enter only while the address bar still shows it', function () {
@@ -390,6 +418,27 @@ describe('the addresses that always worked', function () {
 
   it('a search for anything else', async function () {
     expect(await go('node.js')).to.match(/^https:\/\/duckduckgo\.com\/.*node\.js/)
+  })
+})
+
+// With vertical tabs, a new tab threw here before its page existed, and the
+// back and forward buttons, the bookmark star and the title kept the old tab's.
+describe('the address bar reading the page in front', function () {
+  const start = navBox.indexOf('  _resolvePageUrl () {')
+  const method = navBox.slice(start, navBox.indexOf('\n  }\n', start) + 4)
+  const resolve = (webview, pageUrl) => vm.runInNewContext(`({ _pageUrl: ${JSON.stringify(pageUrl)}, ${method} })._resolvePageUrl()`, {
+    document: { querySelector: (s) => s === '#tabbar' ? { getActiveWebview: () => webview } : null }
+  })
+
+  it('uses what the shown address says while the page does not exist yet', function () {
+    const notReady = { getURL () { throw new Error('The WebView must be attached to the DOM and the dom-ready event emitted before this method can be called.') } }
+    expect(resolve(notReady, 'peersky://home')).to.equal('peersky://home')
+    expect(resolve(notReady, '')).to.equal('')
+  })
+
+  it('reads the page once it exists, with either tab bar', function () {
+    expect(resolve({ getURL: () => 'https://example.com/' }, 'peersky://home')).to.equal('https://example.com/')
+    expect(resolve(null, 'https://example.org/')).to.equal('https://example.org/')
   })
 })
 

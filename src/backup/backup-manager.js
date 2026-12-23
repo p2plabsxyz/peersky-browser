@@ -388,7 +388,8 @@ class BackupManager {
         // The profile the phone belongs to, taken with the key its devices
         // share (applyPhoneSync).
         const identityId = String(manifest.identityTransfer?.identityId || '').toLowerCase()
-        this.staged = { id, kind: 'phone', sync, nonce, identityId, stagedAt: Date.now() }
+        const phoneKey = String(manifest.identityTransfer?.sourceEncryptionPublicKey || '').toLowerCase()
+        this.staged = { id, kind: 'phone', sync, nonce, identityId, phoneKey, stagedAt: Date.now() }
         return {
           stageId: id,
           kind: 'phone',
@@ -445,7 +446,7 @@ class BackupManager {
 
   async applyStagedNow (staged, { passphrase, onProgress, openTabs }) {
     if (staged.kind === 'phone') {
-      const applied = await applyPhoneSync(userDataDir(), staged.sync)
+      const applied = await applyPhoneSync(userDataDir(), staged.sync, { phoneKey: staged.phoneKey })
       for (const hostname of applied.privateHostnames) trustPrivateDriveHostname(hostname)
       // With the key this desktop took, it is one of the person's devices: it
       // takes their profile id too, so a phone takes its transfers as theirs.
@@ -478,7 +479,9 @@ class BackupManager {
           privateDrives: applied.privateDrivesAdded,
           chatRooms: chat?.added || 0,
           notes: notes?.added || 0
-        }
+        },
+        linked: applied.linked,
+        keyKept: applied.keyKept
       }
     }
 

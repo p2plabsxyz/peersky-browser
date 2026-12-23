@@ -194,7 +194,7 @@ describe('AI Chat: a question first for the person\'s own plans', function () {
     expect(page).to.include('asksFirst(lastQuestion(null, chat), { lastAnswer: turns.lastAnswer, files: fresh });')
     expect(page).to.include("+ memory + facts + (askFirst ? '\\n\\n' + ASK_FIRST : ")
     // Not in every chat's prompt: small models then ask before everything.
-    expect(page.slice(page.indexOf('const SYSTEM_PROMPT ='), page.indexOf('const APP_ID'))).to.not.include('ASK_FIRST')
+    expect(fs.readFileSync(path.join(APP, 'ai-chat/prompt.js'), 'utf8')).to.not.include('ASK_FIRST')
     expect(page).to.include('const search  = web && searchAvailable() && !fresh && !askFirst && !folder;')
   })
 
@@ -363,7 +363,7 @@ describe('AI Chat: the first-time welcome', function () {
 
 describe('AI Chat: words on the page', function () {
   it('has no long dashes and names no search company', function () {
-    const files = ['index.html', 'llm-chat.js', 'attachments.js', 'files.js', 'office.js', 'zip.js', 'queue.js', 'start.js', 'model-menu.js', 'model-menu.css', 'app-welcome.js', 'web.js', 'route.js', 'repeat.js', 'voice.js', 'voice-mode.js', 'media.js', 'chats.js', 'file-view.js', 'msg-actions.js', 'dictation.js', 'agents-ui.js', 'folder.js', 'folder-ui.js', 'ask-card.js', 'picture-ask.js', 'memory.js', 'README.md']
+    const files = ['index.html', 'llm-chat.js', 'attachments.js', 'files.js', 'office.js', 'zip.js', 'queue.js', 'start.js', 'model-menu.js', 'model-menu.css', 'app-welcome.js', 'web.js', 'route.js', 'repeat.js', 'voice.js', 'voice-mode.js', 'media.js', 'chats.js', 'file-view.js', 'msg-actions.js', 'dictation.js', 'agents-ui.js', 'folder.js', 'folder-ui.js', 'ask-card.js', 'picture-ask.js', 'memory.js', 'prompt.js', 'versions.js', 'README.md']
     for (const name of files) {
       const text = fs.readFileSync(path.join(APP, 'ai-chat', name), 'utf8')
       expect(text.includes('—'), name).to.equal(false)
@@ -691,8 +691,8 @@ describe('AI Chat: the page', function () {
     // Drawn again with its note, and chats kept before show the note too.
     expect(page).to.include("if (extra?.stopped === 'repeat' || extra?.stopped === 'stop') setStopped(div, extra.stopped);")
     expect(page).to.include("if (role === 'assistant' && /^(?:\\u26A0\\uFE0F? Stopped|\\u2715 Cancelled)$/.test(content || '')) {")
-    // An answer with no words is not sent to the model as one.
-    expect(page).to.include(".filter(m => m !== answerEl && !(m.dataset.role === 'assistant' && !bubbleText(m.querySelector('.msg-bubble')).trim()));")
+    // An answer with no words, or a notice, is not sent to the model as one.
+    expect(page).to.include(".filter(m => m !== answerEl && !(m.dataset.role === 'assistant' && !isAnswer(bubbleText(m.querySelector('.msg-bubble')))));")
   })
 
   // The device running an answer quit after 755 characters: they were
@@ -718,7 +718,7 @@ describe('AI Chat: the page', function () {
     expect(keep).to.include("if (!last || last.dataset.role !== 'assistant' || !last._stopped) return;")
     expect(keep).to.include('if (!text.trim() || isNotice(text)) return;')
     // Only what memory does not have yet: a Stop by hand kept it already.
-    expect(keep).to.include('if (!questionsToKeep(asked.map(m => ({ role: m.dataset.role, kept: !m._unkept }))).length) return;')
+    expect(keep).to.include('if (!questionsToKeep(asked.map(m => ({ role: roleOf(m), kept: !m._unkept }))).length) return;')
     expect(keep).to.include("await keepQuestions(asked, sessionId, ts);\n  await saveToMemory('assistant', text, sessionId,")
   })
 

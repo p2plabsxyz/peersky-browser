@@ -6,6 +6,7 @@ import { app, safeStorage } from 'electron'
 import { create as createSDK } from 'hyper-sdk'
 import HyperDHTmDNS from '@p2plabs/hyperdht-mdns'
 import makeHyperFetch from 'hypercore-fetch'
+import Corestore from 'corestore'
 import hypercoreCrypto from 'hypercore-crypto'
 import z32 from 'z32'
 import {
@@ -30,12 +31,15 @@ import { isOwnedPrivateDrive, setPrivateDriveOwnership } from './private-drive-o
 import { getPrivateDriveKey } from '../backup/private-drive-key.js'
 import { decodeDriveId } from '../backup/private-drive-export.js'
 import { shareDriveOpens } from './shared-drive-opens.js'
+import { STORE_FAILED, prepareStore, storeFailureText } from './hyper-store.js'
 import { isUnreadableDriveError, LINKED_PRIVATE_DRIVE_NAME, PRIVATE_DRIVE_ERROR } from './private-drive-errors.js'
 import { mayUsePrivateDrive, takeListingProof, takeNavigationStamp } from './request-gate.js'
 import { toHyperFetchUrl } from './hyper-fetch-url.js'
 import { deviceSyncSnapshot, startDesktopDeviceSync } from './desktop-device-sync.js'
 import { listOwnPrivateDrives, listOwnPrivateFiles } from './own-private-files.js'
 import { driveFolderOf, hasViewer, hyperFileUrl, knownDriveName, listDriveFiles, listError, listFailure, viewerRedirect } from './hyperdrive-views.js'
+import { clearDownloadedCores, deleteDrivePath, reclaimStoreSpace } from './hyper-space.js'
+import { createKeptFolders } from './kept-folders.js'
 
 import { _suspendHyper, _hyperPublishFile, _hyperFetchToFile } from '../backup/hyper-backup.js'
 import { noteTook } from '../backup/link-progress.js'
@@ -308,6 +312,7 @@ export async function warmupHyper () {
   if (isSuspended) return
   if (!savedSdkOptions && sdk == null) return
   await initializeHyperSDK()
+  keptFolders.resumeAll().catch(() => {})
   // A profile with private files meets its other devices as soon as it is up,
   // so a phone's new private files arrive without anything being opened here.
   // A key locked with safe storage that will not open (sealed-file.js) is
@@ -317,12 +322,17 @@ export async function warmupHyper () {
   }
 }
 
+async function openStore (options) {
+  const corestoreOpts = options?.storage ? await prepareStore(options.storage) : {}
+  return shareDriveOpens(await createSDK({ ...options, corestoreOpts }))
+}
+
 async function startHyperSDK (options) {
   log.info('Initializing Hyper SDK...')
 
   // A desktop restored from another one connects with keys of its own.
   const networkKeys = await readNetworkKeys(app.getPath('userData'))
-  sdk = shareDriveOpens(await createSDK(withNetworkKey(options, networkKeys?.main)))
+  sdk = await openStore(withNetworkKey(options, networkKeys?.main))
   await keepLANDiscovery(sdk)
 
   fetch = await makeHyperFetch({ sdk, writable: true })
@@ -548,6 +558,7 @@ async function ensurePrivateDeviceSync () {
       trustHostname: trustPrivateDriveHostname,
       // A phone that took a Link Device send from here says so.
       onTook: (mark, device) => noteTook(mark, device),
+      onPruned: () => { if (privateSdk === startedOn) reclaimSpaceOf(startedOn.corestore) },
       logger: log
     }).then((sync) => {
       if (privateSdk !== startedOn) {
@@ -635,7 +646,7 @@ export async function getOwnPrivateFiles () {
 async function startPrivateHyperSDK (options) {
   const privateOptions = getPrivateSDKOptions(options || savedSdkOptions, privateDeviceOnly)
   const networkKeys = await readNetworkKeys(app.getPath('userData'))
-  const openedSdk = shareDriveOpens(await createSDK(withNetworkKey(privateOptions, networkKeys?.private)))
+  const openedSdk = await openStore(withNetworkKey(privateOptions, networkKeys?.private))
   // Found over Wi-Fi as well as the internet, as the public store is. Without
   // it a private file could not be fetched with the internet down, though
   // messages went through, and opening a private drive waited on the public
@@ -710,12 +721,13 @@ export async function suspendHyper ({ recover = true } = {}) {
 }
 
 // Reopen the corestore after a backup copy completes.
-export async function resumeHyper () {
+export async function resumeHyper ({ privateStore = true } = {}) {
   isSuspended = false
   if (!savedSdkOptions) return
   log.info('Re-initializing Hyper SDK after backup...')
   await initializeHyperSDK()
-  await initializePrivateHyperSDK()
+  if (privateStore) await initializePrivateHyperSDK()
+  keptFolders.resumeAll().catch(() => {})
 }
 
 // Publish a file into a fresh writable Hyperdrive and return its shareable
@@ -873,6 +885,18 @@ async function lookForDrivePeers (address) {
   else if (typeof sdk.swarm?.flush === 'function') await sdk.swarm.flush()
 }
 
+// Without an answer the page only sees "Failed to fetch". PeerChat, which only
+// PeerSky's own apps can ask (request-gate.js), shows the error in the JSON, and
+// a tab shows the text. Any website can read the rest, so they give no reason.
+function storeFailed (err, { isChat, navigation }) {
+  log.error('Hyper storage did not open:', err)
+  if (isChat) return Response.json({ error: storeFailureText(err) }, { status: 503 })
+  return new Response(navigation ? storeFailureText(err) : STORE_FAILED, {
+    status: 503,
+    headers: { 'Content-Type': 'text/plain' }
+  })
+}
+
 /**
  * Build the hyper:// protocol handler.
  *
@@ -903,10 +927,10 @@ export async function createHandler (options, securityOptions = {}) {
         headers: { 'Content-Type': 'text/plain' }
       })
     }
-    await initializeHyperSDK()
     const { url, method } = req
     const urlObj = new URL(url)
     const protocol = urlObj.protocol.replace(':', '')
+    const isChat = protocol === 'hyper' && urlObj.hostname === 'chat'
 
     // Intercept Hyperdrive key generation/retrieval
     const isKeyRequest = method === 'POST' && urlObj.searchParams.has('key')
@@ -918,7 +942,12 @@ export async function createHandler (options, securityOptions = {}) {
       })
     }
 
-    if (!isKeyRequest) await isStoredPrivateDrive(urlObj.hostname)
+    try {
+      await initializeHyperSDK()
+      if (!isKeyRequest) await isStoredPrivateDrive(urlObj.hostname)
+    } catch (err) {
+      return storeFailed(err, { isChat, navigation })
+    }
     log.info(`Handling request: ${method} ${formatHyperUrlForLog(url)}`)
 
     if (isKeyRequest) {
@@ -1028,7 +1057,7 @@ export async function createHandler (options, securityOptions = {}) {
       })
       if (denied) return denied
 
-      if (protocol === 'hyper' && urlObj.hostname === 'chat') {
+      if (isChat) {
         return await handleChatRequestP2P(req, sdk)
       } else {
         return await handleHyperRequest(req, { navigation, listing })
@@ -1333,5 +1362,149 @@ async function listDriveFolder (url, recursive, retried) {
       throw listError('private', PRIVATE_DRIVE_ERROR)
     }
     throw error
+  }
+}
+
+function hyperStoragePath () {
+  return savedSdkOptions?.storage || path.join(app.getPath('userData'), 'hyper')
+}
+
+function privateStoragePath () {
+  return getPrivateSDKOptions(savedSdkOptions || { storage: hyperStoragePath() }, privateDeviceOnly).storage
+}
+
+// The space of what a store's drives deleted, given back in the background.
+function reclaimSpaceOf (store) {
+  const storage = store?.storage
+  if (!storage) return null
+  if (storage === sdk?.corestore?.storage) return reclaimStoreSpace(sdk.corestore, hyperStoragePath(), { logger: log })
+  if (storage === privateSdk?.corestore?.storage) return reclaimStoreSpace(privateSdk.corestore, privateStoragePath(), { logger: log })
+  return null
+}
+
+/** Folders of other people's drives that PeerTunes keeps on this computer. */
+export const keptFolders = createKeptFolders({
+  userDataDir: () => app.getPath('userData'),
+  openDrive: openDriveToKeep,
+  reclaim: (drive) => reclaimSpaceOf(drive?.corestore),
+  logger: log
+})
+
+// Clear P2P cache: other people's drives leave the public store. Drives this
+// computer writes, PeerChat's logs and kept folders stay.
+export async function clearHyperCache () {
+  if (isSuspended) throw new Error('Hyper is busy, try again in a moment')
+  const keep = await keptFolders.coreKeys().catch(() => new Set())
+  await keptFolders.clearOutside().catch(() => 0)
+  keptFolders.stop()
+  const storage = hyperStoragePath()
+  const privateStore = privateSdk != null
+  await suspendHyper()
+  try {
+    const store = new Corestore(storage, await prepareStore(storage))
+    try {
+      const result = await clearDownloadedCores(store, { keep })
+      await reclaimStoreSpace(store, storage, { logger: log })
+      return result
+    } finally {
+      await store.close()
+    }
+  } finally {
+    await resumeHyper({ privateStore })
+  }
+}
+
+function openOwnPrivateDrive (url) {
+  return privateDeviceOnly ? privateSdk.getDrive(url) : privateKeyedFetch.openDrive(url)
+}
+
+// Delete private uploads: empties the private drives this computer made, so the
+// files go on linked devices too. A phone's drives are not this computer's to delete.
+export async function deleteOwnPrivateUploads () {
+  if (isSuspended) throw new Error('Hyper is busy, try again in a moment')
+  const drives = await listOwnPrivateDrives(app.getPath('userData'))
+  const deleted = { files: 0, bytes: 0 }
+  if (!drives.length) return deleted
+  await initializePrivateHyperSDK()
+  const opened = privateSdk
+  for (const entry of drives) {
+    const drive = await openOwnPrivateDrive(entry.url)
+    if (!drive?.writable) continue
+    const result = await deleteDrivePath(drive, '/')
+    deleted.files += result.files
+    deleted.bytes += result.bytes
+  }
+  if (deleted.files) await reclaimStoreSpace(opened.corestore, privateStoragePath(), { logger: log })
+  return deleted
+}
+
+// A drive, or a file or folder in it, from its address: the drive's own
+// address, its key in hex and the path.
+function uploadTarget (url) {
+  const target = typeof url === 'string' ? driveFolderOf(url) : null
+  const id = target && decodeDriveId(`hyper://${target.host}/`)
+  if (!id) throw new Error('This is not an address in a drive')
+  const folder = target.folder === '/' || new URL(url).pathname.endsWith('/')
+  return { driveUrl: `hyper://${target.host}/`, id, path: folder ? target.folder : target.folder.slice(0, -1) }
+}
+
+// The drives apps keep their own data in, which Delete leaves alone: PeerChat
+// names the drive of each room's files from the room.
+function isAppDrive (name) {
+  return APP_DRIVE_NAMES.has(name) || /^peerchat-[0-9a-f]{32}$/.test(String(name))
+}
+
+async function ownPrivateDriveOf (target) {
+  const own = await listOwnPrivateDrives(app.getPath('userData'))
+  return own.find((drive) => decodeDriveId(drive.url) === target.id) || null
+}
+
+/** Whether an address is in one of the private drives this computer made. */
+export async function isOwnPrivateUpload (url) {
+  try {
+    return Boolean(await ownPrivateDriveOf(uploadTarget(url)))
+  } catch {
+    return false
+  }
+}
+
+// Deletes a private upload in its drive, so on linked devices too. Only from
+// a drive this computer made.
+export async function deleteOwnPrivateFile (url) {
+  if (isSuspended) throw new Error('Hyper is busy, try again in a moment')
+  const target = uploadTarget(url)
+  const entry = await ownPrivateDriveOf(target)
+  if (!entry) throw new Error('This is not one of your private uploads')
+  await initializePrivateHyperSDK()
+  const drive = await openOwnPrivateDrive(entry.url)
+  const deleted = await deleteDrivePath(drive, target.path)
+  reclaimSpaceOf(drive.corestore)
+  return deleted
+}
+
+// Deletes a public upload, or a file or folder in it, here. Copies others took
+// stay with them, and an emptied drive leaves the P2P data list.
+export async function deletePublicUpload (url) {
+  if (isSuspended) throw new Error('Hyper is busy, try again in a moment')
+  const target = uploadTarget(url)
+  const listed = hyperCache.find((entry) => decodeDriveId(`hyper://${entry?.key}/`) === target.id)
+  if (!listed || isAppDrive(listed.name)) throw new Error('This is not one of your uploads')
+  await initializeHyperSDK()
+  const drive = await sdk.getDrive(target.driveUrl)
+  const deleted = await deleteDrivePath(drive, target.path)
+  if (!await hasEntries(drive)) {
+    hyperCache.splice(hyperCache.indexOf(listed), 1)
+    saveHyperCache()
+  }
+  reclaimSpaceOf(drive.corestore)
+  return deleted
+}
+
+async function hasEntries (drive) {
+  const entries = drive.list('/', { wait: false })[Symbol.asyncIterator]()
+  try {
+    return !(await entries.next()).done
+  } finally {
+    await entries.return?.()
   }
 }

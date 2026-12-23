@@ -55,6 +55,13 @@ jobs:
           shell: bash
           command: npm ci
 
+      # npm ci's postinstall moves the built-in apps to the newest code on
+      # their main branches. An app merged before the desktop change it needs
+      # then failed every pull request here, so the tests run on the versions
+      # this commit pins.
+      - name: Use the app versions PeerSky pins
+        run: git submodule update --init --recursive
+
       - name: Ensure Electron binary
         uses: nick-fields/retry@v3
         with:

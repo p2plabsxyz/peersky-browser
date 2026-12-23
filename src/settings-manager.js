@@ -12,8 +12,9 @@ import { clearPersistedPermissions } from './permissions.js'
 import p2pAppRegistry from './p2p-app-registry.js'
 import { measureP2PStorage, oneAtATime } from './p2p-storage.js'
 import { removeFromP2pDataList } from './p2p-data-lists.js'
-import { isOwnPeerskyPage, isPeerskyPage } from './backup/ipc-caller.js'
+import { assertCaller, isOwnPeerskyPage, isPeerskyAppPage, isPeerskyPage } from './backup/ipc-caller.js'
 import { bumpCacheEpoch } from './protocols/hyperdrive-views.js'
+import { KEPT_FOLDERS_FILE } from './protocols/kept-folders.js'
 import { getPagesPath } from './protocols/pages-path.js'
 import { getBrowserSession } from './session.js'
 import { isSearchTemplate } from './utils.js'
@@ -251,12 +252,16 @@ async function resetP2PData ({ resetIdentities = false } = {}) {
   const btState = path.join(USER_DATA, 'bt-state.json')
   const portsFile = path.join(USER_DATA, 'peersky-ports.json')
   const chatRooms = path.join(USER_DATA, 'peersky-chat-rooms.json')
+  const keptFolders = path.join(USER_DATA, KEPT_FOLDERS_FILE)
 
-  // ENS cache, BitTorrent state, P2PMD ports, and PeerChat rooms can always be removed
+  // ENS cache, BitTorrent state, P2PMD ports, and PeerChat rooms can always be
+  // removed, and so can the folders kept offline, whose data is public Hyper
+  // data and goes below.
   await fs.rm(ensCache, { recursive: true, force: true }).catch(() => {})
   await fs.rm(btState, { recursive: true, force: true }).catch(() => {})
   await fs.rm(portsFile, { recursive: true, force: true }).catch(() => {})
   await fs.rm(chatRooms, { recursive: true, force: true }).catch(() => {})
+  await fs.rm(keptFolders, { force: true }).catch(() => {})
 
   // The Hyperdrive app's views keep pictures and details of public drives in
   // their page's storage. A new number tells them to drop all of it.
@@ -475,7 +480,8 @@ class SettingsManager {
 
   registerIpcHandlers () {
     // Get all settings
-    ipcMain.handle('settings-get-all', async () => {
+    ipcMain.handle('settings-get-all', async (event) => {
+      assertCaller(event, 'settings')
       try {
         logDebug('Request: get all settings')
         return this.settings
@@ -500,7 +506,12 @@ class SettingsManager {
     })
 
     // Set setting
+    // The P2P apps page pins apps. Everything else is changed in Settings.
     ipcMain.handle('settings-set', async (event, key, value) => {
+      const from = event?.senderFrame?.url
+      if (!isPeerskyPage(from, 'settings') && !(key === 'pinnedP2PApps' && isPeerskyPage(from, 'p2p'))) {
+        throw new Error('Forbidden')
+      }
       try {
         logDebug(`Request: set ${key} = ${value}`)
 
@@ -532,7 +543,8 @@ class SettingsManager {
     })
 
     // Reset settings to defaults
-    ipcMain.handle('settings-reset', async () => {
+    ipcMain.handle('settings-reset', async (event) => {
+      assertCaller(event, 'settings')
       try {
         logDebug('Request: reset settings to defaults')
 
@@ -630,6 +642,75 @@ class SettingsManager {
         throw new Error(errorMsg)
       } finally {
         // The numbers asked for next are read from what is left.
+        measureStorage.forget()
+      }
+    })
+
+    // Settings alone asks for these. Each frees space, so the numbers asked
+    // for next are read from what is left.
+    ipcMain.handle('settings-clear-p2p-cache', async (event) => {
+      if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) throw new Error('Forbidden')
+      try {
+        const { clearHyperCache } = await import('./protocols/hyper-handler.js')
+        const { clearIpfsCache } = await import('./protocols/ipfs-handler.js')
+        const hyper = await clearHyperCache()
+        await clearIpfsCache()
+        // The Hyperdrive app's views keep pictures of other people's drives.
+        await bumpCacheEpoch(app.getPath('userData')).catch(() => {})
+        return { success: true, removed: hyper.removed }
+      } catch (error) {
+        logDebug(`Failed to clear the P2P cache: ${error.message}`)
+        return { success: false, error: error.message }
+      } finally {
+        measureStorage.forget()
+      }
+    })
+
+    ipcMain.handle('settings-delete-private-uploads', async (event) => {
+      if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) throw new Error('Forbidden')
+      try {
+        const { deleteOwnPrivateUploads } = await import('./protocols/hyper-handler.js')
+        const { files } = await deleteOwnPrivateUploads()
+        return { success: true, files }
+      } catch (error) {
+        logDebug(`Failed to delete private uploads: ${error.message}`)
+        return { success: false, error: error.message }
+      } finally {
+        measureStorage.forget()
+      }
+    })
+
+    ipcMain.handle('settings-delete-upload', async (event, url) => {
+      if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) throw new Error('Forbidden')
+      try {
+        const { deleteUpload } = await import('./protocols/upload-delete.js')
+        return { ok: true, ...await deleteUpload(url) }
+      } catch (error) {
+        return { ok: false, error: error.message }
+      } finally {
+        measureStorage.forget()
+      }
+    })
+
+    ipcMain.handle('settings-kept-folders', async (event) => {
+      if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) throw new Error('Forbidden')
+      const { keptFolders } = await import('./protocols/hyper-handler.js')
+      return { folders: await keptFolders.list() }
+    })
+
+    ipcMain.handle('settings-remove-kept-folder', async (event, folder) => {
+      if (!isPeerskyPage(event?.senderFrame?.url, 'settings')) throw new Error('Forbidden')
+      try {
+        const { keptFolders } = await import('./protocols/hyper-handler.js')
+        const result = await keptFolders.remove({ driveKey: folder?.driveKey, path: folder?.path })
+        // An open PeerTunes lets go of that folder's songs now, not at its next start.
+        if (result.ok) {
+          for (const contents of webContents.getAllWebContents()) {
+            if (isPeerskyAppPage(contents.getURL(), 'p2p', 'peertunes')) contents.executeJavaScript('window.PT?.syncKeptFolders?.()').catch(() => {})
+          }
+        }
+        return result
+      } finally {
         measureStorage.forget()
       }
     })

@@ -28,7 +28,8 @@ export const P2P_STORAGE_PARTS = [
       'peersky-network-keys.json',
       'device-sync.json',
       'bt-state.json',
-      'peersky-ports.json'
+      'peersky-ports.json',
+      'kept-folders.json'
     ]
   }
 ]
@@ -108,6 +109,11 @@ export async function measureP2PStorage (userDataDir, { parts = P2P_STORAGE_PART
     total += bytes
   }
   return { total, parts: sizes }
+}
+
+/** The space one file or folder takes on disk, in bytes, counted as above. */
+export function measureFolder (target) {
+  return sizeOf(target, new Set(), limit(MAX_PENDING))
 }
 
 /**

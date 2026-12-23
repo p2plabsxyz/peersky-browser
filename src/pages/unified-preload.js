@@ -844,6 +844,11 @@ function createSettingsAPI (pageContext) {
       resetP2P: (opts = {}) => ipcRenderer.invoke('settings-reset-p2p', opts),
       // How much space P2P data takes, for the P2P data section
       getP2PStorage: () => ipcRenderer.invoke('settings-get-p2p-storage'),
+      clearP2PCache: () => ipcRenderer.invoke('settings-clear-p2p-cache'),
+      deletePrivateUploads: () => ipcRenderer.invoke('settings-delete-private-uploads'),
+      deleteUpload: (url) => ipcRenderer.invoke('settings-delete-upload', url),
+      getKeptFolders: () => ipcRenderer.invoke('settings-kept-folders'),
+      removeKeptFolder: (folder) => ipcRenderer.invoke('settings-remove-kept-folder', folder),
       uploadWallpaper: (fileData) => {
         if (!fileData || !fileData.name || !fileData.content) {
           throw new Error('File data must include name and content')
@@ -1383,9 +1388,13 @@ try {
         list: () => ipcRenderer.invoke('device-sync-list'),
         markSeen: () => ipcRenderer.invoke('device-sync-seen')
       },
-      // The private files this computer shared, for the same page alone.
+      // The private files this computer shared, for the same page alone, and
+      // a Delete for any upload it lists.
       privateFiles: {
         list: () => ipcRenderer.invoke('private-files-list')
+      },
+      uploads: {
+        delete: (url) => ipcRenderer.invoke('hyperdrive-delete-upload', url)
       },
       // A drive's files for its Files, Photos and Videos views, the number
       // their stored pictures go with, and a download. Those pages alone.
@@ -1400,6 +1409,7 @@ try {
     // as it does in PeerSky on a phone. The main process answers it alone.
     if (pagePath === '/peertunes' || pagePath.startsWith('/peertunes/')) {
       contextBridge.exposeInMainWorld('peerskyKeepOffline', (url) => ipcRenderer.invoke('peertunes-keep-folder', url))
+      contextBridge.exposeInMainWorld('peerskyKeptFolders', (urls) => ipcRenderer.invoke('peertunes-kept-folders', urls))
       contextBridge.exposeInMainWorld('peerskyKeepSongs', (urls) => ipcRenderer.invoke('peertunes-keep-songs', urls))
     }
 
