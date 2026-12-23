@@ -80,6 +80,11 @@ export function watchHost (host) {
     const job = queued
     queued = null
     if (!job) return
+    // Electron restores a history with a user agent that has no browser name or
+    // platform behind it (navigator.userAgentData, sec-ch-ua), and some sites
+    // refuse that. With none of its own, the tab uses the app's, as a new tab
+    // does. Set before anything loads, or the page would load twice.
+    guest.setUserAgent('')
     // Recorded before it settles: the renderer asks at dom-ready, which comes
     // before the restored entry has finished loading.
     results.set(guest.id, untilSized(host, guest, job.placeholder).then(() => restore(guest, job)))

@@ -379,10 +379,25 @@ describe('navigation history', function () {
     host.emit('will-attach-webview', {}, {}, params)
     expect(params.src).to.equal('')
     let restored
-    const guest = { id: 7, isDestroyed: () => false, once () {}, navigationHistory: { restore: async (opts) => { restored = opts } } }
+    const guest = { id: 7, isDestroyed: () => false, once () {}, setUserAgent () {}, navigationHistory: { restore: async (opts) => { restored = opts } } }
     await host.emit('did-attach-webview', {}, guest)
     expect(restored).to.deep.equal({ entries: [{ url: 'a', title: '' }, { url: 'b', title: 'B' }], index: 1 })
     expect(await handlers['restore-navigation-history']({}, { webContentsId: 7 })).to.deep.equal({ success: true })
+  })
+
+  // Electron restores a history with a user agent that has no browser name or
+  // platform behind it (navigator.userAgentData, sec-ch-ua), for as long as the
+  // tab is open, unless the guest has no user agent of its own by then.
+  it('leaves a tab whose history comes back the browser identity of a new tab', async function () {
+    const { mod, handlers } = await loadModule()
+    const host = fakeHost()
+    mod.watchHost(host)
+    handlers['queue-navigation-restore']({}, { token: 't4', entries: [{ url: 'a' }], index: 0, url: 'a' })
+    host.emit('will-attach-webview', {}, {}, { src: mod.PLACEHOLDER + 't4' })
+    const log = []
+    const guest = { id: 10, isDestroyed: () => false, once () {}, setUserAgent: (ua) => { log.push(`user agent "${ua}"`) }, navigationHistory: { restore: async () => { log.push('restore') } } }
+    await host.emit('did-attach-webview', {}, guest)
+    expect(log).to.deep.equal(['user agent ""', 'restore'])
   })
 
   it('forgets a queued restore that nothing ever claims', async function () {
@@ -399,7 +414,7 @@ describe('navigation history', function () {
     handlers['queue-navigation-restore']({}, { token: 't2', entries: [{ url: 'a' }], index: 0, url: 'a' })
     host.emit('will-attach-webview', {}, {}, { src: mod.PLACEHOLDER + 't2' })
     let loaded
-    const guest = { id: 8, isDestroyed: () => false, once () {}, loadURL: async (u) => { loaded = u }, navigationHistory: { restore: async () => { throw new Error('nope') } } }
+    const guest = { id: 8, isDestroyed: () => false, once () {}, setUserAgent () {}, loadURL: async (u) => { loaded = u }, navigationHistory: { restore: async () => { throw new Error('nope') } } }
     await host.emit('did-attach-webview', {}, guest)
     expect(loaded).to.equal('a')
     expect(await handlers['restore-navigation-history']({}, { webContentsId: 8 })).to.deep.equal({ success: false })
@@ -421,6 +436,7 @@ describe('navigation history', function () {
       id: 9,
       isDestroyed: () => false,
       once () {},
+      setUserAgent () {},
       loadURL: async (u) => { loads.push(u) },
       session: { extensions: { getExtension: (id) => loaded && id === 'njgdkbplnabflgninlgehplmlcfabmdp' ? { id } : null } },
       navigationHistory: { restore: async () => { throw new Error("ERR_FAILED (-2) loading '" + url + "'") } }

@@ -401,6 +401,7 @@ describe('a tab shown as its page loads', function () {
       id: 40 + Math.floor(Math.random() * 1000),
       isDestroyed: () => false,
       once () {},
+      setUserAgent () {},
       mainFrame: { executeJavaScript: async () => { asked++; log.push(`size? ${asked > sizedAfter}`); return asked > sizedAfter } },
       navigationHistory: { restore: async () => { log.push('restore') } },
       loadURL: async (url) => { log.push(`load ${url}`) }
