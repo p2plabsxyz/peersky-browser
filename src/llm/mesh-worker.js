@@ -17,6 +17,7 @@ import { agentChat, agentModel } from '@p2plabs/peer-llm/agent'
 import { ImageModels } from './image/models.js'
 import { IMAGE_MODELS } from './image/catalog.js'
 import { findSd, sdSupport } from './image/binaries.js'
+import { MeshLAN } from './mesh-lan.js'
 import { planRequest } from './plan-request.js'
 import { useModelSampling } from './sampling.js'
 import { cleanWaiting } from './waiting.js'
@@ -261,7 +262,8 @@ async function start (cfg) {
     name: cfg.name,
     app: cfg.app,
     network: cfg.network,
-    lan: cfg.lanPort ? { port: cfg.lanPort } : false,
+    // One that follows this computer to another network (mesh-lan.js).
+    lan: cfg.lanPort ? new MeshLAN({ port: cfg.lanPort, log }) : false,
     share: cfg.share,
     public: cfg.public,
     scheduler: cfg.scheduler,
