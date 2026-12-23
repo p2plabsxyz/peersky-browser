@@ -163,14 +163,19 @@ describe('the AI mesh worker', function () {
     expect(w.stored.get('identity')).to.deep.equal({ private: 'c'.repeat(64), public: 'd'.repeat(64) })
 
     const { scheduler, share, public: publicMesh } = config(w.dir)
-    expect(await w.sdk()).to.deep.equal([
+    const asked = await w.sdk()
+    // Not the SDK's own local network, which never leaves the address it
+    // started on: the one that follows this computer (mesh-lan.js).
+    const { lan } = asked[0].args[0]
+    expect(lan).to.include({ port: 49801, closeSockets: true })
+    expect(asked).to.deep.equal([
       {
         call: 'createNodeMesh',
         args: [{
           name: 'Test Mac',
           app: 'peersky-desktop/1.0.0',
           network: true,
-          lan: { port: 49801 },
+          lan,
           share,
           public: publicMesh,
           scheduler,

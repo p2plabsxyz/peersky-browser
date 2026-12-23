@@ -154,6 +154,13 @@ port 49801 (PeerSky's stores use 49799 and 49800, and
 the internet down. The mDNS records say nothing about the mesh. A device
 reached both ways is one device, and the local network is used first.
 
+The local network can be any Wi-Fi, a cable or a phone's hotspot, with the
+internet or without. A computer that moves to another one looks at its
+address every 10 seconds and starts again on the new one
+(`src/llm/mesh-lan.js`), so its devices there show up with PeerSky left open.
+One that had no network at first, or found its port taken, tries again at the
+same pace.
+
 Each device tells the others what it can do: its memory and graphics, its
 models, how busy it is and what it lends. Each pings the others every 5
 seconds, and keeps the round trip to them and how many pings come back in
@@ -639,6 +646,8 @@ and `ai-mesh-download` with each download's progress.
   answers the settings page, and streams chats for `src/llm/index.js`.
 - `src/llm/mesh-worker.js`: the worker: the mesh, the llama.cpp engine, the
   model store and the local API, from `@p2plabs/peer-llm/node`.
+- `src/llm/mesh-lan.js`: the mesh on the local network, moved along when the
+  computer changes networks.
 - `src/llm/mesh-settings.js`: the `aiMesh` defaults and checks.
 - `src/settings-manager.js`: saves `aiMesh`, passes changes to the worker,
   and deletes `ai-mesh/state` on Reset P2P Data.
