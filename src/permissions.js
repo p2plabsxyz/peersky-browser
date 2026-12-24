@@ -4,6 +4,7 @@ import path from 'path'
 import { NAVIGABLE_SCHEMES } from './utils.js'
 import { aiIsOn } from './ai-on.js'
 import { askInTab, closeTabDialogs, tabHost } from './tab-dialogs.js'
+import { openExternalScheme } from './external-scheme.js'
 
 export const MANAGED_PERMISSIONS = [
   { id: 'geolocation', label: 'Location' },
@@ -512,10 +513,30 @@ async function promptForPermission (webContents, origin, permission, { incognito
   }
 }
 
+// A typed mailto: address, a bookmark or a history entry never reaches
+// will-navigate, where a clicked link is handed over (context-menu.js), so
+// Electron asks here. openExternalScheme() asks the person and opens the app
+// itself: Electron is always told no, or the app would open twice. A tab has
+// one question open at a time, so a page cannot pile them up.
+const askingToOpenApp = new WeakSet()
+
+async function answerOpenExternal (webContents, callback, details) {
+  callback(false) // eslint-disable-line n/no-callback-literal
+  if (!webContents || askingToOpenApp.has(webContents)) return
+  askingToOpenApp.add(webContents)
+  const win = BrowserWindow.fromWebContents(webContents.hostWebContents || webContents)
+  await openExternalScheme(win, details?.externalURL)
+  askingToOpenApp.delete(webContents)
+}
+
 // Incognito asks the same way, but neither reads nor writes the decisions
 // above. P2P publishing is never asked there: the request gate refuses it.
 export function setupIncognitoPermissionHandler (session) {
   session.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    if (permission === 'openExternal') {
+      answerOpenExternal(webContents, callback, details)
+      return
+    }
     if (SILENT_GRANT_PERMISSIONS.has(permission) || isOwnPageFileAccess(permission, details, webContents?.getURL?.())) {
       callback(true) // eslint-disable-line n/no-callback-literal
       return
@@ -542,6 +563,10 @@ export async function setupPermissionHandler (session) {
   await loadPermissions()
 
   session.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    if (permission === 'openExternal') {
+      answerOpenExternal(webContents, callback, details)
+      return
+    }
     if (SILENT_GRANT_PERMISSIONS.has(permission) || isOwnPageFileAccess(permission, details, webContents?.getURL?.())) {
       callback(true) // eslint-disable-line n/no-callback-literal
       return
