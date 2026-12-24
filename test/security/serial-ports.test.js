@@ -223,7 +223,8 @@ describe('who may ask for a serial port', function () {
         dialog: { showMessageBox: async () => ({ response: -1 }) },
         BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] }
       },
-      '../../src/tab-dialogs.js': { askInTab: async () => null, closeTabDialogs () {}, tabHost: () => null }
+      '../../src/tab-dialogs.js': { askInTab: async () => null, closeTabDialogs () {}, tabHost: () => null },
+      '../../src/external-scheme.js': { openExternalScheme: async () => false }
     })
     const handlers = {}
     const session = (name) => ({

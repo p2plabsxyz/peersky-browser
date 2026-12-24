@@ -157,6 +157,7 @@ describe('the site panel on an app added under peersky://myapps', function () {
     const electron = {
       app: { getPath: () => userData },
       dialog: { showMessageBox: async () => ({ response: 2 }) },
+      shell: {},
       ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
       BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] }
     }

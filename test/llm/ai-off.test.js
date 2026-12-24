@@ -182,7 +182,8 @@ describe('the site panel with AI off', function () {
     const userData = await mkdtemp(path.join(os.tmpdir(), 'peersky-perms-'))
     const permissions = await esmock.strict('../../src/permissions.js', {
       electron: { app: { getPath: () => userData }, dialog: {}, BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] } },
-      '../../src/tab-dialogs.js': { askInTab: async () => null, closeTabDialogs () {}, tabHost: () => null }
+      '../../src/tab-dialogs.js': { askInTab: async () => null, closeTabDialogs () {}, tabHost: () => null },
+      '../../src/external-scheme.js': { openExternalScheme: async () => false }
     })
     const ai = await import('../../src/ai-on.js')
     const rows = (url) => permissions.permissionsShownFor(url).map((p) => p.id)

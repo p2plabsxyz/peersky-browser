@@ -50,7 +50,8 @@ async function loadPermissions (dialog = { showMessageBox: async () => ({ respon
         getAllWindows: () => []
       }
     },
-    '../../src/tab-dialogs.js': tabDialogs
+    '../../src/tab-dialogs.js': tabDialogs,
+    '../../src/external-scheme.js': { openExternalScheme: async () => false }
   })
 
   const session = {
@@ -671,5 +672,78 @@ describe('apps added under peersky://myapps', function () {
     expect(await ask(incognitoRequest, 'peersky://myapps/board/', 'media')).to.equal(false)
     expect(prompts).to.deep.equal([NOTES, BOARD])
     expect(incognitoCheck(tab('https://example.com/'), 'media', SHARED, { isMainFrame: false })).to.equal(false)
+  })
+})
+
+// Typing mailto: in the address bar did nothing: it never reaches
+// will-navigate, and the openExternal request was refused without asking.
+describe('an address that belongs to another app', function () {
+  async function load ({ response = 0, dialog } = {}) {
+    const asked = []
+    const opened = []
+    const electron = {
+      app: { getPath: () => os.tmpdir() },
+      dialog: dialog || { showMessageBox: async (_window, options) => { asked.push(options.detail); return { response } } },
+      shell: { openExternal: async (url) => { opened.push(url) } },
+      BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] }
+    }
+    const externalScheme = await esmock.strict('../../src/external-scheme.js', {
+      electron, '../../src/logger.js': { createLogger: () => ({ warn () {}, error () {} }) }
+    })
+    const mod = await esmock.strict('../../src/permissions.js', {
+      electron, '../../src/tab-dialogs.js': NO_TABS, '../../src/external-scheme.js': externalScheme
+    })
+    const handlers = {}
+    const session = (name) => ({ setPermissionRequestHandler (fn) { handlers[name] = fn }, setPermissionCheckHandler () {} })
+    await mod.setupPermissionHandler(session('normal'))
+    mod.setupIncognitoPermissionHandler(session('incognito'))
+    const page = { getURL: () => 'https://example.com/' }
+    // What Electron was told, once the question is answered.
+    const request = async (name, externalURL) => {
+      const told = []
+      handlers[name](page, 'openExternal', (allowed) => told.push(allowed), { externalURL })
+      await new Promise((resolve) => setImmediate(resolve))
+      return told
+    }
+    return { request, asked, opened }
+  }
+
+  for (const name of ['normal', 'incognito']) {
+    it(`asks, then opens the app once (${name})`, async function () {
+      const { request, asked, opened } = await load()
+      // Allowed here, Electron would open the app a second time.
+      expect(await request(name, 'mailto:a@b.c')).to.deep.equal([false])
+      expect(await request(name, 'tel:12345')).to.deep.equal([false])
+      expect(asked).to.deep.equal(['mailto:a@b.c', 'tel:12345'])
+      expect(opened).to.deep.equal(['mailto:a@b.c', 'tel:12345'])
+    })
+  }
+
+  it('opens nothing when the answer is Cancel', async function () {
+    const { request, asked, opened } = await load({ response: 1 })
+    await request('normal', 'mailto:a@b.c')
+    expect(asked).to.deep.equal(['mailto:a@b.c'])
+    expect(opened).to.deep.equal([])
+  })
+
+  it('never asks for a blocked scheme', async function () {
+    const { request, asked, opened } = await load()
+    for (const url of ['vscode://file/a', 'smb://host/a', 'ms-msdt:/id']) {
+      expect(await request('normal', url), url).to.deep.equal([false])
+    }
+    expect(asked).to.deep.equal([])
+    expect(opened).to.deep.equal([])
+  })
+
+  it('has one question open at a time', async function () {
+    const answers = []
+    const { request } = await load({ dialog: { showMessageBox: () => new Promise((resolve) => answers.push(resolve)) } })
+    await request('normal', 'mailto:a@b.c')
+    expect(await request('normal', 'mailto:d@e.f')).to.deep.equal([false])
+    expect(answers).to.have.length(1)
+    answers[0]({ response: 1 })
+    await new Promise((resolve) => setImmediate(resolve))
+    await request('normal', 'mailto:d@e.f')
+    expect(answers).to.have.length(2)
   })
 })
