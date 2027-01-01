@@ -28,7 +28,9 @@ qr-popup {
 }
 /* The code is drawn edge to edge, so on a dark theme its white ended exactly
    where the modules did. Scanners need a light quiet zone around the finder
-   patterns, so carry the white out past the code itself. */
+   patterns, so carry the white out past the code itself. The elf also turns a
+   click on the QR into a visit to the code, so block pointer events here to
+   keep the browser shell from navigating away from its UI. */
 .qr-popup qr-code {
   background: #ffffff;
   width: 200px;
@@ -36,6 +38,7 @@ qr-popup {
   padding: 16px;
   border-radius: 4px;
   box-sizing: content-box;
+  pointer-events: none;
 }
 
 .qr-popup img {
