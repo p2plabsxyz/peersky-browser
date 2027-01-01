@@ -892,3 +892,96 @@ describe('a site on the Memory Saver list', function () {
     expect(excluded('peersky://p2p/*', 'peersky://p2p/chat/')).to.equal(true)
   })
 })
+
+// Entering an address that never loads, such as mailto:a@b.c, overwrote the
+// tab's saved URL before navigation committed, so switching back or duplicating
+// the tab carried the failed address instead of the page still open.
+describe('an address that never loads', function () {
+  const methodSource = (name, next) => {
+    const start = tabBar.indexOf(`  ${name} (`)
+    const end = tabBar.indexOf(`\n  ${next} (`, start)
+    return tabBar.slice(start, tabBar.lastIndexOf('}', end) + 1).trim()
+  }
+
+  function strip (initialUrl = 'peersky://settings') {
+    const attrs = new Map()
+    const events = []
+    const created = []
+    const webview = {
+      getAttribute: (name) => attrs.get(name) ?? null,
+      setAttribute: (name, value) => attrs.set(name, value),
+      getURL: () => initialUrl,
+      getWebContentsId: () => 42
+    }
+    const context = vm.createContext({
+      CustomEvent: class CustomEvent {
+        constructor (type, init = {}) {
+          this.type = type
+          this.detail = init.detail
+        }
+      },
+      failedUrlBehindErrorPage: () => null,
+      sameAddress: (a, b) => a === b,
+      setTimeout: () => {}
+    })
+    const navigateActiveTab = vm.runInContext(`(function ${methodSource('navigateActiveTab', 'retryFailedLoad')})`, context)
+    const duplicateTab = vm.runInContext(`(function ${methodSource('duplicateTab', 'addTabFromLink')})`, context)
+    const findTabByWebContentsId = vm.runInContext(`(function ${methodSource('findTabByWebContentsId', 'stayedOnPage')})`, context)
+    const stayedOnPage = vm.runInContext(`(function ${methodSource('stayedOnPage', 'addTabToTheRight')})`, context)
+    const bar = {
+      tabs: [{ id: 'tab-1', url: initialUrl, title: 'Settings' }],
+      activeTabId: 'tab-1',
+      tabCounter: 2,
+      webviews: new Map([['tab-1', webview]]),
+      updateTab (tabId, updates) {
+        const tab = this.tabs.find(t => t.id === tabId)
+        if (tab) Object.assign(tab, updates)
+      },
+      addTabWithId (id, url, title) {
+        created.push({ id, url, title })
+        this.tabs.push({ id, url, title })
+      },
+      moveTabToPosition () {},
+      selectTab () {},
+      saveTabsState () {},
+      findTabByWebContentsId,
+      dispatchEvent (event) {
+        events.push(event)
+      }
+    }
+    return {
+      bar,
+      webview,
+      events,
+      created,
+      navigate: (url) => navigateActiveTab.call(bar, url),
+      duplicate: (tabId) => duplicateTab.call(bar, tabId),
+      stayed: (id = 42) => stayedOnPage.call(bar, id)
+    }
+  }
+
+  it('keeps the open page URL on the tab until navigation commits', function () {
+    const { bar, webview, navigate } = strip('peersky://settings')
+    navigate('mailto:a@b.c')
+    expect(webview.getAttribute('src')).to.equal('mailto:a@b.c')
+    expect(bar.tabs[0].url).to.equal('peersky://settings')
+  })
+
+  it('duplicates the page still open instead of the address that never loaded', function () {
+    const { created, navigate, duplicate } = strip('peersky://settings')
+    navigate('mailto:a@b.c')
+    duplicate('tab-1')
+    expect(created).to.have.lengthOf(1)
+    expect(created[0].url).to.equal('peersky://settings')
+  })
+
+  it('still restores the address bar when staying on a page after a leave prompt', function () {
+    const { bar, events, navigate, stayed } = strip('https://example.com/form')
+    navigate('https://other.example/')
+    stayed(42)
+    expect(bar.tabs[0].url).to.equal('https://example.com/form')
+    expect(events).to.have.lengthOf(1)
+    expect(events[0].type).to.equal('tab-navigated')
+    expect(events[0].detail).to.deep.equal({ tabId: 'tab-1', url: 'https://example.com/form' })
+  })
+})
