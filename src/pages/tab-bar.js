@@ -2204,7 +2204,8 @@ class TabBar extends HTMLElement {
       const failed = failedUrlBehindErrorPage(webview)
       if (failed && sameAddress(failed, url)) this.retryFailedLoad(webview, failed)
       else webview.setAttribute('src', url)
-      this.updateTab(this.activeTabId, { url })
+      // Leave tab.url on the current page until did-navigate commits, so an
+      // address that never loads does not stick on the tab.
     }
   }
 
@@ -2669,8 +2670,8 @@ class TabBar extends HTMLElement {
     if (!webview) return
     let url = ''
     try { url = webview.getURL() } catch {}
-    if (!url || url === tab.url) return
-    this.updateTab(tab.id, { url })
+    if (!url) return
+    if (url !== tab.url) this.updateTab(tab.id, { url })
     this.dispatchEvent(new CustomEvent('tab-navigated', { detail: { tabId: tab.id, url } }))
   }
 
